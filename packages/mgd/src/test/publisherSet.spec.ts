@@ -181,6 +181,47 @@ describe("publisher set", () => {
         ]);
     });
 
+    const withOtherPublisher: MockRoute = {
+        method: "GET",
+        path: "/v0/registry/records/ds-1",
+        body: {
+            id: "ds-1",
+            aspects: {
+                "dataset-publisher": { publisher: "org-other" },
+                "dcat-dataset-strings": { title: "t", publisher: "Other" }
+            }
+        }
+    };
+
+    it("won't replace a different publisher without --replace", async () => {
+        const { error, out, patches } = await run(
+            ["publisher", "set", "--org", "org-1", "ds-1", "--json"],
+            [orgRoute, withOtherPublisher, patchRoute, whoami, ...versionRoutes]
+        );
+        expect(patches).to.have.length(0);
+        const r = JSON.parse(out).results[0];
+        expect(r.ok).to.equal(false);
+        expect(r.error).to.contain("org-other");
+        expect(r.error).to.contain("--replace");
+        expect((error as Error).message).to.contain("1 of 1");
+    });
+
+    it("replaces a different publisher with --replace", async () => {
+        const { patches } = await run(
+            [
+                "publisher",
+                "set",
+                "--org",
+                "org-1",
+                "ds-1",
+                "--replace",
+                "--json"
+            ],
+            [orgRoute, withOtherPublisher, patchRoute, whoami, ...versionRoutes]
+        );
+        expect(patches).to.have.length(1);
+    });
+
     it("refuses an id that isn't an organisation, without writing", async () => {
         const { error, patches } = await run(
             ["publisher", "set", "--org", "nope", "ds-1"],

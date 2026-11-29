@@ -36,8 +36,10 @@ Don't ask when:
   **earlier in this conversation**. Raise it again only in a later
   conversation, or if the user brings it up.
 
-**Several datasets** being published or fixed together get **one** question,
-which applies to all of them.
+**Several datasets** being published or fixed together get **one** question.
+It covers, and you then pass to `publisher set`, only the datasets **without**
+a publisher (`datasets[].publisher` is `null`). Never change a publisher a
+dataset already has unless the user asked to change it.
 
 ## 2. Gather suggestions
 
@@ -152,7 +154,7 @@ decide.
 | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `Use <title>`                                                      | `mgd publisher set --org <id> <datasetId>... --json`, then continue (e.g. publish).                                                                                                                                                                                                                                             |
 | `Create new: <name>`                                               | `mgd publisher create "<name>" --json`, then `publisher set` with its `id`. Choosing the row is the confirmation: don't ask again.                                                                                                                                                                                              |
-| "Leave it for now", or **skipped** (submitted with nothing chosen) | Set nothing and continue, e.g. publish. Say in one line that it can be set later.                                                                                                                                                                                                                                               |
+| "Leave it for now", or **skipped** (submitted with nothing chosen) | Set nothing, and continue with what the user asked (publish only if they asked to publish). Say in one line that it can be set later.                                                                                                                                                                                           |
 | **Cancelled or interrupted** (the tool returned an error)          | Stop. Don't publish or set anything: the user hasn't decided.                                                                                                                                                                                                                                                                   |
 | Typed text that names an organisation                              | Run `mgd publisher suggest --name "<text>"` first. An exact match is used like `Use …`. A near match gets the follow-up below. No match, with `canCreate`, is created **exactly as typed**, with no second question. No match without `canCreate`: say they can't create it, and offer "Leave it for now" and any near matches. |
 | Typed instruction                                                  | Follow it (e.g. "use the same as my rainfall dataset": read that dataset's publisher). If it means setting or creating something not on the card, confirm it in your pre-mutation summary.                                                                                                                                      |
@@ -180,15 +182,18 @@ any organisation you created).
 
 - `mgd publisher suggest …`: read-only; see section 2.
 - `mgd publisher create "<title>" [--name <slug>] --json`: creates a new
-  site-wide organisation owned by the user, and returns `{ id, title, name, near }`. It refuses an exact duplicate (exit 2, `organisation-exists`, and the
-  message names the existing id), and reports near matches without blocking.
-  Use it only after the user chose or typed that name.
+  site-wide organisation owned by the user, and returns `{ id, title, name, near }`. It refuses an existing title (exit 2, `organisation-exists`, naming the
+  existing id): then ask a follow-up question offering "Use <existing>" (don't
+  set it without asking). It reports near matches without blocking. Use it
+  only after the user chose or typed that name.
 - `mgd publisher set --org <orgId> <datasetId>... --json`: sets
   `dataset-publisher` and the `dcat-dataset-strings.publisher` name together
   (one registry transaction per dataset), and bumps the dataset's `version` like
   `dataset update`. It takes an organisation **id** only, and does nothing if
-  that publisher is already set. A batch reports `results[]` per dataset and
-  exits non-zero if any failed.
+  that publisher is already set. It refuses to replace a **different**
+  publisher unless you pass `--replace`, which you use only when the user asked
+  to change the publisher. A batch reports `results[]` per dataset and exits
+  non-zero if any failed.
 
 ## Raw fallback
 

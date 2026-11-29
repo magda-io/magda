@@ -100,3 +100,16 @@ export function escapeRegex(s: string): string {
 export function escapeLike(s: string): string {
     return s.replace(/[\\%_]/g, "\\$&");
 }
+
+/**
+ * Encode an `aspectQuery` path or value for the registry, which splits the
+ * query at its last operator and then URL-decodes each part a second time
+ * (`AspectQuery.parse`). As the web client does, form-encode the part here;
+ * the HTTP query encoding is added on top. Without this, a `:` splits the
+ * query in the wrong place, `+` becomes a space, and `%` fails to decode.
+ */
+export function aspectQueryPart(s: string): string {
+    return encodeURIComponent(s)
+        .replace(/%20/g, "+")
+        .replace(/[!~'()]/g, (c) => "%" + c.charCodeAt(0).toString(16));
+}

@@ -7,6 +7,7 @@
 import { MagdaClient } from "./client.js";
 import { REGISTRY_RECORDS, SEARCH_ORGANISATIONS } from "./endpoints.js";
 import {
+    aspectQueryPart,
     escapeLike,
     escapeRegex,
     isNearMatch,
@@ -14,7 +15,14 @@ import {
     significantTokens,
     similarity
 } from "./orgNames.js";
-import { Organisation, organisationFromRecord } from "./publisher.js";
+import {
+    getOrganisation,
+    Organisation,
+    organisationFromRecord
+} from "./publisher.js";
+
+export const REGISTRY_PREFILTER_FAILED =
+    "Couldn't search the registry for similar organisations; near matches may be incomplete.";
 
 export const SEARCH_UNAVAILABLE =
     "Organisation search is unavailable; near matches may be incomplete.";
@@ -36,8 +44,9 @@ export async function findExactOrganisations(
     client: MagdaClient,
     text: string
 ): Promise<Organisation[]> {
-    const value = escapeLike(text.trim());
-    if (!value) return [];
+    const trimmed = text.trim();
+    if (!trimmed) return [];
+    const value = aspectQueryPart(escapeLike(trimmed));
     return queryOrganisations(client, [
         ["aspectOrQuery", `organization-details.title:?${value}`],
         ["aspectOrQuery", `organization-details.name:?${value}`],
@@ -53,6 +62,9 @@ export async function findNearOrganisations(
 ): Promise<{ matches: Organisation[]; warnings: string[] }> {
     const warnings: string[] = [];
     const candidates = new Map<string, Organisation>();
+    // Found only in the search index, which can be stale (a deleted or
+    // renamed organisation): checked against the registry before use.
+    const searchOnly = new Set<string>();
     try {
         const result = await client.json<any>("GET", SEARCH_ORGANISATIONS, {
             query: { query: text, limit: 20 }
@@ -61,29 +73,51 @@ export async function findNearOrganisations(
             const title = o?.name || o?.title;
             if (o?.identifier && title) {
                 candidates.set(o.identifier, { id: o.identifier, title });
+                searchOnly.add(o.identifier);
             }
         }
     } catch {
         warnings.push(SEARCH_UNAVAILABLE);
     }
     for (const token of significantTokens(text)) {
-        const found = await queryOrganisations(client, [
-            [
-                "aspectQuery",
-                `organization-details.title:~${escapeRegex(token)}`
-            ],
-            ["limit", "20"]
-        ]);
-        // Registry records are authoritative over the search index.
-        for (const o of found) candidates.set(o.id, o);
+        try {
+            const found = await queryOrganisations(client, [
+                [
+                    "aspectQuery",
+                    `organization-details.title:~${aspectQueryPart(
+                        escapeRegex(token)
+                    )}`
+                ],
+                ["limit", "20"]
+            ]);
+            // Registry records are authoritative over the search index.
+            for (const o of found) {
+                candidates.set(o.id, o);
+                searchOnly.delete(o.id);
+            }
+        } catch {
+            warnings.push(REGISTRY_PREFILTER_FAILED);
+            break;
+        }
     }
-    const matches = [...candidates.values()]
+    const ranked = [...candidates.values()]
         .filter((o) => isNearMatch(text, o.title))
         .filter(
             (o) => normaliseOrgName(o.name || "") !== normaliseOrgName(text)
         )
-        .sort((a, b) => similarity(text, b.title) - similarity(text, a.title))
-        .slice(0, opts.limit ?? 3);
+        .sort((a, b) => similarity(text, b.title) - similarity(text, a.title));
+    const matches: Organisation[] = [];
+    for (const o of ranked) {
+        if (matches.length >= (opts.limit ?? 3)) break;
+        if (!searchOnly.has(o.id)) {
+            matches.push(o);
+            continue;
+        }
+        const current = await getOrganisation(client, o.id).catch(
+            () => undefined
+        );
+        if (current && isNearMatch(text, current.title)) matches.push(current);
+    }
     return { matches, warnings };
 }
 

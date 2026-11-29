@@ -46,7 +46,8 @@ async function setDatasetPublisher(
     client: MagdaClient,
     datasetId: string,
     org: Organisation,
-    creatorId: string | undefined
+    creatorId: string | undefined,
+    replace: boolean
 ): Promise<SetResult> {
     try {
         const record = await client.json<any>(
@@ -65,6 +66,14 @@ async function setDatasetPublisher(
             record?.aspects?.["dcat-dataset-strings"]?.publisher === org.title
         ) {
             return { datasetId, ok: true, unchanged: true };
+        }
+        const current = record?.aspects?.["dataset-publisher"]?.publisher;
+        if (current && current !== org.id && !replace) {
+            return {
+                datasetId,
+                ok: false,
+                error: `Dataset ${datasetId} already has publisher ${current}; pass --replace to change it.`
+            };
         }
         const res = await client.request("PATCH", registryRecord(datasetId), {
             headers: { "content-type": "application/json" },
@@ -107,20 +116,36 @@ export function registerPublisherCommands(program: Command): void {
         .option("--json", "output JSON")
         .action(async (title: string, opts) => {
             title = title.trim();
-            const name =
-                (opts.name as string | undefined)?.trim() || slugify(title);
-            if (!title || !name) {
+            if (!title) {
                 throw new UsageError("An organisation title is required.");
             }
+            const id = randomUUID();
             const client = await clientFromProfile();
-            const duplicates = await exactMatches(client, [title, name]);
+            // Only the title decides a duplicate: it's what users see, and
+            // what `suggest` checks.
+            const duplicates = await exactMatches(client, [title]);
             if (duplicates.length) {
                 const d = duplicates[0];
                 throw new UsageError(
-                    `An organisation named "${d.title}" already exists (${d.id}). ` +
-                        `Use \`mgd publisher set --org ${d.id} <datasetId>\` instead.`,
+                    `An organisation titled "${d.title}" already exists (${d.id}). ` +
+                        `Ask the user whether to use it instead; don't set it without asking.`,
                     "organisation-exists"
                 );
+            }
+            // Organisation names aren't unique in the registry, but keep a
+            // derived one distinct; an explicit --name must be free.
+            const explicitName = (opts.name as string | undefined)?.trim();
+            let name = explicitName || slugify(title);
+            const nameTaken =
+                !!name && (await exactMatches(client, [name])).length > 0;
+            if (explicitName && nameTaken) {
+                throw new UsageError(
+                    `The organisation name "${explicitName}" is already used; choose another --name.`,
+                    "organisation-name-exists"
+                );
+            }
+            if (!name || nameTaken) {
+                name = `${name || "org"}-${id.slice(0, 8)}`;
             }
             const { matches: near, warnings } = await findNearOrganisations(
                 client,
@@ -129,7 +154,7 @@ export function registerPublisherCommands(program: Command): void {
             warnings.forEach((w) => note(`Warning: ${w}`));
             const owner = await fetchOwner(client);
             const record = buildOrganisationRecord({
-                id: randomUUID(),
+                id,
                 title,
                 name,
                 ownerId: owner?.id
@@ -174,6 +199,10 @@ export function registerPublisherCommands(program: Command): void {
             "Set the publishing organisation of one or more datasets (both dataset-publisher and the DCAT publisher name)"
         )
         .requiredOption("--org <orgId>", "organisation record id")
+        .option(
+            "--replace",
+            "also replace a different publisher a dataset already has"
+        )
         .option("--json", "output JSON")
         .action(async (datasetIds: string[], opts) => {
             const client = await clientFromProfile();
@@ -188,7 +217,13 @@ export function registerPublisherCommands(program: Command): void {
             const results: SetResult[] = [];
             for (const id of datasetIds) {
                 results.push(
-                    await setDatasetPublisher(client, id, org, creatorId)
+                    await setDatasetPublisher(
+                        client,
+                        id,
+                        org,
+                        creatorId,
+                        Boolean(opts.replace)
+                    )
                 );
             }
             if (resolveMode(opts) === "human") {

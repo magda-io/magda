@@ -118,6 +118,120 @@ describe("publisher create", () => {
         expect((error as Error).message).to.contain("org-1");
     });
 
+    /** Exact lookups that match an existing org by title or name, like the registry. */
+    function lookupRoute(
+        orgs: Array<{ id: string; title: string; name: string }>
+    ): MockRoute {
+        return {
+            method: "GET",
+            path: "/v0/registry/records",
+            handler: (req, res) => {
+                const q = new URL(req.url || "", "http://x").searchParams;
+                const or = q.getAll("aspectOrQuery");
+                let records: unknown[] = [];
+                if (or.length) {
+                    const m = /^(.+)(:[!><=?~|]*)(.+)$/.exec(or[0])!;
+                    const text = decodeURIComponent(m[3].replace(/\+/g, " "))
+                        .replace(/\\(.)/g, "$1")
+                        .toLowerCase();
+                    records = orgs
+                        .filter(
+                            (o) =>
+                                o.title.toLowerCase() === text ||
+                                o.name.toLowerCase() === text
+                        )
+                        .map((o) => ({
+                            id: o.id,
+                            name: o.name,
+                            aspects: {
+                                "organization-details": {
+                                    title: o.title,
+                                    name: o.name
+                                }
+                            }
+                        }));
+                }
+                res.writeHead(200, { "content-type": "application/json" }).end(
+                    JSON.stringify({ records })
+                );
+            }
+        };
+    }
+
+    it("gives a unique slug when only the slug clashes, instead of refusing", async () => {
+        const { posted } = await run(
+            ["publisher", "create", "Water Data"],
+            [
+                whoami,
+                lookupRoute([
+                    {
+                        id: "org-w",
+                        title: "Water Data Pty Ltd",
+                        name: "water-data"
+                    }
+                ]),
+                search,
+                created
+            ]
+        );
+        expect(posted.aspects["organization-details"].title).to.equal(
+            "Water Data"
+        );
+        expect(posted.name).to.match(/^water-data-[0-9a-f]{8}$/);
+    });
+
+    it("refuses an explicit --name that's taken", async () => {
+        const { error, posted } = await run(
+            ["publisher", "create", "Water Data", "--name", "water-data"],
+            [
+                whoami,
+                lookupRoute([
+                    {
+                        id: "org-w",
+                        title: "Water Data Pty Ltd",
+                        name: "water-data"
+                    }
+                ]),
+                search,
+                created
+            ]
+        );
+        expect(posted).to.equal(undefined);
+        expect((error as Error).message).to.contain("water-data");
+    });
+
+    it("creates a title with no Latin letters, with a generated slug", async () => {
+        const { posted } = await run(
+            ["publisher", "create", "数据中心"],
+            [whoami, lookupRoute([]), search, created]
+        );
+        expect(posted.aspects["organization-details"].title).to.equal(
+            "数据中心"
+        );
+        expect(posted.name).to.match(/^org-[0-9a-f]{8}$/);
+    });
+
+    it("tells the agent to ask, not to set, when the title exists", async () => {
+        const { error } = await run(
+            ["publisher", "create", "Water Data Pty Ltd"],
+            [
+                whoami,
+                lookupRoute([
+                    {
+                        id: "org-w",
+                        title: "Water Data Pty Ltd",
+                        name: "water-data"
+                    }
+                ]),
+                search,
+                created
+            ]
+        );
+        expect((error as Error).message).to.contain("org-w");
+        expect((error as Error).message).to.contain("Ask the user");
+        expect((error as Error).message).not.to.contain("publisher set");
+    });
+
     it("creates despite a near match, and reports it", async () => {
         const { out, posted } = await run(
             ["publisher", "create", "Corella Plains Research Grp", "--json"],

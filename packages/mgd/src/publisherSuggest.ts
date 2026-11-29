@@ -24,6 +24,7 @@ import {
     resolvePublisher
 } from "./publisher.js";
 import { deriveSiteUrl } from "./recordBuilders.js";
+import { aspectQueryPart } from "./orgNames.js";
 
 /**
  * Why a candidate is offered: "name-match", "name-near", "site-default",
@@ -298,7 +299,7 @@ export async function suggestPublishers(
     if (owner?.id) {
         const ownerQuery: [string, string] = [
             "aspectQuery",
-            `access-control.ownerId:${owner.id}`
+            `access-control.ownerId:${aspectQueryPart(owner.id)}`
         ];
         try {
             for (const r of await listOrganisations(client, [

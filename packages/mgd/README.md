@@ -645,6 +645,7 @@ mgd publisher suggest magda-ds-<uuid> --hint "Bureau of Meteorology" --json
 mgd publisher create "Corella Grower Network" --json         # -> { id, ... }
 
 # Assign it: sets both publisher fields together and bumps the version
+# (--replace to change a publisher the dataset already has)
 mgd publisher set --org <organisationId> magda-ds-<uuid> --json
 ```
 
