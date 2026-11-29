@@ -116,3 +116,39 @@ export function buildOrganisationRecord(args: {
         }
     };
 }
+
+export interface JsonPatchOp {
+    op: "add";
+    path: string;
+    value: unknown;
+}
+
+/**
+ * The record JSON Patch that assigns `org` as a dataset's publisher: the
+ * `dataset-publisher` reference and the `dcat-dataset-strings.publisher`
+ * name, applied by the registry in one transaction. Other DCAT fields are
+ * untouched; the DCAT aspect is added if the dataset has none.
+ */
+export function publisherPatch(
+    record: { aspects?: Record<string, unknown> },
+    org: Organisation
+): JsonPatchOp[] {
+    return [
+        {
+            op: "add",
+            path: "/aspects/dataset-publisher",
+            value: { publisher: org.id }
+        },
+        record.aspects?.["dcat-dataset-strings"]
+            ? {
+                  op: "add",
+                  path: "/aspects/dcat-dataset-strings/publisher",
+                  value: org.title
+              }
+            : {
+                  op: "add",
+                  path: "/aspects/dcat-dataset-strings",
+                  value: { publisher: org.title }
+              }
+    ];
+}

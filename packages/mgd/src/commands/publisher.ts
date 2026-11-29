@@ -1,12 +1,18 @@
 import { randomUUID } from "node:crypto";
 import { Command } from "commander";
-import { clientFromProfile, MagdaClient } from "../client.js";
-import { REGISTRY_RECORDS } from "../endpoints.js";
+import { clientFromProfile, eventIdFrom, MagdaClient } from "../client.js";
+import { REGISTRY_RECORDS, registryRecord } from "../endpoints.js";
 import { MgdApiError, UsageError } from "../errors.js";
 import { note, printData, resolveMode } from "../output.js";
 import { findExactOrganisations, findNearOrganisations } from "../orgLookup.js";
 import { slugify } from "../orgNames.js";
-import { buildOrganisationRecord, Organisation } from "../publisher.js";
+import {
+    buildOrganisationRecord,
+    getOrganisation,
+    Organisation,
+    publisherPatch
+} from "../publisher.js";
+import { bumpRecordVersion } from "../versionAspect.js";
 import { fetchOwner } from "./dataset.js";
 
 async function exactMatches(
@@ -20,6 +26,51 @@ async function exactMatches(
         }
     }
     return [...found.values()];
+}
+
+type SetResult =
+    | { datasetId: string; ok: true; versionNumber?: number }
+    | { datasetId: string; ok: false; error: string };
+
+/**
+ * Assign `org` to one dataset: one record PATCH (both publisher fields
+ * together), then a version bump, as for `dataset update`.
+ */
+async function setDatasetPublisher(
+    client: MagdaClient,
+    datasetId: string,
+    org: Organisation,
+    creatorId: string | undefined
+): Promise<SetResult> {
+    try {
+        const record = await client.json<any>(
+            "GET",
+            registryRecord(datasetId),
+            { query: [["optionalAspect", "dcat-dataset-strings"]] }
+        );
+        const res = await client.request("PATCH", registryRecord(datasetId), {
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify(publisherPatch(record, org))
+        });
+        const version = await bumpRecordVersion(client, datasetId, {
+            eventId: eventIdFrom(res),
+            now: new Date(),
+            title: record?.aspects?.["dcat-dataset-strings"]?.title,
+            creatorId,
+            description: `Publisher set to ${org.title}`
+        });
+        return {
+            datasetId,
+            ok: true,
+            ...(version ? { versionNumber: version.currentVersionNumber } : {})
+        };
+    } catch (e) {
+        return {
+            datasetId,
+            ok: false,
+            error: e instanceof Error ? e.message : String(e)
+        };
+    }
 }
 
 export function registerPublisherCommands(program: Command): void {
@@ -96,6 +147,48 @@ export function registerPublisherCommands(program: Command): void {
                 }
             } else {
                 printData("json", result);
+            }
+        });
+
+    publisher
+        .command("set <datasetIds...>")
+        .description(
+            "Set the publishing organisation of one or more datasets (both dataset-publisher and the DCAT publisher name)"
+        )
+        .requiredOption("--org <orgId>", "organisation record id")
+        .option("--json", "output JSON")
+        .action(async (datasetIds: string[], opts) => {
+            const client = await clientFromProfile();
+            const org = await getOrganisation(client, opts.org);
+            if (!org) {
+                throw new UsageError(
+                    `"${opts.org}" isn't an organisation you can read. Find one with \`mgd publisher suggest\`.`,
+                    "not-an-organisation"
+                );
+            }
+            const creatorId = (await fetchOwner(client))?.id;
+            const results: SetResult[] = [];
+            for (const id of datasetIds) {
+                results.push(
+                    await setDatasetPublisher(client, id, org, creatorId)
+                );
+            }
+            if (resolveMode(opts) === "human") {
+                for (const r of results) {
+                    note(
+                        r.ok
+                            ? `Dataset ${r.datasetId}: publisher set to "${org.title}".`
+                            : `Dataset ${r.datasetId}: failed: ${r.error}`
+                    );
+                }
+            } else {
+                printData("json", { organisation: org, results });
+            }
+            const failed = results.filter((r) => !r.ok).length;
+            if (failed) {
+                throw new Error(
+                    `${failed} of ${results.length} datasets weren't updated.`
+                );
             }
         });
 }
