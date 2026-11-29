@@ -88,9 +88,19 @@ export function publisherNote(datasetId: string): string {
     return `Note: no publishing organisation is set. See \`mgd publisher suggest ${datasetId}\`.`;
 }
 
-/** `{ publisher }` for JSON output, or `{}` when it couldn't be read. */
-export function publisherField(publisher: PublisherRef | undefined) {
-    return publisher === undefined ? {} : { publisher };
+/**
+ * `{ publisher }` for JSON output, plus a `publisherNote` when there's none
+ * (an agent skips a bare null more easily than a sentence), or `{}` when it
+ * couldn't be read.
+ */
+export function publisherField(
+    publisher: PublisherRef | undefined,
+    datasetId: string
+) {
+    if (publisher === undefined) return {};
+    return publisher === null
+        ? { publisher, publisherNote: publisherNote(datasetId) }
+        : { publisher };
 }
 
 /**

@@ -35,7 +35,11 @@ export function renderPublishResult(
         }
         if (publisher === null) note(publisherNote(records[0].id));
     } else {
-        printData(mode, { state, records, ...publisherField(publisher) });
+        printData(mode, {
+            state,
+            records,
+            ...publisherField(publisher, records[0].id)
+        });
     }
 }
 

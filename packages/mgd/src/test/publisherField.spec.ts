@@ -82,6 +82,10 @@ describe("publisher in dataset command output", () => {
             [datasetRoute({}), bulkPublish]
         );
         expect(JSON.parse(json.out).publisher).to.equal(null);
+        // A plain null is easy for an agent to skip: say what to do.
+        expect(JSON.parse(json.out).publisherNote).to.equal(
+            "Note: no publishing organisation is set. See `mgd publisher suggest ds-1`."
+        );
 
         const human = await run(
             ["dataset", "publish", "ds-1"],
@@ -106,6 +110,7 @@ describe("publisher in dataset command output", () => {
             title: "BoM",
             name: "bom"
         });
+        expect(JSON.parse(json.out)).not.to.have.property("publisherNote");
         const human = await run(["dataset", "publish", "ds-1"], routes);
         expect(human.err).not.to.contain("no publishing organisation");
     });

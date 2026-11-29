@@ -120,7 +120,9 @@ describe("dataset publish / unpublish", () => {
                 { id: "dist-1", type: "distribution", state: "published" }
             ],
             // The dataset has no `dataset-publisher` (#3905).
-            publisher: null
+            publisher: null,
+            publisherNote:
+                "Note: no publishing organisation is set. See `mgd publisher suggest ds-1`."
         });
     });
 });

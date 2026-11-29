@@ -245,7 +245,10 @@ export function registerDatasetCommands(program: Command): void {
                 ).catch(() => undefined);
             }
             if (opts.json)
-                printData("json", { ...record, ...publisherField(publisher) });
+                printData("json", {
+                    ...record,
+                    ...publisherField(publisher, record.id)
+                });
             else {
                 process.stdout.write(record.id + "\n");
                 if (publisher === null) note(publisherNote(record.id));
@@ -333,7 +336,7 @@ export function registerDatasetCommands(program: Command): void {
                     ...(version
                         ? { versionNumber: version.currentVersionNumber }
                         : {}),
-                    ...publisherField(publisher)
+                    ...publisherField(publisher, datasetId)
                 });
             else {
                 note(`Dataset ${datasetId} updated.`);
@@ -659,7 +662,7 @@ export function registerDatasetCommands(program: Command): void {
                 ).catch(() => undefined);
                 if (opts.json) {
                     printData("json", {
-                        ...publisherField(publisher),
+                        ...publisherField(publisher, datasetId),
                         datasetId,
                         distributionId: distId,
                         ...(downloadURL

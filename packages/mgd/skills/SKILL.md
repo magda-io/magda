@@ -51,6 +51,12 @@ that matches your task before acting.**
    and tags versions with registry event ids. `publish`/`unpublish` never bump
    versions. Never hand-edit the `version` aspect; raw `aspect set`/`patch`/
    `delete` never auto-bump.
+8. **A missing publisher is raised, not ignored.** When a dataset command's
+   output has `"publisher": null` and a `publisherNote` (`dataset publish`,
+   `create --publish`, `update`, `add-file`), read `publisher.md` and ask the
+   user with its question card before you finish, even if the task was only an
+   edit. Skip this only if the user already chose "Leave it for now" (or
+   skipped the question) for that dataset in this conversation.
 
 **`set` replaces the whole aspect; `patch` merges.** To change one field (e.g.
 add `keywords` to `dcat-dataset-strings`) use `patch` — it deep-merges your

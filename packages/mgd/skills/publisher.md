@@ -21,7 +21,8 @@ Raise it whenever a dataset with no publisher is:
 - **proposed in a create plan**: include the publisher question with the plan.
   Don't interrupt a quick draft;
 - **changed or republished later**: `dataset update`, `add-file` and publish
-  report `"publisher": null`. Say "It seems this dataset doesn't have a
+  report `"publisher": null` with a `publisherNote`. Ask even when the task was
+  only an edit, after doing it. Say "It seems this dataset doesn't have a
   publishing organisation yet. Do you want to set it now?";
 - **the subject of a request** ("this dataset has no publisher, please fix it").
 
