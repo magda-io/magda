@@ -1,6 +1,6 @@
 dependencies:
 - name: magda-postgres
   repository: file://../magda-postgres
-  version: 7.1.0
-digest: sha256:768bb6ae6874a9109eb00c233175f28e97bbdf9d0db567ce8e1dc78af953ca9e
-generated: "2026-10-28T04:50:22.658510953Z"
+  version: 8.0.0-alpha.0
+digest: sha256:21f000cda16b5708f4927729362939f1eda9525d019baec6cfa45343012eeb6d
+generated: "2026-11-29T14:06:41.375386307Z"
