@@ -15,7 +15,7 @@ Kubernetes: `>= 1.24.0-0`
 | controlPlaneSecret.create | bool | `true` |  |
 | controlPlaneSecret.key | string | `"token"` |  |
 | controlPlaneSecret.name | string | `"magda-agent-control"` |  |
-| global | object | `{}` | Global values are owned and defaulted by the parent `magda-core` chart. This chart requires `global.externalUrl`, `global.defaultAdminUserId`, `global.defaultDatasetBucket`, `global.defaultAgentModel` and `global.image` from its parent and fails rendering when a required value is absent. |
+| global | object | `{}` | Global values are owned and defaulted by the parent `magda-core` chart. This chart requires `global.externalUrl`, `global.defaultAdminUserId`, `global.defaultDatasetBucket`, `global.llmServices` (the models) and `global.image` from its parent and fails rendering when a required value is absent. |
 | hardDeleteSeconds | int | `28800` |  |
 | idleSuspendSeconds | int | `1800` |  |
 | ingressController.namespace | string | `"ingress-nginx"` |  |
@@ -24,10 +24,6 @@ Kubernetes: `>= 1.24.0-0`
 | kasValidation.image.pullPolicy | string | `"IfNotPresent"` |  |
 | kasValidation.image.repository | string | `"alpine/k8s"` |  |
 | kasValidation.image.tag | string | `"1.31.5"` |  |
-| llm.contextWindow | string | `nil` | Model context-window override. |
-| llm.imageInput | string | `nil` | Model image-input override (`true` or `false`). See `global.defaultAgentModel.imageInput`. |
-| llm.maxTokens | string | `nil` | Model maximum-output-token override. |
-| llm.model | string | `""` | Stable public model alias override. |
 | llmApiUrl | string | `""` |  |
 | magdaApiUrl | string | `""` |  |
 | managedApiKeyNamePrefix | string | `"magda-agent-workspace"` |  |
@@ -39,6 +35,9 @@ Kubernetes: `>= 1.24.0-0`
 | manager.resources.limits.memory | string | `"384Mi"` |  |
 | manager.resources.requests.cpu | string | `"50m"` |  |
 | manager.resources.requests.memory | string | `"96Mi"` |  |
+| model.alias | string | `""` | Alias of the Workspace's model. Empty: the default model (`global.llmServices.defaultModel`). |
+| model.auxiliaryReasoningEffort | string | `null` (the model entry's, else the main-turn effort) | The model's reasoning effort for the Workspace's session titles and context compaction: a level the model declares. Empty: the model entry's `reasoningEffort`. Unset (`null`): the model entry's `auxiliaryReasoningEffort` if set, else the Workspace's main-turn effort. Must be empty or unset when the Workspace's main-turn effort is the provider's default. |
+| model.reasoningEffort | string | `null` (the model entry's) | The model's reasoning effort for the Workspace's main turns: a level the model declares. Empty or unset (`null`): the model entry's `reasoningEffort`. |
 | reconcileIntervalSeconds | int | `30` |  |
 | registryApiUrl | string | `"http://registry-api/v0"` |  |
 | runtime.deniedCidrs | list | `[]` | Additional public destinations denied by the broad public egress rule, such as a GKE public control-plane endpoint (/32). |
@@ -62,7 +61,7 @@ Kubernetes: `>= 1.24.0-0`
 | runtime.trustedCaSecret.name | string | `""` |  |
 | runtimeClasses.gvisor | string | `"gvisor"` |  |
 | runtimeClasses.kata | string | `"kata"` |  |
-| runtimeMaxBodyBytes | int | `16777216` | Largest request body, in bytes, the Manager accepts for a Workspace's runtime. DSH Web uploads each attachment in one request, so this is the largest file a user can attach; a larger one is answered with 413. The Manager buffers each request in memory, so raise `manager.resources` with it, and keep the ingress `proxyBodySize` at least as large. |
+| runtimeMaxBodyBytes | int | `16777216` | Largest buffered request body, in bytes, the Manager accepts for a Workspace's runtime; a larger one is answered with 413. The Manager buffers these requests in memory. Attachment uploads are streamed instead, up to `global.agentWorkspace.maxUploadBytes`. |
 | runtimePrefix | string | `"/v0/runtime"` |  |
 | sandboxNamespace.annotations."helm.sh/resource-policy" | string | `"keep"` |  |
 | sandboxNamespace.create | bool | `true` |  |

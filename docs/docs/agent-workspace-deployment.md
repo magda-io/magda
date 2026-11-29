@@ -20,16 +20,24 @@ global:
     sandboxNamespace: ""
   llmServices:
     enabled: true
-  defaultAgentModel:
-    # Stable MAGDA/DSH-facing alias; provider upgrades do not change it.
-    alias: magda-agent-default
-    providerModel: openai/gpt-6.1-sol
-    # Set to "" to omit the setting and use the provider default.
-    reasoningEffort: medium
-    contextWindow: 1050000
-    maxTokens: 128000
-    # true only for a vision-capable model; text-only models fail on images.
-    imageInput: false
+    # The models LLM Services serves; see "Models" below.
+    defaultModel:
+      # Stable MAGDA/DSH-facing alias; provider upgrades do not change it.
+      alias: magda-agent-default
+      providerModel: openai/gpt-6.1-sol
+      displayName: Magda Agent Default
+      contextWindow: 1050000
+      maxTokens: 128000
+      # true only for a vision-capable model; text-only models fail on images.
+      imageInput: false
+      # Unset: low to max, each sent as its own name. false: doesn't reason.
+      reasoningEfforts: null
+      # Main turns; "" sends no effort.
+      reasoningEffort: medium
+      # Titles and compaction; unset is the same as the main-turn effort.
+      auxiliaryReasoningEffort: null
+    # More models, each an entry like defaultModel.
+    additionalModels: []
 
 agent-services:
   warmPool:
@@ -40,25 +48,16 @@ agent-services:
     kata: kata
   hardDeleteSeconds: 28800
   idleSuspendSeconds: 1800
-  # Optional overrides inherit global.defaultAgentModel when omitted.
-  llm:
-    model: ""
-    contextWindow: null
-    maxTokens: null
-    imageInput: null
+  # The Workspace's model, by alias; empty: the default model.
+  model:
+    alias: ""
   runtime:
     storage:
       size: 10Gi
 
 llm-services:
-  # An empty list inherits global.defaultAgentModel.alias.
-  allowedModels: []
   litellm:
     enabled: true
-    # Optional overrides; empty values inherit global.defaultAgentModel.
-    model:
-      alias: ""
-      providerModel: ""
 ```
 
 The merged `agent-services` chart owns the Manager Deployment, Service, RBAC,
@@ -170,14 +169,33 @@ for formats and limits.
 
 ### Attachment size
 
-The Manager accepts a Workspace runtime request of up to
-`agent-services.runtimeMaxBodyBytes` bytes (default 16777216, 16 MiB). DSH Web
-uploads each attachment in one request, so this is the largest file a user can
-attach; a larger upload is answered with HTTP 413. The Manager buffers each
-request in memory, so raising the limit also needs a larger
-`agent-services.manager.resources` memory limit (default 384Mi) for concurrent
-uploads. The ingress `proxyBodySize` must be at least as large, or the ingress
-rejects the upload first.
+`global.agentWorkspace.maxUploadBytes` (default 1073741824, 1 GiB) is the
+largest file a user can attach; a larger upload is answered with HTTP 413. The
+Manager streams uploads to the Workspace, so the limit doesn't add to its
+memory. Other Workspace requests are buffered, up to
+`agent-services.runtimeMaxBodyBytes` (default 16 MiB).
+
+The bundled ingress chart renders a separate Ingress, `ingress-agent-upload`,
+for the upload route (`/api/v0/agent/runtime/api/session/uploadFileBinary`).
+It sets that route's body-size limit to `maxUploadBytes` and turns off request
+buffering, so nginx streams uploads instead of writing them to disk first.
+Other paths keep `ingress.proxyBodySize`. With another ingress or load
+balancer, apply the same limit and streaming to that path.
+
+An upload has up to an hour to arrive, so a 1 GiB file needs about 2.4 Mbit/s.
+The gateway gives every request `gateway.requestTimeout` (default 300 seconds)
+to arrive, and `gateway.requestTimeoutPerPath` sets the upload route to 3600
+when Agent Workspace is enabled; set that path there to change it. The upload
+Ingress and DSH's web server in the Workspace also allow an hour. A rejected
+upload (for example 413, or 401 after a session expires) gets its status
+straight away: the gateway discards the rest of the upload, for at most
+`gateway.earlyRejectionLingerSeconds` and
+`gateway.earlyRejectionMaxDiscardBytes`, and closes the connection.
+
+Uploaded files are stored on the user's Workspace PVC
+(`agent-services.runtime.storage.size`, default 10Gi) and stay there until the
+Workspace is reset. Size the PVC for the files users are expected to attach,
+plus room for the agent's working copies.
 
 ### Mandatory migration from the split charts
 
@@ -216,52 +234,388 @@ Provider credentials remain confined to LiteLLM. The bundled chart reads an
 optional provider credential from `providerSecret.name`/`providerSecret.key`
 through the fixed internal environment name `LITELLM_PROVIDER_API_KEY`; leave
 both Secret fields empty for a workload-identity or credential-free provider.
-The bundled LiteLLM configuration exposes exactly one model, so its effective
-allowlist must contain exactly one matching alias. An external
-LiteLLM-compatible backend may expose multiple aliases:
+Bundled LiteLLM renders one route per served model, each with its own
+`providerModel`; every route uses the one provider Secret, so all models must
+be reachable with that credential (per-model credentials aren't supported yet).
+With an external LiteLLM-compatible backend, list its aliases as models; an
+entry then needs no `providerModel`:
 
 ```yaml
+global:
+  llmServices:
+    defaultModel:
+      alias: magda-agent-default
+      providerModel: ""
+    additionalModels:
+      - alias: another-model
+        contextWindow: 200000
+        maxTokens: 32000
 llm-services:
-  allowedModels:
-    - magda-agent-default
-    - another-model
   litellm:
     enabled: false
   backend:
-    url: https://llm.example/v1
+    url: https://llm.example
     masterKeySecret:
       name: external-litellm-key
       key: master-key
 ```
 
-MAGDA cannot inspect an external backend's model catalog. The operator is
-responsible for ensuring every allowlisted alias exists there, and the Agent
-Workspace model is included in the list. This deployment-wide allowlist remains
-an independent restriction even when per-user OPA model authorization is added.
+`backend.url` is the backend root (or deployment prefix), **without `/v1`**:
+LLM Services appends `/v1/models`, `/v1/responses` or `/v1/chat/completions`.
+Including `/v1` in the configured URL would duplicate that path segment.
+
+MAGDA reads the backend's advertised model list when available for wildcard
+coverage and the profile model picker; it cannot guarantee that an external
+backend actually routes every configured alias. The operator is responsible for
+that configuration. If the model list is unavailable, wildcard profiles fall
+back to the configured allowlist. This deployment-wide allowlist remains an
+independent restriction alongside per-user OPA model authorization.
+
+### LLM access profiles and usage
+
+**v8 behaviour change:** `agentWorkspace/access`
+allows opening the Workspace; it no longer implies LLM invocation. Administrators
+can call deployment-allowed models without a profile, but ordinary users need an
+enabled, covering profile and an invoke grant. Deploying an LLM backend alone
+does not grant model access. See the [release notes](./llm-services-release-notes.md)
+and [current architecture](./architecture/llm-services.md).
+
+#### Deploy the matching services and migrations
+
+Keep LLM Services, Authorization API, OPA, web client, Gateway, Authorization DB
+migrator and LLM Services DB migrator on the same feature revision. Enabling
+`global.llmServices.enabled` includes both `llm-services` and `llm-services-db`.
+The latter creates the component-owned `llm` database with profiles and the daily
+usage ledger, using the existing combined-db or the configured external
+PostgreSQL mapping. **No new PostgreSQL server, Redis or LiteLLM database is
+required.** A dedicated instance is an explicit database-topology choice, not a
+prerequisite. Include `llm` in database backup/restore and capacity planning.
+
+Check the post-install/upgrade `llm-services-db-migrator` Job and the
+Authorization DB migration `V2_6__llm_access_profiles.sql`. The former creates
+`access_profiles` / `daily_model_usage`; the latter creates `llm/*` operations,
+stock permissions and the unassigned **LLM Profile Managers** role. It extends
+**Agent Workspace Users** only if that role still exists; it does not recreate a
+deleted role, assign users, create a default access profile, or silently grant
+LLM access to Authenticated Users. The chart supplies DB credentials through
+Secrets and the standard PostgreSQL TLS configuration. Do not put credentials in
+profile records or Helm examples.
+
+`global.defaultAdminUserId` must identify the existing administrator used for
+LLM Services' internal Auth API session. Callers' management decisions are made
+first with their own sessions; this service credential must never be exposed to
+the browser or Workspace. A local process without `DB_HOST` has only logging
+settlement, unavailable profile/usage APIs, and is **not** a deployed quota setup.
+
+The bundled backend is pinned to
+`ghcr.io/magda-io/litellm:v1.83.14-stable.patch.3` (LiteLLM 1.83.14). The
+provider-qualified route is the tested OpenAI Responses streaming route through
+that backend. Do not infer support for Chat or another provider/backend from
+synthetic fixture tests or LiteLLM routing capability. Each additional route
+needs separate compatibility checks, including terminal usage,
+incomplete/cancelled streams and tools.
+
+#### Set up access deliberately
+
+1. As an administrator, assign **LLM Profile Managers** only to trusted central
+   budget managers. They can manage and invoke every profile, read all usage and
+   read org units; they cannot generally edit roles or user membership. Their
+   invoke permission is still subject to profile limits.
+2. Open **Settings → LLM Services → Access Profiles**, create a profile, choose
+   explicit served aliases or **All available models (*)**, and set per-user,
+   per-model daily/weekly/monthly limits. Blank means unlimited; `0` blocks new
+   non-administrator requests. Wildcard includes aliases added by operators
+   later, so choose it deliberately.
+3. Grant access using one or more of:
+   - **Agent Workspace Users** plus a Public profile: the stock role includes
+     the exemption-capable invoke grant; Public is not anonymous access.
+   - **Agent Workspace Users** plus a profile on the user's org unit or an
+     ancestor: a Finance profile covers Finance and its descendant units, not
+     Corporate above it or a sibling unit. A user without an org unit needs
+     Public, role-based or unconstrained invoke access.
+   - The profile's **Roles with access → Add role**: attach its managed invoke
+     permission to an existing role. Individual users join that role through
+     the normal Users administration UI. No managed role per profile or direct
+     user grant is created.
+4. **Authenticated Users is selectable: attaching it makes this profile
+   available to everyone who can sign in**, including accounts created later. It
+   does not grant profile-management rights. Anonymous Users is excluded because
+   there is no individual authenticated identity to meter. Admin Users is
+   excluded because attachment is pointless: administrators already have every
+   deployment-allowed model without a profile or quota. Consider cost and
+   audience before confirming this broad grant; the migration never makes it
+   automatically.
+5. Verify with an ordinary user, not only an administrator: eligible model list,
+   one normal request, own usage, an unrelated/no-grant user, and exhausted-limit
+   refusal. Administrators bypass profiles/quotas and cannot prove ordinary
+   access was configured correctly. Users may open Workspace while model access
+   is absent; the UI shows a no-access message rather than granting access.
+
+Managers edit profiles centrally: owner/org-unit constraints and Public do not
+grant management rights. Saving requires a revision; after `409`, reload rather
+than overwriting someone else's change. Profile deletion removes its permission
+from roles, never those roles or users, and retains usage history. An error can
+follow an applied Auth API change, so inspect/retry rather than assuming nothing
+changed. A missing managed permission is recreated on the next role attachment;
+a conflicting permission with the recorded ID requires operator investigation,
+not adoption by name.
+
+#### Accounting configuration and monitoring
+
+At the `magda-core` level (nest these under `magda.magda-core` for the local
+umbrella):
+
+```yaml
+llm-services:
+  decisionCacheSeconds: 30
+  usage:
+    timeZone: Australia/Sydney
+    estimate:
+      bytesPerToken: 5
+      incompleteFactor: 0.25
+      outputTokens: 4096
+      outputTokensByModel: {}
+  noAccessHelp:
+    text: Contact your organisation's access administrator.
+    url: https://example.org/request-access
+```
+
+`decisionCacheSeconds` accepts integers from 0 to 30; `0` disables the per-user
+caller-access cache. Role/grant and org-unit changes can otherwise take the
+configured TTL to apply. Profile
+edits apply to later requests without that delay; running requests finish and
+settle normally. Timezone controls request-start day, Monday-start week and
+calendar-month accounting, including DST. Do not change it on live data without
+a migration/reporting plan: old dates are not reinterpreted.
+
+`noAccessHelp.text` is optional plain text up to 1,000 characters; its optional
+URL must be absolute HTTP(S). Both are checked at service startup and served by
+LLM Services, not read by the web-server chart. The browser supplies the default
+contact-administrator message when no additional help is configured.
+
+Metering has measured and estimated counters. The fallback settings live in the
+[LLM Services chart values](../../deploy/helm/internal-charts/llm-services/values.yaml)
+and [settlement implementation](../../magda-llm-services/src/metering/settlement.ts).
+These example settings are the current **provisional budget-policy defaults**,
+not measured token ratios or calibrated billing values. Estimated input uses
+forwarded request bytes / 5; observed nonempty text/tool output bytes use the
+same ratio, with no extra output amount added. Only when no nonempty visible
+output is observed does the 4096-token output fallback (or per-alias override)
+apply. Incomplete attempts multiply estimated input plus any fallback output by
+0.25; observed visible output is never discounted. Valid final usage is always
+measured unchanged, including incomplete/failed terminals. See the
+[exact formula](./architecture/llm-services.md#metering-boundary).
+
+Treat these as approximate soft-budget controls, not provider billing or a hard
+cut-off. Validate their suitability for the deployment's request mix before
+tuning them. A missing final usage snapshot is not zero usage. Visible text/tool
+output does not account for all reasoning or background generation. Observer
+caps bound memory; oversize events are still forwarded unchanged but can require
+estimated settlement.
+
+Monitor `llm-usage-settled` and critical `llm-usage-ledger-write-failed` events,
+measured/estimated proportions, unknown/oversize observer outcomes and
+`llm-usage-ledger-healthy-again`. Retain only safe metadata; do not collect
+prompts, model output, tool arguments, request bodies, provider credentials or
+session tokens as release evidence. A successful HTTP response alone does not
+prove its ledger increment was committed.
+
+Soft limits reserve nothing: concurrent requests, long streams and background
+requests may overshoot. A settlement failure gates bounded calls in the affected
+process until a rolled-back write probe succeeds; the gate is not a shared
+multi-replica control, and writes are not retried after uncertain commits.
+Unbounded profiles can bypass that write gate after a successful eligibility
+read. Profiles and usage share the same `llm` database, so admission fails closed
+on an unavailable eligibility/usage read even for an unbounded profile; an
+unlimited budget does not bypass the database authority needed to prove access.
+Administrators bypass quota admission and are still metered. Process crashes
+before settlement can lose counts; there is no durable settlement queue or
+repair/replay API. Do not zero daily rows as a workaround: usage is shared across
+profiles and its history is retained.
+
+The readiness endpoint checks database connectivity (`SELECT 1`), not write
+health or accounting completeness. On `503 llm_usage_unavailable`, check database
+connectivity/schema, migrator Jobs, client permissions and critical accounting
+logs. A restored health probe lifts the gate but does not reconstruct missed
+settlements. `403 llm_no_eligible_profile` means profile/grant/model coverage;
+`429 llm_quota_exceeded` means every eligible profile is exhausted and sends
+`x-should-retry: false`. Do not conflate these with provider `502` or retry quota
+errors in a tight loop.
+
+Use **My Usage** to inspect one's own totals, remaining and daily rows; **User
+Usage** requires unconstrained `llm/usage/read`. The latter can show IDs even
+when the viewer cannot read names/emails. Another user's remaining quota uses
+that user's grants, not the viewer's administrator access. Daily API filters
+`from` and `to` are inclusive local dates. Unlimited, exhausted and no eligible
+profile are distinct; period figures belong to one selected profile and do not
+stack limits from different profiles.
+
+### Models
+
+The models Magda serves are `global.llmServices.defaultModel` followed by
+`global.llmServices.additionalModels`, each one entry of the same shape. The
+default model is the Agent Workspace's model unless `agent-services.model`
+selects another, and the deployment's default for other applications. API
+clients name the model they call by its alias: LLM Services' OpenAI-compatible
+endpoints require `model`. The list lives in
+`global` because a Helm subchart sees only its own values and `global`: each
+model is described once, and LLM Services, bundled LiteLLM and Agent Services
+all render from it through shared helpers, so they can't disagree.
+`defaultModel` is a map rather than the first item of one list, because Helm
+merges maps but replaces lists whole: a single field of the default can be
+overridden (`--set global.llmServices.defaultModel.reasoningEffort=high`), and
+adding a model doesn't mean restating the default.
+
+| Field | LLM Services | Bundled LiteLLM | Workspace (DSH), when selected |
+| --- | --- | --- | --- |
+| `alias` (unique) | allowlist entry | `model_name` | model id and default selection |
+| `providerModel` | — | `litellm_params.model` | — |
+| `displayName` (empty: the alias) | — | — | model name in the Workspace |
+| `contextWindow`, `maxTokens` | — | — | model limits; `maxTokens` must not exceed `contextWindow` |
+| `imageInput` | — | — | model input (`text`, or `text` and `image`) |
+| `reasoningEfforts` | — | maps `reasoningEffort` to its API value | the levels the model accepts, or `false` |
+| `reasoningEffort` | — | `reasoning_effort`: the **mapped** value, omitted for `""` or a model that doesn't reason | effort for main turns |
+| `auxiliaryReasoningEffort` | — | — | effort for session titles and context compaction |
 
 The stable public alias is `magda-agent-default`; changing only
-`global.defaultAgentModel.providerModel` changes the bundled backend route
-without changing DSH or LLM Services clients. The default explicitly selects
-`medium` reasoning, with a 1,050,000-token context window and 128,000-token
-maximum output. Set `global.defaultAgentModel.reasoningEffort: ""` to omit the
-reasoning setting from both DSH and LiteLLM and let the provider choose its model
-default. This is distinct from the explicit `off` effort. When selecting another
-model, update `providerModel`, `reasoningEffort`, `contextWindow`, and `maxTokens`
-to its capabilities. See the
+`providerModel` changes the bundled backend route without changing DSH or LLM
+Services clients. The default is GPT-6.1 Sol with a 1,050,000-token context
+window, 128,000-token maximum output and `medium` reasoning. When selecting
+another model, update `providerModel`, `contextWindow`, `maxTokens`,
+`imageInput` and the reasoning fields to its capabilities. See the
 [GPT-6.1 Sol model specification](https://developers.openai.com/api/docs/models/gpt-6.1-sol).
 
-`global.defaultAgentModel.imageInput` declares whether the model accepts
-images. It is `false` by default, so the agent sends text only and a text-only
-`providerModel` needs no other change. With `true`, the agent can attach images,
-including its own renders of the Office files it creates, and check their
-layout. Set it only for a vision-capable model such as the default GPT-6.1 Sol: a
-text-only model rejects a request with an image and the turn fails. The setting
-reaches new Workspaces; reset existing ones to pick it up.
+**Reasoning: what the model can do, and what the deployment wants.**
 
-Model settings are written into a workspace during provisioning. Existing
-PVC-backed workspaces are intentionally not rebootstraped during a Helm upgrade;
-reset development or pre-release workspaces after changing these settings so a
-stale alias or reasoning effort is not retained.
+- `reasoningEfforts` is the model's capability: a map from a level (`off`,
+  `minimal`, `low`, `medium`, `high`, `xhigh`, `max`) to the value sent to the
+  API as `reasoning.effort`, or `false` for a model that doesn't reason. Unset,
+  it's the default model's levels, `low` to `max`, each sent as its own name.
+  A map you set replaces the default whole, so list every level the model
+  accepts. The Workspace offers only the declared levels, labelled by level
+  name, and refuses any other before sending a request.
+- `off` needs an explicit value, such as `none`, and only works if the provider
+  accepts a value that means off: some OpenAI models take `none`, some only
+  `minimal`, and the default model takes neither.
+- `reasoningEffort` is the model's default reasoning effort, also used for the
+  Workspace agent's turns: a declared level, or `""` for the provider's
+  default.
+- `auxiliaryReasoningEffort` is the model's reasoning effort for the
+  Workspace's session titles and context compaction: a declared level. `""`:
+  the model's `reasoningEffort`. Unset (`null`): the Workspace's main-turn
+  effort. When the Workspace's main-turn effort is the provider's default
+  (`reasoningEffort: ""`), this must be empty or unset too: titles and
+  compaction then also use the provider's default.
+- There's no separate on/off switch: a model that doesn't reason is
+  `reasoningEfforts: false`, and turning reasoning off for cost is
+  `reasoningEffort: off` on a model that declares `off`.
+
+| Situation | Config | Main turns | Titles and compaction |
+| --- | --- | --- | --- |
+| Reasoning model that can't turn reasoning off (default) | defaults | `medium` | `medium` |
+| …with cheaper, faster titles | `auxiliaryReasoningEffort: low` | `medium` | `low` |
+| Reasoning model that can turn reasoning off | add `off: none` to `reasoningEfforts`; set `reasoningEffort: off`, or `auxiliaryReasoningEffort: off` | as set (`none` for off) | as set |
+| Leave it to the provider | `reasoningEffort: ""` | the provider's default | the provider's default |
+| Model that doesn't reason | `reasoningEfforts: false`, `reasoningEffort: ""` | no reasoning, no levels offered | no reasoning |
+
+Examples, as `global.llmServices.defaultModel` overrides (an entry in
+`additionalModels` takes the same fields):
+
+```yaml
+# Cheaper, faster session titles and compaction.
+auxiliaryReasoningEffort: low
+```
+
+```yaml
+# A model that accepts `none`, with reasoning off for titles and compaction.
+providerModel: openai/<model>
+reasoningEfforts:
+  off: none
+  low: low
+  medium: medium
+  high: high
+reasoningEffort: medium
+auxiliaryReasoningEffort: off
+```
+
+```yaml
+# Let the provider choose the effort.
+reasoningEffort: ""
+```
+
+```yaml
+# A model that doesn't reason.
+providerModel: openai/<model>
+reasoningEfforts: false
+reasoningEffort: ""
+```
+
+```yaml
+# A provider that spells a level differently: the Workspace shows "Low", the
+# API receives "minimal".
+reasoningEfforts:
+  low: minimal
+  high: high
+reasoningEffort: low
+```
+
+Invalid combinations fail the render with a message naming the field: an
+unknown field or level, a level without a value (including `off`), a map with
+no level other than `off`, an effort the model doesn't declare, and an effort
+on a model that doesn't reason.
+
+`imageInput` declares whether the model accepts images. It is `false` by
+default, so the agent sends text only and a text-only `providerModel` needs no
+other change. With `true`, the agent can attach images, including its own
+renders of the Office files it creates, and check their layout. Set it only for
+a vision-capable model such as the default GPT-6.1 Sol: a text-only model
+rejects a request with an image and the turn fails.
+
+**The Workspace's model.** `agent-services.model` selects one of the served
+models by `alias` (empty: the default model). It can also choose the
+Workspace's efforts, but not what the model can do, which comes only from the
+model's entry:
+
+```yaml
+global:
+  llmServices:
+    additionalModels:
+      - alias: magda-coder
+        providerModel: openai/<model>
+        displayName: Magda Coder
+        contextWindow: 400000
+        maxTokens: 64000
+        imageInput: true
+        reasoningEfforts: {low: low, medium: medium, high: high}
+        reasoningEffort: medium      # the model's default effort
+agent-services:
+  model:
+    alias: magda-coder
+    reasoningEffort: high            # empty or unset (null): the entry's reasoningEffort
+    auxiliaryReasoningEffort: low    # unset (null): the entry's, else the line above
+```
+
+Other applications keep using the default model. The Workspace's title and
+compaction effort is `agent-services.model.auxiliaryReasoningEffort` if set
+(empty: the entry's `reasoningEffort`), else the entry's
+`auxiliaryReasoningEffort` if set (not `null`; empty: the entry's
+`reasoningEffort`), else the Workspace's main-turn effort. An alias that isn't served, an effort the model doesn't
+declare, or any other field fails the render.
+
+**When a change applies.** The model config reaches each Workspace as one
+non-secret Pod env value, `MAGDA_LLM_MODEL_CONFIG`; the per-user bootstrap on
+the PVC holds only credentials and base URLs.
+
+- LLM Services and bundled LiteLLM pick up a change on the next rollout.
+- Unclaimed warm Sandboxes are replaced as soon as the SandboxTemplate changes
+  (the warm pool's `Recreate` update strategy), so new Workspaces start with
+  the current config.
+- A claimed Sandbox keeps its own copy of the Pod template. The Agent Manager
+  writes the current config into it each time the Workspace resumes, so a
+  running Workspace picks up a change after it next suspends and resumes
+  (`idleSuspendSeconds` after the user leaves). No reset is needed.
+- A claimed Sandbox also keeps its runtime image: a Workspace moves to a new
+  runtime image when it's reset.
 
 ## Scoped DSH Content Security Policy
 
@@ -302,10 +656,12 @@ compatibility improvements.
 
 3. A Magda authentication plugin or another way to establish a user session,
    and a role assignment granting `agentWorkspace/access` to Workspace users
-   (administrators already have it). `magda-auth-internal` is not a dependency of `magda-core`.
-4. Images for Agent Manager, Agent Runtime, LLM Services, Authorization API,
-   Gateway, Web Server, and Authorization DB Migrator published to a registry
-   accessible by the cluster.
+   (administrators already have it). Ordinary users also need an enabled,
+   covering LLM profile and invoke grant; follow [Set up access deliberately](#set-up-access-deliberately).
+   `magda-auth-internal` is not a dependency of `magda-core`.
+4. Matching images for Agent Manager, Agent Runtime, LLM Services, Authorization
+   API and OPA, Gateway, Web Server, and both the Authorization DB and LLM Services
+   DB migrators published to a registry accessible by the cluster.
 5. A provider API key stored outside Helm values:
 
    ```sh
@@ -347,8 +703,9 @@ registry is listening on `localhost:5000`.
 
 Build the changed existing components using the repository's standard component
 builder, including `magda-authorization-api`, `magda-opa`, `magda-gateway`,
-`magda-storage-api`, `magda-web-server`, `magda-migrator-authorization-db`
-and `magda-migrator-registry-aspects` (its post-install/upgrade Job registers
+`magda-storage-api`, `magda-web-server`, `magda-migrator-authorization-db`,
+`magda-migrator-llm-services-db` (the LLM Services database, #3838) and
+`magda-migrator-registry-aspects` (its post-install/upgrade Job registers
 the Agent Skill aspect definitions). The Minikube profile expects each as
 `localhost:5000/<component>:latest`.
 
@@ -453,8 +810,22 @@ helm upgrade --install magda deploy/helm/local-deployment \
   --namespace magda --create-namespace \
   -f deploy/helm/agent-workspace-minikube.yml \
   -f /tmp/agent-workspace-ingress-values.yaml \
-  --timeout 15m --wait
+  --timeout 15m
+
+# After the post-install/post-upgrade migration hooks have completed:
+kubectl -n magda rollout status deployment/llm-services --timeout=5m
+kubectl -n magda rollout status deployment/litellm --timeout=5m
+kubectl -n magda rollout status deployment/authorization-api --timeout=5m
+kubectl -n magda rollout status deployment/gateway --timeout=5m
+kubectl -n magda rollout status deployment/web --timeout=5m
+kubectl -n magda rollout status deployment/agent-manager --timeout=5m
 ```
+
+Do not add `--wait` or `--wait-for-jobs` to this install command. The database
+migrators run as post-install/post-upgrade hooks, while service readiness depends
+on their schema and client login. Waiting for application readiness before those
+hooks run can deadlock a fresh installation. Helm waits for hook Jobs to finish
+without `--wait`; check application readiness afterward as shown above.
 
 Use the browser at `https://magda.test:18443` after configuring your local
 ingress port mapping and hosts entry. Verify `/auth/plugins` lists the internal
@@ -645,20 +1016,28 @@ operator cleanup and does not satisfy the automatic deletion claim.
 
 ### Basic smoke verification
 
-After deployment:
+After deployment, set `MAGDA_NAMESPACE` to the Helm release namespace and
+`SANDBOX_NAMESPACE` to the rendered Sandbox namespace. The named Minikube overlay
+uses `magda` / `magda-agent`; without an explicit
+`global.agentWorkspace.sandboxNamespace`, the default is
+`<release-namespace>-agents` (with collision-safe truncation for long names).
 
 ```sh
-kubectl -n magda rollout status deploy/agent-manager
-kubectl -n magda rollout status deploy/llm-services
-kubectl -n magda rollout status deploy/litellm
-kubectl -n magda-agent get sandboxclaims,sandboxes,pods
+kubectl -n "${MAGDA_NAMESPACE:?}" rollout status deploy/agent-manager
+kubectl -n "${MAGDA_NAMESPACE:?}" rollout status deploy/llm-services
+kubectl -n "${MAGDA_NAMESPACE:?}" rollout status deploy/litellm
+kubectl -n "${SANDBOX_NAMESPACE:?}" get sandboxclaims,sandboxes,pods
 ```
 
-Log in as an administrator or a user with **Agent Workspace Users**, open
-**Settings → Agent Workspace**, start the
+For the ordinary-user check, complete [Set up access deliberately](#set-up-access-deliberately):
+assign **Agent Workspace Users** plus an enabled Public/audience profile covering
+the model, or another eligible invoke grant. The Workspace role alone is not
+sufficient. Log in as that user, open **Settings → Agent Workspace**, start the
 workspace, and wait for `READY`. Verify the managed DSH UI, a real model/tool
 response through `/api/v0/llm/v1/responses`, `mgd auth status`, a Registry read,
-and destructive cleanup of the claim and managed key.
+and destructive cleanup of the claim and managed key. An administrator can run a
+separate connectivity smoke, but its profile/quota bypass does not prove the
+ordinary user's model access works.
 
 This smoke test is not a GKE security qualification. The full lifecycle test and
 mandatory GKE qualification gate—including gVisor, positive/negative networking,

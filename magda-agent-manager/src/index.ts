@@ -1,11 +1,14 @@
-import http from "node:http";
 import { URL } from "node:url";
 import buildApp from "./buildApp.js";
 import { ManagedApiKeyClient } from "./apiKeys.js";
 import { AgentKubernetesClient } from "./kubernetes.js";
 import { AgentManager } from "./manager.js";
-import { RuntimeProxy } from "./runtimeProxy.js";
-import { ManagerConfig, resolveLlmModel } from "./types.js";
+import {
+    DEFAULT_RUNTIME_MAX_UPLOAD_BYTES,
+    RuntimeProxy
+} from "./runtimeProxy.js";
+import { createManagerServer } from "./server.js";
+import { ManagerConfig, parseModelConfig } from "./types.js";
 import AuthDecisionQueryClient from "magda-typescript-common/src/opa/AuthDecisionQueryClient.js";
 import {
     HttpAgentSkillRegistry,
@@ -90,10 +93,7 @@ const config: ManagerConfig = {
     llmApiUrl:
         process.env.MAGDA_LLM_API_URL ||
         `${externalUrl.replace(/\/$/, "")}/api/v0/llm/v1`,
-    llmModel: resolveLlmModel(process.env.MAGDA_LLM_MODEL),
-    llmReasoningEffort: process.env.MAGDA_LLM_REASONING_EFFORT || undefined,
-    llmContextWindow: positiveInteger("MAGDA_LLM_CONTEXT_WINDOW", 1_050_000),
-    llmMaxTokens: positiveInteger("MAGDA_LLM_MAX_TOKENS", 128_000),
+    llmModelConfig: parseModelConfig(process.env.MAGDA_LLM_MODEL_CONFIG),
     hardDeleteSeconds: Number(process.env.HARD_DELETE_SECONDS || 8 * 60 * 60),
     idleSuspendSeconds: Number(process.env.IDLE_SUSPEND_SECONDS || 30 * 60),
     reconcileIntervalSeconds: Number(
@@ -102,17 +102,15 @@ const config: ManagerConfig = {
     runtimeMaxBodyBytes: Number(
         process.env.RUNTIME_MAX_BODY_BYTES || 16 * 1024 * 1024
     ),
+    runtimeMaxUploadBytes: Number(
+        process.env.RUNTIME_MAX_UPLOAD_BYTES || DEFAULT_RUNTIME_MAX_UPLOAD_BYTES
+    ),
     runtimeAuthRecheckSeconds: Math.max(
         5,
         Number(process.env.RUNTIME_AUTH_RECHECK_SECONDS || 60)
     ),
     controlPlaneSecret: process.env.CONTROL_PLANE_SECRET || ""
 };
-if (config.llmMaxTokens > config.llmContextWindow) {
-    throw new Error(
-        "MAGDA_LLM_MAX_TOKENS must not exceed MAGDA_LLM_CONTEXT_WINDOW"
-    );
-}
 if (
     config.skillArchiveMaxMarkdownBytes >
     config.skillArchiveMaxUncompressedBytes
@@ -170,29 +168,7 @@ const skillService = new AgentSkillService({
     }
 });
 const app = buildApp(config, manager, skillService);
-const server = http.createServer((req, res) => {
-    if (
-        req.url === config.runtimePrefix ||
-        req.url?.startsWith(`${config.runtimePrefix}/`) ||
-        req.url?.startsWith(`${config.runtimePrefix}?`)
-    ) {
-        proxy.handleHttp(req, res);
-        return;
-    }
-    app(req, res);
-});
-server.requestTimeout = 0;
-server.on("upgrade", (req, socket, head) => {
-    if (
-        req.url === config.runtimePrefix ||
-        req.url?.startsWith(`${config.runtimePrefix}/`) ||
-        req.url?.startsWith(`${config.runtimePrefix}?`)
-    ) {
-        proxy.handleUpgrade(req, socket, head);
-        return;
-    }
-    socket.destroy();
-});
+const server = createManagerServer(config.runtimePrefix, app, proxy);
 let reconciliation: Promise<void> | undefined;
 const reconcile = () => {
     if (reconciliation) return reconciliation;
