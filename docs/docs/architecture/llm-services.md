@@ -2,7 +2,7 @@
 
 This page describes the v8 implementation of access profiles, invocation admission, soft token limits and usage reporting. The provider-qualified route is OpenAI Responses streaming through the bundled LiteLLM; other provider routes need separate compatibility checks. Token accounting is approximate, not billing-grade.
 
-Requirement IDs on this page, such as AUTH-8, EVAL-1 or API-14, refer to the numbered requirements in the [LLM access profiles design](https://github.com/magda-io/magda/blob/design/3838-llm-profiles-soft-usage-limits/docs/design/agent-workspace/llm-access-profiles.md). The same IDs appear in code comments.
+Requirement IDs on this page, such as AUTH-8, EVAL-1 or API-14, refer to the numbered requirements in the [LLM access profiles design](../../design/agent-workspace/llm-access-profiles.md). The same IDs appear in code comments.
 
 ## Component and routing boundary
 

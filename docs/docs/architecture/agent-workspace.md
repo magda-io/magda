@@ -357,4 +357,4 @@ open sockets during destructive lifecycle operations.
 - [LLM Services](./llm-services.md) — current facade/allowlist and future model-entitlement separation.
 - [Agent Workspace user guide](../agent-workspace-user-guide.md) — opening, resetting and reusing Workspaces.
 - [Architecture Decision Records](../adrs/) — reasons and alternatives for accepted contracts.
-- [Active Agent Workspace proposals](../../design/agent-workspace/) — explicitly unimplemented features and future work (e.g. #3838); the working design discussion is retained in PR #3819.
+- [Active Agent Workspace proposals](../../design/agent-workspace/) — explicitly unimplemented features and future work (e.g. observability and audit); the working design discussion is retained in PR #3819. The implemented LLM access profiles design (#3838) is kept there as a labelled historical design; its current behaviour is in [LLM Services](./llm-services.md).
