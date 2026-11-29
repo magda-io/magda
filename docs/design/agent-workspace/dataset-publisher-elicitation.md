@@ -2,10 +2,7 @@
 
 - **Status:** historical design, **implemented** in MAGDA v8 for
   [#3905](https://github.com/magda-io/magda/issues/3905) by
-  [#3977](https://github.com/magda-io/magda/pull/3977). The design was agreed
-  with the maintainer on 2026-11-29 and updated to match the implementation;
-  section 10 lists what changed during implementation. It's kept as a record
-  of the reasoning behind the interaction.
+  [#3977](https://github.com/magda-io/magda/pull/3977).
 - **Current behaviour:** the bundled skill
   [`publisher.md`](../../../packages/mgd/skills/publisher.md) (what the agent
   does), the [`mgd` README](../../../packages/mgd/README.md#publishing-organisation)
