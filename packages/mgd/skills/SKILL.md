@@ -38,8 +38,8 @@ that matches your task before acting.**
    `1` anything else. In `--json` mode a failing command prints
    `{"error": {"code", "message", "status", "hint"}}` on stderr.
 5. **Confirm before mutating or publishing.** Never run `dataset create --publish`, `add-file`, `replace-file`, `update`, `aspect create/set/patch/delete`, `agent-skill publish`, `agent-skill delete`, `agent-skill install/uninstall/share/unshare/access`, or potentially destructive `agent-skill sync --force`,
-   or any `api request` with POST/PUT/PATCH/DELETE without the user's explicit
-   go-ahead in this conversation. Uploading or attaching generated artifacts
+   `publisher create/set`, or any `api request` with POST/PUT/PATCH/DELETE without the user's explicit
+   go-ahead in this conversation. (Choosing a row of `publisher.md`'s question card is that go-ahead for `publisher create`/`set`.) Uploading or attaching generated artifacts
    happens only when the user asked for it. For _how_ to create and publish once
    the user has agreed, see `authoring.md`.
 6. **Report identifiers.** Every user-facing summary must include the dataset
@@ -47,7 +47,7 @@ that matches your task before acting.**
    For Agent Skills also report the publication type, immutable publication ID,
    source account (when known), destination directories and any conflicts.
 7. **Versioning is automatic.** The CLI maintains the `version` aspect on
-   high-level commands (`create`/`update`/`add-file`/`replace-file`/`remove`)
+   high-level commands (`create`/`update`/`add-file`/`replace-file`/`remove`, `publisher set`)
    and tags versions with registry event ids. `publish`/`unpublish` never bump
    versions. Never hand-edit the `version` aspect; raw `aspect set`/`patch`/
    `delete` never auto-bump.
@@ -74,6 +74,7 @@ Curated commands (prefer these over `api request`, ground rule 2):
 | `dataset add-file <id> [file]`                                                                              | upload a file, or register a link with `--access-url`, as a distribution → `authoring.md`                              |
 | `dataset publish/unpublish <id>`                                                                            | set publishing state (cascades to distributions) → `authoring.md`                                                      |
 | `dataset aspect get/set/patch/delete <recordId> <aspectId>`                                                 | read/write any aspect on any record (`set`=replace, `patch`=merge)                                                     |
+| `publisher suggest [datasetId...]` · `publisher create <title>` · `publisher set --org <id> <datasetId...>` | suggest, create and assign a dataset's publishing organisation → `publisher.md`                                        |
 | `dist get/update <id>` · `dist publish/unpublish <id>`                                                      | inspect / edit / flip a single distribution                                                                            |
 | `dist download <id>` · `dist replace-file <id> <file>` · `dist remove <id>`                                 | download / replace / remove a distribution → `search.md`, `authoring.md`                                               |
 | `file upload/download`                                                                                      | direct storage transfer                                                                                                |
@@ -98,7 +99,7 @@ and their caveats are:
 | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
 | searching, finding, inspecting, or downloading datasets/distributions                                                                                     | `search.md`                                                               |
 | creating, editing, or publishing a dataset; attaching files; editing or defining aspects                                                                  | `authoring.md` (+ `dataset-elicitation.md` for the metadata conversation) |
-| assigning or changing a dataset's **publisher / organisation**                                                                                            | `publisher.md`                                                            |
+| publishing a dataset **with no publisher**, or assigning or changing a dataset's **publisher / organisation**                                             | `publisher.md`                                                            |
 | making a **preview** render, or cataloguing **remote/link distributions** (ArcGIS/WMS/remote CSV/JSON); a format→preview question; a **403** on a preview | `preview.md`                                                              |
 | capturing or sharing a **reusable Agent Skill**; publishing/downloading/synchronising skills; resolving a sync conflict or profile change                 | `agent-skills.md`                                                         |
 

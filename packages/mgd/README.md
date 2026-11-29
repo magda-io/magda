@@ -629,6 +629,32 @@ metadata tools, with a distinct `name` marking their CLI provenance.
 > state, not content). Don't hand-edit the `version` aspect; `dataset aspect set` / `aspect patch` / `aspect delete` are the manual escape hatch and
 > never auto-bump.
 
+### Publishing organisation
+
+A dataset's publisher is an organisation record, referenced by
+`dataset-publisher` and mirrored as a name in `dcat-dataset-strings.publisher`.
+`mgd` never sets one, or creates an organisation, on its own. Its commands let
+an agent (or you) find, create and assign one after the user decides:
+
+```sh
+# Ranked suggestions (read-only): site default, the source dataset's publisher,
+# organisations you created, your recent datasets' publishers, names you pass
+mgd publisher suggest magda-ds-<uuid> --hint "Bureau of Meteorology" --json
+
+# Create a new site-wide organisation (refuses an exact duplicate)
+mgd publisher create "Corella Grower Network" --json         # -> { id, ... }
+
+# Assign it: sets both publisher fields together and bumps the version
+mgd publisher set --org <organisationId> magda-ds-<uuid> --json
+```
+
+`dataset publish`, `create --publish`, `update` and `add-file` report the
+dataset's `publisher` in their `--json` output (`null` when there's none, with a
+note in human mode). The bundled skill's
+[`publisher.md`](./skills/publisher.md) describes how an agent asks the user. See
+[ADR 0015](https://github.com/magda-io/magda/blob/main/docs/docs/adrs/0015-explicit-mgd-publisher-commands.md)
+for why these commands exist.
+
 ### Common aspects
 
 Records carry data in named **aspects**. The ones the CLI reads or writes most:
@@ -642,7 +668,7 @@ Records carry data in named **aspects**. The ones the CLI reads or writes most:
 | `version`                   | dataset & distribution | CLI-managed history — don't hand-edit                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `access-control`            | dataset                | `ownerId`, `orgUnitId`, `constraintExemption`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `source`                    | dataset                | provenance (`id: "magda"`, `name: "Magda CLI (mgd)"`, `type`, `url`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| `dataset-publisher`         | dataset                | `{ "publisher": "<organisation record id>" }` — publishing org shown in the web UI. The value is an organisation **record id**, not a name; assign it by resolving/reusing an organisation and writing the aspect (see the skill's "Assigning a publisher" workflow). There is no `--publisher` flag by design                                                                                                                                                                                                                                                                                                                                                   |
+| `dataset-publisher`         | dataset                | `{ "publisher": "<organisation record id>" }` — publishing org shown in the web UI. The value is an organisation **record id**, not a name; assign it with `mgd publisher set` (see [Publishing organisation](#publishing-organisation)). There's no `--publisher` flag on `dataset create`/`update`                                                                                                                                                                                                                                                                                                                                                             |
 | `temporal-coverage`         | dataset                | _optional_ — `{ "intervals": [{ "start", "end" }] }`; set manually when the data spans a time range                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `spatial-coverage`          | dataset                | _optional_ — bounding box / named region; set manually when the data has a spatial extent                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `data-dictionary`           | distribution           | _optional_ — normalized structure of the file/API: `{ "schemaVersion": "1.0", "entities": [{ "id", "name", "fields": [{ "path", "name", "type", … }] }], "provenance": { "method", "reviewStatus" } }`. Write with `dataset aspect set <distId> data-dictionary @dict.json`; don't `aspect patch` inside `entities` (arrays are combined, not merged by id). See the [Data Dictionary guide](https://github.com/magda-io/magda/blob/main/docs/docs/data-dictionary.md)                                                                                                                                                                                           |
@@ -715,6 +741,9 @@ echo '{"active":true}' | mgd api request PUT /v0/some/endpoint --body -
 | `dataset update <id>`                                       | Update dataset metadata                                                                             |
 | `dataset add-file <id> [file]`                              | Upload/attach a distribution (or `--access-url`)                                                    |
 | `dataset aspect get/set/patch/delete <recordId> <aspectId>` | Read/write custom aspect data on any record (`set`=replace, `patch`=merge)                          |
+| `publisher suggest [datasetId...]`                          | Suggest publishing organisations (read-only)                                                        |
+| `publisher create <title>`                                  | Create a site-wide publishing organisation                                                          |
+| `publisher set --org <id> <datasetId...>`                   | Set datasets' publishing organisation (both fields; bumps version)                                  |
 | `dist get <id>` / `dist update <id>`                        | Inspect / edit a distribution                                                                       |
 | `dist download <id>`                                        | Download a distribution's file (`--resume`)                                                         |
 | `dist replace-file <id> <file>`                             | Replace a distribution's file, bump version                                                         |
@@ -742,9 +771,10 @@ per-task context footprint small. The [`skills/`](./skills/) folder contains:
 - **`search.md`** — keyword vs semantic search, inspect, and download recipes;
 - **`authoring.md`** — create → enrich → add-file → publish, the common-aspects
   reference, and custom/domain aspects;
-- **`publisher.md`** — assigning a dataset publisher by composing existing
-  primitives (resolve/reuse an organisation record, confirm new-org creation,
-  write `dataset-publisher`, sync the DCAT mirror with `aspect patch`);
+- **`publisher.md`** — when to raise a missing publishing organisation, the
+  question card built from `mgd publisher suggest` (ranked suggestions, "Leave
+  it for now", free text), and acting on the answer with `publisher create` /
+  `set`;
 - **`preview.md`** — making remote/link distributions preview (the
   `dataset-format`-beats-`dcat-distribution-strings.format` precedence rule, a
   format → preview matrix, the ArcGIS FeatureServer/GeoJSON workaround, the

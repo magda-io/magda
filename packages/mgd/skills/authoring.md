@@ -22,7 +22,8 @@ mgd dataset aspect patch magda-ds-<uuid> dcat-dataset-strings \
 # 3. Add a file (--format overrides the format detected from the file name; data.csv.gz -> CSV)
 mgd dataset add-file magda-ds-<uuid> ./readings.csv --title "2025 readings" --format csv --json
 
-# 4. Publish — cascades to all the dataset's distributions
+# 4. Publish — cascades to all the dataset's distributions. If the dataset has
+#    no publisher, ask first (publisher.md); the output shows "publisher".
 mgd dataset publish magda-ds-<uuid> --json
 ```
 
@@ -74,7 +75,7 @@ mgd dist remove dist-xyz --json
 | `version`                       | dataset & distribution | CLI-managed history — never hand-edit (ground rule 7)                                                                                                                                                                     |
 | `access-control`                | dataset                | `ownerId`, `orgUnitId`, `constraintExemption`                                                                                                                                                                             |
 | `source`                        | dataset                | provenance (`id: "magda"`, `name: "Magda CLI (mgd)"`, `type`, `url`)                                                                                                                                                      |
-| `dataset-publisher`             | dataset                | `{ "publisher": "<organisation record id>" }` — the web UI shows this org before the dates. The value is an organisation **record id**, not a name — see `publisher.md`                                                   |
+| `dataset-publisher`             | dataset                | `{ "publisher": "<organisation record id>" }` — the web UI shows this org before the dates. The value is an organisation **record id**, not a name; set it with `mgd publisher set` — see `publisher.md`                  |
 | `dataset-format`                | distribution           | `{ "format": "<str>", "confidenceLevel": <0–100> }` — the **effective** format. Written by `magda-minion-format`; **takes precedence over** `dcat-distribution-strings.format` for previews and search — see `preview.md` |
 | `visualization-info`            | distribution           | `{ "timeseries": <bool>, "fields": { "<CsvHeader>": { "time": <bool>, "numeric": <bool> } } }` — controls a CSV chart's default axes/series (see `preview.md`)                                                            |
 | `preview-tabular-data-settings` | distribution           | _optional_ — `{ "enableChart": <bool>, "enableTable": <bool> }` to force chart/table previews on or off                                                                                                                   |
