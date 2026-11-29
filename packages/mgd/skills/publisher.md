@@ -1,112 +1,225 @@
-# Assigning a dataset publisher
+# Dataset publishing organisation
 
-Read this when setting or changing a dataset's publishing **organisation**.
-Follow the ground rules in `SKILL.md` (especially rule 5 — confirm before
-mutating — and the `set` vs `patch` rule).
+Read this whenever a dataset **without a publishing organisation** is about to
+be published, is being worked on again, or the user asks about its publisher.
+Follow the ground rules in `SKILL.md` (especially rule 5: confirm before
+mutating).
 
-CLI-created datasets omit `dataset-publisher`, so the web UI shows no publishing
-organisation. There is **no `--publisher` flag and no `dataset publisher set`
-command** — by design. Assign a publisher by composing the existing aspect/API
-primitives through the workflow below. `dataset-publisher.publisher` is an
-organisation **record id**, never a free-text name.
+A dataset's publisher is `dataset-publisher.publisher`, an organisation
+**record id** (never a free-text name), mirrored as a name in
+`dcat-dataset-strings.publisher`. The web UI shows that organisation on the
+dataset page and in search. `mgd` never sets a publisher, or creates an
+organisation, on its own: the user decides, through the question below.
 
-## 1. Resolve the organisation before writing anything
+## 1. When to ask
 
-Treat the name the user gave you as a lookup key, not a value to store. Search
-existing records carrying the `organization-details` aspect (there is no curated
-`search organisations` command — use the raw registry API):
+Raise it whenever a dataset with no publisher is:
+
+- **about to be published**: `dataset publish`, or `dataset create --publish`.
+  This includes a plain "publish it". The publish commands' JSON output also
+  shows `"publisher": null` (with a note in human mode), so check it;
+- **proposed in a create plan**: include the publisher question with the plan.
+  Don't interrupt a quick draft;
+- **changed or republished later**: `dataset update`, `add-file` and publish
+  report `"publisher": null` with a `publisherNote`. Ask even when the task was
+  only an edit, after doing it. Say "It seems this dataset doesn't have a
+  publishing organisation yet. Do you want to set it now?";
+- **the subject of a request** ("this dataset has no publisher, please fix it").
+
+Don't ask when:
+
+- the dataset already has a publisher. Never change it on an unrelated edit;
+- the user already named one that resolves exactly (an exact match in
+  `suggest`, e.g. "publish it under Bureau of Meteorology"). State what you'll
+  set in your usual pre-mutation summary, and set it;
+- the user chose "Leave it for now", or skipped the question, for this dataset
+  **earlier in this conversation**. Raise it again only in a later
+  conversation, or if the user brings it up.
+
+**Several datasets** being published or fixed together get **one** question.
+It covers, and you then pass to `publisher set`, only the datasets **without**
+a publisher (`datasets[].publisher` is `null`). Never change a publisher a
+dataset already has unless the user asked to change it.
+
+## 2. Gather suggestions
 
 ```sh
-# exact case-insensitive match on the organisation's canonical title.
-# ":?" without % wildcards is a case-insensitive exact match (ILIKE, no pattern).
-mgd api request GET /v0/registry/records \
-  --query aspect=organization-details \
-  --query 'aspectQuery=organization-details.title:?Bureau of Meteorology' \
-  --query optionalAspect=organization-details --json \
-  | jq -r '.records[] | [.id, .aspects["organization-details"].title] | @tsv'
+mgd publisher suggest <datasetId>... [--source <datasetId>]... \
+  [--name "<text>"]... [--hint "<text>"]... --json
 ```
 
-For a broader **contains/substring** search, use the case-insensitive regex
-operator `:~` (not ILIKE `%…%`, which the registry rejects with a 500):
+- `--name`: a name the **user** stated (or typed into the card). An exact match
+  is a strong suggestion.
+- `--hint`: names **you** found in the data or metadata: column headers,
+  attribution or citation text, a source's free-text publisher. Pass a few of
+  the best ones. They're never strong on their own.
+- `--source`: the dataset this one was derived from or replaces, if you know
+  it. Its publisher is a strong suggestion.
 
-```sh
-mgd api request GET /v0/registry/records \
-  --query aspect=organization-details \
-  --query 'aspectQuery=organization-details.title:~Bureau of Meteorology' \
-  --query optionalAspect=organization-details --json \
-  | jq -r '.records[] | [.id, .aspects["organization-details"].title] | @tsv'
+The output gives:
+
+- `datasets[].publisher`: the current publisher (`null` = none);
+- `existing`: up to 3 ranked organisations, each with `reasons`
+  (`site-default`, `source-publisher`, `created-by-you`, `recent:<n>`,
+  `name-match`, `name-near`, `hint-match`, `hint-near`, `org-unit-match`) and
+  `strong`;
+- `canCreate`: whether this user may create an organisation;
+- `organisationsExist`: whether they can see any organisation at all;
+- `names[]`: for each `--name`, `--hint` and the user's org unit name, its
+  `exact` match (or `null`) and `near` matches;
+- `warnings`: show them only if they matter to the user.
+
+## 3. Ask with one question card
+
+Use `ask_user_question` (in another agent, its own structured question tool;
+otherwise a numbered list in chat). Ask one question with these parts.
+
+**Question text:**
+
+> We haven't set a publishing organisation for dataset "<title>". Do you want
+> to set one now?
+
+- For several datasets: `… for 8 datasets ("<title>" and 7 others) …`.
+- On a later visit, start with "It seems…".
+- Then add the free-text hint: with `canCreate`, "Or type a name to create, or
+  tell me what you'd like."; without it, "Or tell me what you'd like."
+- If `existing` is empty, add "No existing organisation looks like a match."
+
+**Options, at most 7:**
+
+- **Leave it for now**: always there. Its description is "Publish without
+  one; you can set it later", or "Keep it unset for now" when nothing is being
+  published.
+- **Up to 3 `Use <title>`** rows, from `existing`. The description is the
+  reason in words: "site default", "publisher of the source dataset", "on 4 of
+  your datasets", "created by you", "matches 'BoM' in your data".
+- **Up to 3 `Create new: <name>`** rows, **only if `canCreate`**. Use the
+  `names[]` entries with `exact: null` (your hints, and the org unit name).
+  The description says where the name came from, and "creates a site-wide
+  organisation". Never offer to create a name that already exists (offer
+  `Use …` instead). If you have no good names, offer none: the free-text box
+  covers it.
+
+**Order:**
+
+- When there's a `strong` suggestion, put it first with `(Recommended)` and
+  "Leave it for now" second.
+- Otherwise put "Leave it for now" first and mark nothing as recommended.
+- Then the other existing organisations, then the "Create new" rows.
+
+If your question tool takes fewer options, keep the recommended row and
+"Leave it for now", then fill the rest alternately from existing and new rows.
+Mention any that don't fit in the question text.
+
+**Example: strong suggestion, user can create:**
+
+```
+We haven't set a publishing organisation for dataset "Grower yields 2026".
+Do you want to set one now? Or type a name to create, or tell me what you'd like.
+ ○ Use Corella Plains Research (Recommended) — publisher of the source dataset
+ ○ Leave it for now — publish without one; you can set it later
+ ○ Use AgriData Unit — on 4 of your datasets
+ ○ Create new: Corella Grower Network — named in the data; creates a site-wide organisation
+ [ Type a name to create, or tell me what you'd like ]
 ```
 
-- Prefer an **exact case-insensitive** match on `organization-details.title` (or
-  `name`). Use that record's **id** as the publisher value.
-- If several plausible matches come back, **show them and ask the user** which
-  record to use — never guess.
-- If nothing matches, do **not** create an organisation automatically. A failed
-  lookup never means "create".
+**Example: no strong suggestion, user can't create:**
 
-If the user supplies an organisation **record id** directly, verify it exists and
-has an `organization-details` aspect (`mgd dataset aspect get <orgId>
-organization-details`), and read its canonical title for the DCAT mirror.
+```
+We haven't set a publishing organisation for dataset "Rainfall 2025 summary".
+Do you want to set one now? Or tell me what you'd like.
+ ○ Leave it for now — publish without one; you can set it later
+ ○ Use Bureau of Meteorology — matches "BoM" in your data
+ ○ Use Water Data Unit — created by you
+ [ Tell me what you'd like ]
+```
 
-## 2. Creating a new organisation is an explicit, confirmed mutation
+**Dead end:** when `organisationsExist` is false and `canCreate` is false,
+there's nothing to pick, so ask whether to publish anyway:
 
-Only when the user wants a publisher that doesn't exist: tell them this creates a
-new **global** `organisation` record (not dataset-scoped), show the proposed name
-and the exact record to be written, get explicit go-ahead (ground rule 5), then
-create it via the raw API — note `POST` needs **`--body-file`**, not `--body @file`:
+```
+There's no publishing organisation you can use for "Grower yields 2026",
+and your account can't create one. Publish it without a publisher?
+ ○ Publish without a publisher — you or an administrator can set one later
+ ○ Don't publish yet — keep it as a draft
+ [ Tell me what you'd like ]
+```
+
+When nothing is being published, just say so in chat; there's nothing to
+decide.
+
+## 4. Act on the answer
+
+| Answer                                                             | Do                                                                                                                                                                                                                                                                                                                              |
+| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Use <title>`                                                      | `mgd publisher set --org <id> <datasetId>... --json`, then continue (e.g. publish).                                                                                                                                                                                                                                             |
+| `Create new: <name>`                                               | `mgd publisher create "<name>" --json`, then `publisher set` with its `id`. Choosing the row is the confirmation: don't ask again.                                                                                                                                                                                              |
+| "Leave it for now", or **skipped** (submitted with nothing chosen) | Set nothing, and continue with what the user asked (publish only if they asked to publish). Say in one line that it can be set later.                                                                                                                                                                                           |
+| **Cancelled or interrupted** (the tool returned an error)          | Stop. Don't publish or set anything: the user hasn't decided.                                                                                                                                                                                                                                                                   |
+| Typed text that names an organisation                              | Run `mgd publisher suggest --name "<text>"` first. An exact match is used like `Use …`. A near match gets the follow-up below. No match, with `canCreate`, is created **exactly as typed**, with no second question. No match without `canCreate`: say they can't create it, and offer "Leave it for now" and any near matches. |
+| Typed instruction                                                  | Follow it (e.g. "use the same as my rainfall dataset": read that dataset's publisher). If it means setting or creating something not on the card, confirm it in your pre-mutation summary.                                                                                                                                      |
+
+"Publish without a publisher" on the dead-end card means "Leave it for now".
+"Don't publish yet" means stop, and say so.
+
+**Follow-up: a typed name close to an existing organisation.** One more
+question:
+
+```
+"Corella Plains Research Grp" is close to an existing organisation.
+ ○ Use the existing Corella Plains Research (Recommended)
+ ○ Create "Corella Plains Research Grp" exactly as typed
+ [ or tell me what you'd like ]
+```
+
+Leave out the "Create" row if `canCreate` is false. With several near matches,
+show up to 3 `Use …` rows.
+
+After writing, report the dataset ids and the organisation set (and the id of
+any organisation you created).
+
+## Commands
+
+- `mgd publisher suggest …`: read-only; see section 2.
+- `mgd publisher create "<title>" [--name <slug>] --json`: creates a new
+  site-wide organisation owned by the user, and returns `{ id, title, name, near }`. It refuses an existing title (exit 2, `organisation-exists`, naming the
+  existing id): then ask a follow-up question offering "Use <existing>" (don't
+  set it without asking). It reports near matches without blocking. Use it
+  only after the user chose or typed that name.
+- `mgd publisher set --org <orgId> <datasetId>... --json`: sets
+  `dataset-publisher` and the `dcat-dataset-strings.publisher` name together
+  (one registry transaction per dataset), and bumps the dataset's `version` like
+  `dataset update`. It takes an organisation **id** only, and does nothing if
+  that publisher is already set. It refuses to replace a **different**
+  publisher unless you pass `--replace`, which you use only when the user asked
+  to change the publisher. A batch reports `results[]` per dataset and exits
+  non-zero if any failed.
+
+## Raw fallback
+
+Only if `mgd publisher` isn't available (an older `mgd`):
 
 ```sh
+# Look up an organisation (":?" is an exact case-insensitive match; ":~" a regex)
+mgd api request GET /v0/registry/records --query aspect=organization-details \
+  --query 'aspectQuery=organization-details.title:?Bureau of Meteorology' --json
+
+# Create one (after the user confirmed): it needs an id, and an ownerId so that
+# an ownership-constrained permission (e.g. Data Stewards) allows it.
 cat > /tmp/org.json <<'JSON'
-{ "name": "bom", "aspects": { "organization-details": { "title": "Bureau of Meteorology", "name": "bom" } } }
+{ "id": "<new uuid>", "name": "bom",
+  "aspects": { "organization-details": { "title": "Bureau of Meteorology", "name": "bom" },
+               "access-control": { "ownerId": "<your user id from mgd auth status>" } } }
 JSON
-mgd api request POST /v0/registry/records --body-file /tmp/org.json --json   # -> .id
+mgd api request POST /v0/registry/records --body-file /tmp/org.json --json
+
+# Assign it: the reference, then patch (never set) the DCAT mirror name
+mgd dataset aspect set <datasetId> dataset-publisher '{"publisher":"<orgId>"}' --json
+mgd dataset aspect patch <datasetId> dcat-dataset-strings '{"publisher":"<organisation title>"}' --json
 ```
 
-Use the returned id as the publisher value.
+Don't add an `orgUnitId` to an organisation: it would hide the organisation
+outside that org unit. The raw `aspect` commands don't bump `version`.
 
-## 3. Write the reference with `aspect set`
-
-`dataset-publisher` is a small, complete reference aspect, so replacing it
-wholesale is correct:
-
-```sh
-mgd dataset aspect set <datasetId> dataset-publisher '{"publisher":"<organisationId>"}' --json
-```
-
-## 4. Keep the DCAT display mirror in sync with `aspect patch`
-
-Some deployments also show `dcat-dataset-strings.publisher` (a mirrored *name*).
-Update only that field — **never `aspect set` here**, or you'll drop
-title/description/keywords/license/dates:
-
-```sh
-mgd dataset aspect patch <datasetId> dcat-dataset-strings '{"publisher":"<canonical organisation title>"}' --json
-```
-
-Derive the mirror name from the resolved organisation record, not from a
-separately typed string.
-
-**At create time** you may fold both into the initial record once the org is
-resolved and confirmed — but don't replace the standard DCAT aspect with a
-partial object; if composing it safely is awkward, create first and then run
-steps 3–4:
-
-```sh
-mgd dataset create --title "…" \
-  --aspect 'dataset-publisher={"publisher":"<organisationId>"}' --json
-```
-
-## Don't backfill
-
-Publisher assignment happens only when the user asks for it or as part of a
-confirmed create/enrich plan. Changing `--title`, `--desc`, `--license` or any
-unrelated field must **never** silently assign or default a publisher, and a
-missing `dataset-publisher` must not auto-become a site default.
-
-## Versioning
-
-Steps 3–4 use raw `aspect set`/`patch`, which (per ground rule 7 and #3687)
-deliberately do **not** bump the application-managed `version` aspect. Registry
-event history still records the mutations. Don't hand-edit `version` to
-compensate — a raw-aspect publisher change is intentionally not a new semantic
-version.
+Why `mgd` has explicit publisher commands, and what they deliberately don't
+do: [ADR 0015](https://github.com/magda-io/magda/blob/main/docs/docs/adrs/0015-explicit-mgd-publisher-commands.md).

@@ -19,6 +19,7 @@ scripted, assertion/checksum-based driver), and how to clean up.
 - [mgd CLI (auth, search, dataset/dist CRUD, large-file round-trip)](./mgd-cli.md)
 - [Keyword and hybrid search distribution access filters](./search-access-filters.md)
 - [mgd agent skill auto-use](./mgd-skill-auto-use.md)
+- [Dataset publishing organisation (`mgd publisher` and the agent's question)](./dataset-publisher-elicitation.md)
 - [Agent Workspace (DSH, lifecycle, LLM and local smoke)](./agent-workspace.md)
 - [Agent Workspace GKE security qualification (NetworkPolicy, IAM, CSI)](./agent-workspace-gke-security.md)
 - [Agent Skills sharing, authorization and fork](./agent-skills-sharing.md)

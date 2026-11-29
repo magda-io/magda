@@ -10,3 +10,4 @@ This directory is **only for open proposals**. User-facing rules for when an age
 Historical design, kept at a stable path:
 
 - [LLM access profiles and soft usage limits](./llm-access-profiles.md) — **implemented** in v8 (#3838); its numbered requirements are cited by code and ADRs. The current behaviour is in the [LLM Services architecture](../../docs/architecture/llm-services.md).
+- [Dataset publishing organisation: how the agent asks](./dataset-publisher-elicitation.md) — **implemented** in v8 (#3905); the reasoning behind the agent's publisher question. The current behaviour is in the bundled [`publisher.md`](../../../packages/mgd/skills/publisher.md) skill and [ADR 0015](../../docs/adrs/0015-explicit-mgd-publisher-commands.md).

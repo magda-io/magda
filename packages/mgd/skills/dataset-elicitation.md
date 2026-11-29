@@ -69,11 +69,11 @@ let the user decide. Phrase suggestions concretely: "This looks like quarterly
 data — set update frequency to quarterly?" beats "Do you want to add more
 metadata?".
 
-**Publisher.** When the user wants a publishing organisation, don't imply a
-`--publisher` flag (there isn't one). Resolve the organisation to a record id,
-reuse an existing one where possible, and confirm before creating a new org —
-follow the full workflow in `publisher.md`. Never silently backfill a default
-publisher on an unrelated edit.
+**Publisher.** Before a dataset is published without a publishing
+organisation (including on a plain "publish it"), and in a create plan, ask
+with the question card in `publisher.md`: it offers ranked suggestions from
+`mgd publisher suggest`, "Leave it for now", and free text. Set it only from
+the user's answer, and never change a publisher on an unrelated edit.
 
 ## Enrichment loop for existing datasets
 

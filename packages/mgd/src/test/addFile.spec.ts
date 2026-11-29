@@ -269,6 +269,31 @@ describe("dataset add-file", () => {
         }
     });
 
+    it("reports the dataset's publisher in --json output (#3905)", async () => {
+        const server = await startMockServer(routes());
+        process.env.MGD_BASE_URL = server.url;
+        try {
+            const program = new Command();
+            registerDatasetCommands(program);
+            const out = await captureStdout(() =>
+                program.parseAsync(
+                    [
+                        "dataset",
+                        "add-file",
+                        "ds-1",
+                        "--access-url",
+                        "https://example.com/api",
+                        "--json"
+                    ],
+                    { from: "user" }
+                )
+            );
+            expect(JSON.parse(out).publisher).to.equal(null);
+        } finally {
+            await server.close();
+        }
+    });
+
     async function postedDistributionStrings(args: string[]) {
         const server = await startMockServer(routes());
         process.env.MGD_BASE_URL = server.url;
