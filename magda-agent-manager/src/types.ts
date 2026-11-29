@@ -120,8 +120,12 @@ export interface ManagerConfig {
     // How long and how much of a rejected request body to read and discard
     // after answering it early (default 5 seconds and 16 MiB).
     runtimeLingerLimits?: { lingerSeconds: number; maxDiscardBytes: number };
-    // How often open DSH WebSockets re-check `agentWorkspace/access`.
+    // How often open DSH WebSockets and SSE streams re-check
+    // `agentWorkspace/access`.
     runtimeAuthRecheckSeconds?: number;
+    // Idle timeout of a proxied DSH HTTP request (default 120 seconds). An
+    // SSE response is exempt once it has started.
+    runtimeIdleTimeoutMs?: number;
     // How long a Retry request waits for its sync before answering 202.
     skillSyncRetryWaitMs?: number;
     controlPlaneSecret: string;

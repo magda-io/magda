@@ -319,6 +319,9 @@ describe("agentWorkspace/access on the DSH runtime proxy", () => {
     let kubernetes: AgentKubernetesClient;
     let holdUploads: boolean;
     let releaseUploads: () => void;
+    let proxyConfig: ManagerConfig;
+    // The fake DSH's open SSE responses, and whether each has closed.
+    let eventStreams: Array<{ res: http.ServerResponse; closed: boolean }>;
 
     beforeEach(async () => {
         auth = new FakeAuthorizationApi();
@@ -333,7 +336,32 @@ describe("agentWorkspace/access on the DSH runtime proxy", () => {
         rejectNextUpload = holdUploads = failExchanges = false;
         appRequests = [];
         releaseUploads = () => undefined;
+        eventStreams = [];
         upstream = http.createServer((req, res) => {
+            if (req.url?.startsWith("/api/events")) {
+                // As DSH Web's plugin events: one event, then idle.
+                req.resume();
+                const stream = { res, closed: false };
+                eventStreams.push(stream);
+                res.once("close", () => (stream.closed = true));
+                res.writeHead(200, {
+                    "content-type": "text/event-stream; charset=utf-8"
+                });
+                res.write("data: ready\n\n");
+                return;
+            }
+            if (req.url?.startsWith("/api/stalled")) {
+                // A non-SSE response that starts, then goes idle.
+                req.resume();
+                res.writeHead(200, { "content-type": "application/json" });
+                res.write('{"ok":');
+                return;
+            }
+            if (req.url?.startsWith("/api/unanswered")) {
+                // An upstream that never answers.
+                req.resume();
+                return;
+            }
             if (req.url?.startsWith("/?token=")) {
                 tokenExchanges += 1;
                 // Renewals (any exchange after the first) fail.
@@ -433,18 +461,16 @@ describe("agentWorkspace/access on the DSH runtime proxy", () => {
             }),
             readLaunchToken: async () => "launch-token"
         } as unknown) as AgentKubernetesClient;
-        proxy = new RuntimeProxy(
-            config({
-                sandboxPort,
-                runtimeAuthRecheckSeconds: 3600,
-                runtimeMaxUploadBytes: 2 * 1024 * 1024,
-                runtimeLingerLimits: {
-                    lingerSeconds: 2,
-                    maxDiscardBytes: 4 * 1024 * 1024
-                }
-            }),
-            kubernetes
-        );
+        proxyConfig = config({
+            sandboxPort,
+            runtimeAuthRecheckSeconds: 3600,
+            runtimeMaxUploadBytes: 2 * 1024 * 1024,
+            runtimeLingerLimits: {
+                lingerSeconds: 2,
+                maxDiscardBytes: 4 * 1024 * 1024
+            }
+        });
+        proxy = new RuntimeProxy(proxyConfig, kubernetes);
         // The production dispatcher, with a stand-in for the Express app.
         proxyServer = createManagerServer(
             "/v0/runtime",
@@ -1127,6 +1153,178 @@ describe("agentWorkspace/access on the DSH runtime proxy", () => {
         expect(retried.status).to.equal(200);
         expect(tokenExchanges).to.equal(2);
         expect(uploads).to.deep.equal([4096]);
+    });
+
+    /**
+     * Open an SSE stream through the proxy. `nextEvent` resolves with the next
+     * chunk received; `closed` resolves when the response ends either way.
+     */
+    function openEventStream(path: string, session: string) {
+        return new Promise<{
+            status: number;
+            request: http.ClientRequest;
+            nextEvent: () => Promise<string>;
+            isClosed: () => boolean;
+            closed: Promise<void>;
+        }>((resolve, reject) => {
+            const request = http.get(
+                {
+                    host: "127.0.0.1",
+                    port: proxyPort,
+                    path,
+                    headers: { "X-Magda-Session": session }
+                },
+                (res) => {
+                    let isClosed = false;
+                    const closed = new Promise<void>((done) =>
+                        res.once("close", () => {
+                            isClosed = true;
+                            done();
+                        })
+                    );
+                    res.on("error", () => undefined);
+                    const chunks: string[] = [];
+                    let waiting: ((chunk: string) => void) | undefined;
+                    res.on("data", (chunk) => {
+                        if (waiting) {
+                            const next = waiting;
+                            waiting = undefined;
+                            next(String(chunk));
+                        } else {
+                            chunks.push(String(chunk));
+                        }
+                    });
+                    resolve({
+                        status: res.statusCode || 0,
+                        request,
+                        nextEvent: () =>
+                            chunks.length
+                                ? Promise.resolve(chunks.shift()!)
+                                : new Promise((next) => (waiting = next)),
+                        isClosed: () => isClosed,
+                        closed
+                    });
+                }
+            );
+            request.on("error", reject);
+        });
+    }
+
+    const wait = (ms: number) =>
+        new Promise((resolve) => setTimeout(resolve, ms));
+
+    it("keeps an idle SSE stream open past the idle timeout", async () => {
+        proxyConfig.runtimeIdleTimeoutMs = 200;
+        auth.granted.add(bob);
+        const stream = await openEventStream(
+            "/v0/runtime/api/events",
+            token(bob)
+        );
+        expect(stream.status).to.equal(200);
+        expect(await stream.nextEvent()).to.equal("data: ready\n\n");
+        await wait(700);
+        expect(stream.isClosed()).to.equal(false);
+        expect(eventStreams[0].closed).to.equal(false);
+        // Events still flow after the idle period.
+        eventStreams[0].res.write("data: later\n\n");
+        expect(await stream.nextEvent()).to.equal("data: later\n\n");
+        stream.request.destroy();
+    });
+
+    it("still times out an idle non-SSE response and one that never starts", async () => {
+        proxyConfig.runtimeIdleTimeoutMs = 200;
+        auth.granted.add(bob);
+        const originalError = console.error;
+        console.error = () => undefined;
+        try {
+            const stalled = await responseOutcome(
+                "/v0/runtime/api/stalled",
+                token(bob)
+            );
+            expect(stalled).to.deep.equal({ status: 200, outcome: "failed" });
+            const unanswered = await httpGet(
+                "/v0/runtime/api/unanswered",
+                token(bob)
+            );
+            expect(unanswered.status).to.equal(502);
+        } finally {
+            console.error = originalError;
+        }
+    });
+
+    it("ends an SSE stream upstream when its client disconnects", async () => {
+        proxyConfig.runtimeIdleTimeoutMs = 200;
+        auth.granted.add(bob);
+        const stream = await openEventStream(
+            "/v0/runtime/api/events",
+            token(bob)
+        );
+        await stream.nextEvent();
+        await wait(400);
+        stream.request.destroy();
+        for (let i = 0; i < 50 && !eventStreams[0].closed; i++) await wait(20);
+        expect(eventStreams[0].closed).to.equal(true);
+    });
+
+    it("closes an open SSE stream on Workspace reset", async () => {
+        auth.granted.add(bob);
+        const stream = await openEventStream(
+            "/v0/runtime/api/events",
+            token(bob)
+        );
+        await stream.nextEvent();
+        await proxy.closeUserSockets(bob);
+        await stream.closed;
+        for (let i = 0; i < 50 && !eventStreams[0].closed; i++) await wait(20);
+        expect(eventStreams[0].closed).to.equal(true);
+    });
+
+    it("closes an open SSE stream after revocation but survives a policy outage", async () => {
+        auth.granted.add(bob);
+        const stream = await openEventStream(
+            "/v0/runtime/api/events",
+            token(bob)
+        );
+        await stream.nextEvent();
+
+        auth.decisionStatus = 503;
+        const originalError = console.error;
+        const originalWarn = console.warn;
+        console.error = console.warn = () => undefined;
+        try {
+            await proxy.recheckSocketAuthorization();
+        } finally {
+            console.error = originalError;
+            console.warn = originalWarn;
+        }
+        expect(stream.isClosed()).to.equal(false);
+
+        auth.decisionStatus = 200;
+        auth.granted.delete(bob);
+        const originalLog = console.log;
+        console.log = () => undefined;
+        try {
+            await proxy.recheckSocketAuthorization();
+        } finally {
+            console.log = originalLog;
+        }
+        await stream.closed;
+        for (let i = 0; i < 50 && !eventStreams[0].closed; i++) await wait(20);
+        expect(eventStreams[0].closed).to.equal(true);
+    });
+
+    it("stops tracking an SSE stream once it ends", async () => {
+        auth.granted.add(bob);
+        const stream = await openEventStream(
+            "/v0/runtime/api/events",
+            token(bob)
+        );
+        await stream.nextEvent();
+        expect(proxy.hasSandboxSockets(`sandbox-${bob}`)).to.equal(true);
+        eventStreams[0].res.end();
+        await stream.closed;
+        await wait(20);
+        expect(proxy.hasSandboxSockets(`sandbox-${bob}`)).to.equal(false);
     });
 
     it("closes an open WebSocket after revocation but survives a policy outage", async () => {

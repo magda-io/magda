@@ -28,6 +28,24 @@ const DROP_REQUEST_HEADERS = new Set([
 /** DSH Web's attachment upload route, streamed rather than buffered. */
 export const DSH_UPLOAD_PATH = "/api/session/uploadFileBinary";
 export const DEFAULT_RUNTIME_MAX_UPLOAD_BYTES = 1024 * 1024 * 1024;
+export const DEFAULT_RUNTIME_IDLE_TIMEOUT_MS = 120_000;
+
+/**
+ * A long-lived proxied stream: a WebSocket's socket, or the response of an
+ * SSE stream. Both end on Workspace reset and access revocation.
+ */
+interface ProxiedStream {
+    destroy(): unknown;
+    once(event: "close" | "error", listener: () => void): unknown;
+}
+
+/** Whether a response is a Server-Sent Events stream. */
+export function isEventStream(contentType: string | undefined) {
+    return (
+        (contentType || "").split(";", 1)[0].trim().toLowerCase() ===
+        "text/event-stream"
+    );
+}
 
 export function isStreamedUpload(method: string | undefined, path: string) {
     return (
@@ -248,16 +266,20 @@ function responseHeaders(
 export class RuntimeProxy {
     private readonly cookieJar = new Map<string, string>();
     private readonly cookieExchanges = new Map<string, Promise<string>>();
-    private readonly sockets = new Map<string, Set<Duplex>>();
+    private readonly sockets = new Map<string, Set<ProxiedStream>>();
     private readonly lastActivityWrite = new Map<string, number>();
     private readonly pendingActivityWrite = new Map<string, number>();
     private readonly activityWrites = new Map<string, Promise<void>>();
     private readonly authOptions: AuthOptions;
     private readonly foregroundActivity: ForegroundActivityTracker;
-    // Browser-side WebSocket -> the user whose `agentWorkspace/access` admitted
-    // it. Long-lived streams are re-authorized periodically so revocation (or a
-    // deleted user) closes them, not only new HTTP requests.
-    private readonly authorizedSockets = new Map<Duplex, AuthenticatedUser>();
+    // Browser-side WebSocket or SSE response -> the user whose
+    // `agentWorkspace/access` admitted it. Long-lived streams are re-authorized
+    // periodically so revocation (or a deleted user) closes them, not only new
+    // HTTP requests.
+    private readonly authorizedSockets = new Map<
+        ProxiedStream,
+        AuthenticatedUser
+    >();
     private socketAuthTimer: NodeJS.Timeout | undefined;
     private socketAuthCheck: Promise<void> | undefined;
 
@@ -378,6 +400,12 @@ export class RuntimeProxy {
         })().finally(() => this.cookieExchanges.delete(target.sandbox));
         this.cookieExchanges.set(target.sandbox, exchange);
         return exchange;
+    }
+
+    private idleTimeoutMs() {
+        return (
+            this.config.runtimeIdleTimeoutMs ?? DEFAULT_RUNTIME_IDLE_TIMEOUT_MS
+        );
     }
 
     private lingerLimits(): LingerLimits {
@@ -624,6 +652,19 @@ export class RuntimeProxy {
                 const headers = { ...upstreamResponse.headers };
                 delete headers["set-cookie"];
                 res.writeHead(status, headers);
+                if (
+                    status >= 200 &&
+                    status < 300 &&
+                    isEventStream(upstreamResponse.headers["content-type"])
+                ) {
+                    // An SSE stream is idle between events by design. The idle
+                    // timeout has covered the wait for the response; from now
+                    // on the stream lasts while its client is connected, and
+                    // ends like a WebSocket on reset or access revocation.
+                    upstream.setTimeout(0);
+                    this.trackSocket(auth.target.sandbox, res);
+                    this.trackAuthorizedSocket(res, auth.user);
+                }
                 upstreamResponse.pipe(res);
                 // A response cut off mid-way (its connection dropped) would
                 // otherwise leave the client waiting: pipe() doesn't end the
@@ -636,7 +677,7 @@ export class RuntimeProxy {
                 });
             }
         );
-        upstream.setTimeout(120_000, () =>
+        upstream.setTimeout(this.idleTimeoutMs(), () =>
             upstream.destroy(new Error("Agent runtime request timed out"))
         );
         res.once("close", () => {
@@ -761,7 +802,7 @@ export class RuntimeProxy {
                 });
             }
         );
-        upstream.setTimeout(120_000, () =>
+        upstream.setTimeout(this.idleTimeoutMs(), () =>
             upstream.destroy(new Error("Agent runtime upload timed out"))
         );
         upstream.on("error", (error) => {
@@ -840,8 +881,8 @@ export class RuntimeProxy {
         }
     }
 
-    private trackSocket(sandbox: string, ...pair: Duplex[]) {
-        const set = this.sockets.get(sandbox) || new Set<Duplex>();
+    private trackSocket(sandbox: string, ...pair: ProxiedStream[]) {
+        const set = this.sockets.get(sandbox) || new Set<ProxiedStream>();
         pair.forEach((socket) => set.add(socket));
         this.sockets.set(sandbox, set);
         let closed = false;
@@ -860,7 +901,10 @@ export class RuntimeProxy {
         });
     }
 
-    private trackAuthorizedSocket(socket: Duplex, user: AuthenticatedUser) {
+    private trackAuthorizedSocket(
+        socket: ProxiedStream,
+        user: AuthenticatedUser
+    ) {
         this.authorizedSockets.set(socket, user);
         socket.once("close", () => {
             this.authorizedSockets.delete(socket);
@@ -880,13 +924,14 @@ export class RuntimeProxy {
 
     /**
      * Re-run the same session + `agentWorkspace/access` check for every open
-     * DSH WebSocket. A definitive denial (401/403) closes that user's streams;
+     * DSH WebSocket and SSE stream. A definitive denial (401/403) closes that
+     * user's streams;
      * a transient authorization outage keeps them until the next check.
      */
     recheckSocketAuthorization(): Promise<void> {
         if (this.socketAuthCheck) return this.socketAuthCheck;
         this.socketAuthCheck = (async () => {
-            const byToken = new Map<string, Duplex[]>();
+            const byToken = new Map<string, ProxiedStream[]>();
             for (const [socket, user] of this.authorizedSockets) {
                 const sockets = byToken.get(user.sessionToken) || [];
                 sockets.push(socket);
@@ -904,7 +949,7 @@ export class RuntimeProxy {
                             .status;
                         if (status !== 401 && status !== 403) {
                             console.warn(
-                                "Could not re-authorize Agent Workspace WebSockets; keeping them open",
+                                "Could not re-authorize Agent Workspace streams; keeping them open",
                                 status
                             );
                             return;
