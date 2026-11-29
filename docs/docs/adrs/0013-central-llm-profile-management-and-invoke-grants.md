@@ -1,7 +1,7 @@
 # ADR 0013: Central LLM profile management with audience and role-based invoke grants
 
 - **Status:** Accepted.
-- **Related:** [#3838](https://github.com/magda-io/magda/issues/3838), [#3937](https://github.com/magda-io/magda/issues/3937), [#3950](https://github.com/magda-io/magda/issues/3950); requirements AUTH-3/5/6/7/8.
+- **Related:** [#3838](https://github.com/magda-io/magda/issues/3838), [#3937](https://github.com/magda-io/magda/issues/3937), [#3950](https://github.com/magda-io/magda/issues/3950); requirements AUTH-3/5/6/7/8 in the [LLM access profiles design](https://github.com/magda-io/magda/blob/design/3838-llm-profiles-soft-usage-limits/docs/design/agent-workspace/llm-access-profiles.md).
 - **Amends:** the LLM invocation paragraph and future-profile consequence of [ADR 0004](./0004-delegated-workspace-credentials-and-llm-isolation.md). Workspace identity delegation and private provider-credential isolation are unchanged.
 
 ## Context

@@ -2,7 +2,7 @@
 
 **Status:** Release-note draft for v8. Test outcomes and deployment-specific evidence belong with the PR or release validation, not in this maintained document.
 
-## Access change (DEP-4)
+## Access change
 
 **LLM access is no longer implied by `agentWorkspace/access`.** That permission lets a user open Agent Workspace; model invocation now uses `llm/access/invoke` and access profiles. Independent LLM clients do not need Workspace access. Administrators can invoke every deployment-allowed alias without a profile or quota, and their requests are still metered.
 
@@ -13,7 +13,7 @@ For ordinary Workspace users, the standard setup is:
 
 Alternatively, attach a profile's managed invoke permission to an existing role and assign users to that role, or use another appropriate invoke grant. A parent-unit user does not inherit a child's audience profile. Public still needs an exemption-capable invoke grant and never means anonymous access.
 
-**Authenticated Users is allowed in the profile's role picker: attaching it gives this profile to everyone who can sign in, including accounts created later (AUTH-8).** This broad grant is an explicit manager action, never a migration default. Anonymous Users is excluded because there is no individual authenticated identity to meter. Admin Users is excluded because attachment is pointless: administrators already have every deployment-allowed model. Managers do not receive general role-update authority.
+**Authenticated Users is allowed in the profile's role picker: attaching it gives this profile to everyone who can sign in, including accounts created later.** This broad grant is an explicit manager action, never a migration default. Anonymous Users is excluded because there is no individual authenticated identity to meter. Admin Users is excluded because attachment is pointless: administrators already have every deployment-allowed model. Managers do not receive general role-update authority.
 
 The Authorization DB migration seeds the unassigned **LLM Profile Managers** role (central profile management, invoke, all-user usage and read-only org-unit access). It adds the stock invoke permission to Agent Workspace Users only if that role exists. It does not assign users, recreate a deleted role, seed a default profile or give every signed-in user access automatically.
 

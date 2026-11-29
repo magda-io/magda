@@ -75,7 +75,7 @@ The 4-second TTL keeps the suite practical and exercises the actual clock/cache,
 ## Deliberate gaps
 
 - No browser login, Settings role/profile UI, Gateway route/header behavior, DSH/tool continuation, deployment packaging, Helm migration/GRANT ordering or running-cluster qualification.
-- No actual LiteLLM binary or provider. Streaming checks are integration smoke tests only, not METER-1..7 compatibility certification, token billing validation or arbitrary fragmentation/backpressure/cancellation qualification.
+- No actual LiteLLM binary or provider. Streaming checks are integration smoke tests only, not provider metering compatibility certification, token billing validation or arbitrary fragmentation/backpressure/cancellation qualification.
 - No outage injection, commit-acknowledgement loss, create/delete compensation races, concurrent attach/delete, lost permission re-creation, concurrent ledger upserts, midnight/DST/month/week transitions, SDK retry integration or all usage-report variants. Existing focused tests remain important; run them separately with their documented dependency setup.
 - No newly seeded or inherited constraints are assumed: API permission fixtures use **snake_case** flags and verify the flags returned by Auth API, because camelCase request flags can silently create unconstrained permissions.
 

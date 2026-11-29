@@ -273,7 +273,7 @@ independent restriction alongside per-user OPA model authorization.
 
 ### LLM access profiles and usage
 
-**v8 behaviour change (DEP-4):** `agentWorkspace/access`
+**v8 behaviour change:** `agentWorkspace/access`
 allows opening the Workspace; it no longer implies LLM invocation. Administrators
 can call deployment-allowed models without a profile, but ordinary users need an
 enabled, covering profile and an invoke grant. Deploying an LLM backend alone
@@ -337,7 +337,7 @@ incomplete/cancelled streams and tools.
      permission to an existing role. Individual users join that role through
      the normal Users administration UI. No managed role per profile or direct
      user grant is created.
-4. **Authenticated Users is selectable (AUTH-8): attaching it makes this profile
+4. **Authenticated Users is selectable: attaching it makes this profile
    available to everyone who can sign in**, including accounts created later. It
    does not grant profile-management rights. Anonymous Users is excluded because
    there is no individual authenticated identity to meter. Admin Users is
