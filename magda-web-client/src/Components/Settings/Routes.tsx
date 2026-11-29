@@ -31,6 +31,25 @@ import {
     requireAgentWorkspaceAccess,
     requireSharedSkillsAccess
 } from "./agentWorkspaceAccess";
+import AccessProfilesPage, { ACCESS_PROFILES_PATH } from "./AccessProfilesPage";
+import AccessProfilePage from "./AccessProfilePage";
+import MyUsagePage, { MY_USAGE_PATH } from "./MyUsagePage";
+import {
+    UserUsageDetailPage,
+    UserUsageListPage,
+    USER_USAGE_PATH
+} from "./UserUsagePage";
+import {
+    canReadAccessProfiles,
+    canReadUserUsage,
+    canViewMyUsage,
+    requireAccessProfilesRead,
+    requireMyUsageAccess,
+    requireUserUsageRead
+} from "./llmServicesAccess";
+import { useSelector } from "react-redux";
+import { StateType } from "reducers/reducer";
+import { User } from "reducers/userManagementReducer";
 import { config } from "../../config";
 
 function SettingsRedirect() {
@@ -50,6 +69,21 @@ function redirectTo(path: string) {
 const ContentSettingsRedirect = redirectTo("/settings/content/header");
 const FooterSettingsRedirect = redirectTo("/settings/content/footer/medium");
 const HomeSettingsRedirect = redirectTo("/settings/content/home/taglines");
+/** The first LLM Services tab the user may see (UI doc, Navigation). */
+function LlmServicesRedirect() {
+    const location = useLocation();
+    const user = useSelector<StateType, User>(
+        (state) => state?.userManagement?.user
+    );
+    const path = canReadAccessProfiles(user)
+        ? ACCESS_PROFILES_PATH
+        : canViewMyUsage(user)
+        ? MY_USAGE_PATH
+        : canReadUserUsage(user)
+        ? USER_USAGE_PATH
+        : ACCESS_PROFILES_PATH;
+    return <Redirect to={`${path}${location.search}`} />;
+}
 
 const Routes = () => {
     return (
@@ -104,6 +138,71 @@ const Routes = () => {
                             path="/settings/agent-workspace"
                             component={requireAgentWorkspaceAccess(
                                 withHeader(AgentWorkspacePage, {
+                                    noContainerClass: true
+                                })
+                            )}
+                        />
+                    )}
+                    {config.featureFlags.llmServices && (
+                        <Route
+                            exact
+                            path="/settings/llm-services"
+                            component={LlmServicesRedirect}
+                        />
+                    )}
+                    {config.featureFlags.llmServices && (
+                        <Route
+                            exact
+                            path={ACCESS_PROFILES_PATH}
+                            component={requireAccessProfilesRead(
+                                withHeader(AccessProfilesPage, {
+                                    noContainerClass: true
+                                })
+                            )}
+                        />
+                    )}
+                    {config.featureFlags.llmServices && (
+                        <Route
+                            exact
+                            path={[
+                                `${ACCESS_PROFILES_PATH}/:profileId`,
+                                `${ACCESS_PROFILES_PATH}/:profileId/roles`
+                            ]}
+                            component={requireAccessProfilesRead(
+                                withHeader(AccessProfilePage, {
+                                    noContainerClass: true
+                                })
+                            )}
+                        />
+                    )}
+                    {config.featureFlags.llmServices && (
+                        <Route
+                            exact
+                            path={MY_USAGE_PATH}
+                            component={requireMyUsageAccess(
+                                withHeader(MyUsagePage, {
+                                    noContainerClass: true
+                                })
+                            )}
+                        />
+                    )}
+                    {config.featureFlags.llmServices && (
+                        <Route
+                            exact
+                            path={USER_USAGE_PATH}
+                            component={requireUserUsageRead(
+                                withHeader(UserUsageListPage, {
+                                    noContainerClass: true
+                                })
+                            )}
+                        />
+                    )}
+                    {config.featureFlags.llmServices && (
+                        <Route
+                            exact
+                            path={`${USER_USAGE_PATH}/:userId`}
+                            component={requireUserUsageRead(
+                                withHeader(UserUsageDetailPage, {
                                     noContainerClass: true
                                 })
                             )}
