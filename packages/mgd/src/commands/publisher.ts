@@ -13,6 +13,7 @@ import {
     publisherPatch
 } from "../publisher.js";
 import { bumpRecordVersion } from "../versionAspect.js";
+import { suggestPublishers } from "../publisherSuggest.js";
 import { fetchOwner } from "./dataset.js";
 
 async function exactMatches(
@@ -191,4 +192,80 @@ export function registerPublisherCommands(program: Command): void {
                 );
             }
         });
+
+    publisher
+        .command("suggest [datasetIds...]")
+        .description(
+            "Suggest publishing organisations for datasets (read-only): ranked existing organisations, whether you can create one, and exact/near matches for names"
+        )
+        .option(
+            "--source <datasetId>",
+            "a dataset this one derives from or replaces (repeatable)",
+            collect,
+            []
+        )
+        .option(
+            "--name <text>",
+            "a name the user stated or typed (repeatable)",
+            collect,
+            []
+        )
+        .option(
+            "--hint <text>",
+            "a name found in the data or metadata (repeatable)",
+            collect,
+            []
+        )
+        .option("--limit <n>", "most existing organisations to suggest", "3")
+        .option("--json", "output JSON")
+        .action(async (datasetIds: string[], opts) => {
+            const limit = Number(opts.limit);
+            if (!Number.isInteger(limit) || limit < 1) {
+                throw new UsageError("--limit must be a positive integer.");
+            }
+            const client = await clientFromProfile();
+            const result = await suggestPublishers(client, {
+                datasetIds,
+                sources: opts.source,
+                names: opts.name,
+                hints: opts.hint,
+                limit,
+                owner: await fetchOwner(client)
+            });
+            if (resolveMode(opts) !== "human") {
+                printData("json", result);
+                return;
+            }
+            for (const d of result.datasets) {
+                process.stdout.write(
+                    `dataset\t${d.id}\t${d.title}\tpublisher: ${
+                        d.publisher ? d.publisher.title : "none"
+                    }\n`
+                );
+            }
+            for (const c of result.existing) {
+                process.stdout.write(
+                    `existing\t${c.id}\t${c.title}\t${c.reasons.join(",")}${
+                        c.strong ? "\tstrong" : ""
+                    }\n`
+                );
+            }
+            for (const n of result.names) {
+                process.stdout.write(
+                    `name\t${n.name}\t${n.from}\texact: ${
+                        n.exact ? n.exact.id : "none"
+                    }\tnear: ${n.near.map((o) => o.id).join(",") || "none"}\n`
+                );
+            }
+            note(
+                `Can create organisations: ${
+                    result.canCreate ? "yes" : "no"
+                }. ` + `Site default: ${result.siteDefault?.title ?? "none"}.`
+            );
+            result.warnings.forEach((w) => note(`Warning: ${w}`));
+        });
+}
+
+function collect(value: string, previous: string[]): string[] {
+    return [...previous, value];
 }
