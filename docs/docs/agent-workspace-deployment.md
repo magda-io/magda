@@ -273,7 +273,7 @@ independent restriction alongside per-user OPA model authorization.
 
 ### LLM access profiles and usage
 
-**v8 development / PoC behaviour change (DEP-4):** `agentWorkspace/access`
+**v8 behaviour change (DEP-4):** `agentWorkspace/access`
 allows opening the Workspace; it no longer implies LLM invocation. Administrators
 can call deployment-allowed models without a profile, but ordinary users need an
 enabled, covering profile and an invoke grant. Deploying an LLM backend alone

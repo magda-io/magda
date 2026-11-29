@@ -131,7 +131,7 @@ User-specific responses send `Cache-Control: private, no-store`, including proxi
 
 ## Secrets, evidence and limitations
 
-Caller authentication is not a provider credential. LLM Services supplies its Secret-backed backend credential instead of forwarding caller authorization. Its internal administrator session is used only after the caller's `llm/*` decision for the narrowly implemented Auth API changes and lookups. Provider Secrets stay in private LiteLLM; keep it unreachable directly from Sandboxes and external clients.
+Caller authentication is not a provider credential. LLM Services supplies its Secret-backed backend credential instead of forwarding caller authorization. Its internal administrator session is used only after the caller's `llm/*` decision for the narrowly implemented Auth API changes and lookups. For **User Usage**, after the viewer's `llm/usage/read` decision, LLM Services also signs a session for the **reported user** and uses it only to read that user's `whoami` and partial invoke decision, so their eligibility comes from their own grants (API-14); it makes no changes with it. Provider Secrets stay in private LiteLLM; keep it unreachable directly from Sandboxes and external clients.
 
 Only the tested OpenAI Responses streaming route through the bundled LiteLLM is provider-qualified here. Chat and other provider/backend routes must not inherit support claims from synthetic fixture tests. Record the actual provider/model, backend version and route for each compatibility check; neither byte estimates nor successful routing demonstrate provider billing accuracy.
 

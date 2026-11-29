@@ -1,6 +1,6 @@
 # ADR 0014: Translate one caller invoke decision into profile SQL
 
-- **Status:** Accepted; implemented in the #3937 PoC on the v8 development line. Qualification is separate.
+- **Status:** Accepted.
 - **Related:** [#3838](https://github.com/magda-io/magda/issues/3838), [#3941](https://github.com/magda-io/magda/issues/3941), [#3950](https://github.com/magda-io/magda/issues/3950); requirement EVAL-1.
 
 ## Context
