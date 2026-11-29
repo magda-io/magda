@@ -12,6 +12,7 @@ import { registerFileCommands } from "./commands/file.js";
 import { registerAspectCommands } from "./commands/aspect.js";
 import { registerSkillsCommands } from "./commands/skills.js";
 import { registerAgentSkillCommands } from "./commands/agentSkill.js";
+import { registerPublisherCommands } from "./commands/publisher.js";
 
 const program = new Command();
 
@@ -24,6 +25,7 @@ registerAuthCommands(program);
 registerProfileCommands(program);
 registerSearchCommands(program);
 registerDatasetCommands(program);
+registerPublisherCommands(program);
 registerDistCommands(program);
 registerApiCommands(program);
 registerFileCommands(program);

@@ -92,3 +92,27 @@ export function publisherNote(datasetId: string): string {
 export function publisherField(publisher: PublisherRef | undefined) {
     return publisher === undefined ? {} : { publisher };
 }
+
+/**
+ * A new organisation record. It carries only `access-control.ownerId`: an
+ * `orgUnitId` would hide it from the public and from other org units, so it
+ * wouldn't be usable as a site-wide publisher. `ownerId` satisfies an
+ * ownership-constrained create permission (e.g. Data Stewards).
+ */
+export function buildOrganisationRecord(args: {
+    id: string;
+    title: string;
+    name: string;
+    ownerId?: string;
+}) {
+    return {
+        id: args.id,
+        name: args.name,
+        aspects: {
+            "organization-details": { title: args.title, name: args.name },
+            ...(args.ownerId
+                ? { "access-control": { ownerId: args.ownerId } }
+                : {})
+        }
+    };
+}
