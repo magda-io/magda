@@ -1,11 +1,10 @@
 # LLM access profiles and soft usage limits
 
-- **Status:** implemented PoC for [#3838](https://github.com/magda-io/magda/issues/3838) on the **unreleased v8 development line**, tracked in [#3937](https://github.com/magda-io/magda/issues/3937). This living design includes the reconciliation changes under review in [PR #3973](https://github.com/magda-io/magda/pull/3973); it is **not a production-readiness or completed-qualification claim**. [#3950](https://github.com/magda-io/magda/issues/3950) tracks qualification separately. The screens are in the [Settings UI design](./llm-access-profiles-ui.md). Keep design PR #3932 open during review.
-- **Evidence:** the [LiteLLM/DSH metering PoC #3934](https://github.com/magda-io/magda/issues/3934) ([draft PR #3936](https://github.com/magda-io/magda/pull/3936)) provides **dated** evidence for one provider route ([PoC evidence](#poc-evidence-and-limits)). Its old LiteLLM version and test counts are not current full-feature qualification.
+- **Status:** historical design, **implemented** in MAGDA v8 for [#3838](https://github.com/magda-io/magda/issues/3838) through epic [#3937](https://github.com/magda-io/magda/issues/3937) (PRs [#3954](https://github.com/magda-io/magda/pull/3954), [#3960](https://github.com/magda-io/magda/pull/3960), [#3961](https://github.com/magda-io/magda/pull/3961), [#3962](https://github.com/magda-io/magda/pull/3962), [#3968](https://github.com/magda-io/magda/pull/3968) and [#3973](https://github.com/magda-io/magda/pull/3973)). It is kept at this path because its numbered requirements (e.g. **AUTH-8**) are cited by code comments, ADRs, issues and pull requests.
+- **Current behaviour:** the [LLM Services architecture](../../docs/architecture/llm-services.md) is the maintained contract. The [operator guide](../../docs/agent-workspace-deployment.md#llm-access-profiles-and-usage), [release notes](../../docs/llm-services-release-notes.md) and [test procedure](../../docs/e2e-test-cases/llm-services.md) cover setup, changes and checks; [ADR 0013](../../docs/adrs/0013-central-llm-profile-management-and-invoke-grants.md) and [ADR 0014](../../docs/adrs/0014-translate-llm-invoke-decisions-to-profile-sql.md) record the main decisions. Where this document disagrees with them or with the code, they are authoritative.
 - **Owner:** MAGDA LLM Services. Neither the Registry nor LiteLLM manages profiles or usage.
 - **Related:**
-  - [LLM Services architecture](../../docs/architecture/llm-services.md);
-  - [constraint semantics](https://github.com/magda-io/magda/blob/next/docs/docs/architecture/Guide%20to%20Magda%20Internals.md#what-permission-constraints-are-for) and [constraint exemption](https://github.com/magda-io/magda/blob/next/docs/docs/architecture/Guide%20to%20Magda%20Internals.md#constraint-exemption);
+  - [constraint semantics](../../docs/architecture/Guide%20to%20Magda%20Internals.md#what-permission-constraints-are-for) and [constraint exemption](../../docs/architecture/Guide%20to%20Magda%20Internals.md#constraint-exemption);
   - [ADR 0012](../../docs/adrs/0012-typed-access-group-authorisation.md).
 
 Requirements are numbered (e.g. **AUTH-3**) so tickets, PRs and tests can cite them. Everything else is explanation.
@@ -83,7 +82,7 @@ Compared with the earlier Workspace-only access gate, LLM invocation no longer d
   - A parent-unit user who needs a child unit's profile gets it through a role (AUTH-7).
 
   The Auth API adds `input.user.orgUnitAncestorIds` to every decision's OPA input: the user's org unit plus all its ancestors, from `NestedSetModelQueryer.getAllParents(orgUnitId, true)`. It is `[]` for a user without an org unit.
-- **AUTH-6** **Exemption applies to invoke only** (see [constraint exemption](https://github.com/magda-io/magda/blob/next/docs/docs/architecture/Guide%20to%20Magda%20Internals.md#constraint-exemption)). A manager marks a profile **Public** (`constraint_exemption=true`). The administrator decides who "the public" is, by deciding which roles hold an invoke permission with `allowExemption=true`. Under AUTH-3, exemption has nothing to relax for management operations.
+- **AUTH-6** **Exemption applies to invoke only** (see [constraint exemption](../../docs/architecture/Guide%20to%20Magda%20Internals.md#constraint-exemption)). A manager marks a profile **Public** (`constraint_exemption=true`). The administrator decides who "the public" is, by deciding which roles hold an invoke permission with `allowExemption=true`. Under AUTH-3, exemption has nothing to relax for management operations.
 - **AUTH-7** **Each profile has exactly one managed permission**: pre-authorised `llm/access/invoke` on `llm/access`, with `allowExemption=false`, stored as `use_permission_id`. Managers grant a profile by attaching that permission to **existing roles**. There is no managed role per profile, no direct-user grant and no custom permission.
 
   To give individual users access, a user administrator adds them to one of those roles in Settings → Users. That needs the usual `authObject/user/update`, which may be org unit scoped.
@@ -291,7 +290,7 @@ CREATE TABLE daily_model_usage (
 
 ## Public API
 
-All paths are relative to `/api/v0/llm`. These are the PoC API contracts. Every response is user-specific and sends `Cache-Control: private, no-store`, including proxied model responses: the backend's `Cache-Control` is never forwarded. API history date filters (`from` / `to`) are inclusive local dates; internal period sums use half-open date ranges (USE-4).
+All paths are relative to `/api/v0/llm`. These were the implemented API contracts; the architecture doc lists the current routes. Every response is user-specific and sends `Cache-Control: private, no-store`, including proxied model responses: the backend's `Cache-Control` is never forwarded. API history date filters (`from` / `to`) are inclusive local dates; internal period sums use half-open date ranges (USE-4).
 
 | | HTTP | Authorization | Result |
 | --- | --- | --- | --- |
@@ -434,9 +433,125 @@ These rules follow from PoC #3936. They apply to every request that reaches Lite
   - `noAccessHelp.text` (plain text, at most 1,000 characters) and `noAccessHelp.url` (an absolute `http` or `https` link), both optional, shown to a user with no eligible model (UI). LLM Services checks them at startup and serves them through API-13 and in a no-access My Usage report. They are `llm-services` values: the web server chart never reads them. Without text, the pages say "Please contact system admin for access."; without a link, they show none;
 - **DEP-4** MAGDA v8 is unreleased, so there is no released-user migration. Release notes must say that LLM access is no longer implied by `agentWorkspace/access`. A Workspace user needs the "Agent Workspace Users" stock role (which now includes "Use LLM profiles", AUTH-11) **and** a Public or audience profile, or another invoke grant.
 
+## Settings UI
+
+The screens and interactions of **Settings → LLM Services** and the Workspace's no-access message. Requirement numbers refer to the rest of this document.
+
+Follow the existing Settings conventions (Access Groups, Roles, Users) for navigation, data grids, pop-ups and accessibility. Hidden tabs and disabled buttons are only a convenience; the API enforces every rule.
+
+### Navigation
+
+**Settings → LLM Services** has three tabs:
+
+| Tab | Shown to | Purpose |
+| --- | --- | --- |
+| **Access Profiles** | Holders of `llm/access/read` (AUTH-3), and administrators | List, create and manage profiles |
+| **My Usage** | Any user holding a permission that includes `llm/access/invoke`, of any constraint, and administrators. This is a frontend check on the user's permissions; no OPA call is needed | The user's own usage and remaining quota |
+| **User Usage** | Holders of `llm/usage/read` (AUTH-9), and administrators | Other users' usage |
+
+The LLM Services menu entry is shown when at least one tab is.
+
+### Access Profiles
+
+#### List
+
+| Column | Content |
+| --- | --- |
+| Name | Profile name (plain text) |
+| Models | Aliases, or **All available models (\*)** |
+| Audience | Org unit name, **Public**, both, or **Roles only** |
+| Daily / weekly / monthly limit | Compact; per user and per model (MODEL-3). Blank means unlimited |
+| Status | Enabled / Disabled |
+| Actions | **Open** button for the profile |
+
+The list is server-side paginated with name search. A **Create profile** button is shown to holders of `llm/access/create`.
+
+#### Profile page: General
+
+| Field | Control | Notes |
+| --- | --- | --- |
+| Name, description | Text | Name required |
+| Models | Multi-select of available aliases (API-6), or the exclusive option **All available models (\*)** | Help: "New models the operator adds become available under \*" |
+| Enabled | Switch | |
+| Org unit (audience) | Searchable org unit picker, or **No org unit** | Listed units show their full path (e.g. *Corporate › Finance › Payroll*). Managers read them through the stock role (AUTH-11). An empty listing offers **No org unit**, but an existing audience that cannot be listed is preserved as **Org unit `<ID>`**, not silently cleared. Listing failures show an error and **Retry**. See the help text below |
+| Public | Switch (`constraint_exemption`) | See the help text below |
+| Daily, weekly, monthly limit | Optional non-negative whole numbers (tokens), shown with digit groups (32,343,232) when not being edited | Help: "Per user and per model. Blank means no limit; 0 blocks new requests." Only plain digits or correctly grouped commas are accepted; anything else is a validation error, never a different number |
+
+**Org unit help text:** "Users in this org unit, or in any org unit below it, can use this profile if they hold an org-unit-scoped Use permission (included in the Agent Workspace Users role). Users in units above it don't get access. Example: a profile on *Finance* is available to people in *Finance* and *Finance › Payroll*, but not to people in *Corporate*, the unit above Finance."
+
+**Public help text:** "Available to every user whose role grants public LLM access (exemption). The administrator decides which roles that is."
+
+Saving sends the revision. A stale save shows "This profile was changed by someone else. Reload to see the changes." and keeps the unsaved form contents (DATA-4).
+
+**Delete** asks for confirmation: "Delete profile *X*? Users will lose the access this profile gives, and it will be removed from every role that holds it. Their usage history is kept." It doesn't count the roles: the exact list is on **Roles with access**. If the deletion fails, the dialog stays open with the error, so the user can retry.
+
+Error messages should say what failed and whether retrying helps, without promising rollback. A `503` can come from the Gateway, and a mutation can be applied even when its response is lost (LIFE-1, LIFE-3, LIFE-4). Treat a lost or failed response as an uncertain outcome: reload/verify state before retrying. The generic save-error heading, "The profile wasn't saved", is not proof that the server rolled back; that copy must not be interpreted as a transaction guarantee.
+
+#### Profile page: Roles with access
+
+A grid of the roles that hold the profile's Use permission (API-3):
+
+| Role | Description | Actions |
+| --- | --- | --- |
+| Name, with the ID as secondary text | Role description | **Remove** |
+
+- **Add role** opens a pop-up with a searchable role picker (API-4) showing name, description and ID. Anonymous Users, Admin Users and roles already attached are not offered. Anonymous Users has no individual authenticated identity to meter. Attaching Admin Users would be pointless: administrators already have every deployment-allowed model without a profile or quota. **Authenticated Users is offered deliberately:** attaching grants this profile to everyone who can sign in, including future users, subject to its enabled state, models and soft limits (AUTH-8). This is distinct from marking a profile Public. Confirm text: "Everyone with role *R* will be able to use this profile."
+- **Remove** asks for confirmation, then removes only this profile's access from that role. The role and its users are not changed.
+- Note above the grid: "To give individual people access, add them to one of these roles in **Settings → Users**. People may also have access through the profile's org unit or the Public setting."
+- The grid doesn't list users, and doesn't try to work out who effectively has access.
+- If the profile's permission went missing (LIFE-5: its only role was deleted), the grid is simply empty; adding a role re-creates it. No repair action is needed.
+
+### My Usage
+
+The user's own data only. The user ID comes from the session, never from the page (API-7). The API accepts any authenticated user even when the navigation tab is hidden because the user has no invoke permission.
+
+| Section | Content |
+| --- | --- |
+| Totals | Total (all time), Today, This week (Monday start), This month |
+| Models | Eligible aliases **plus aliases with recorded usage**. Eligible aliases show remaining quota (USE-8) overall and per period for the profile giving it, as a number, **Unlimited** or **Exhausted**. Historical aliases without current access retain measured/estimated history and show **No eligible model profile**, without per-period "Left" values. Note: "When several profiles cover a model, the amount left in each period is that of the profile giving the most remaining." |
+| No access | When there's no eligible profile: a **No eligible model profile** message, then the help line (DEP-3): the configured text, or "Please contact system admin for access.", and a **Request access** link only when one is configured |
+| Daily history | Paginated rows: date, model, measured input, measured output, estimated, total. Filter by model and date range |
+
+Token counts of a million or more are shown compactly (e.g. 503.2M), with the exact count as a tooltip.
+
+Always show the accounting timezone (e.g. "Times are in Australia/Sydney"). Explain under Remaining: "Remaining is an estimate of when new requests will be refused. Requests already running can go over it."
+
+### User Usage
+
+Search a user by ID. Name and email search, and the names on result rows, work only when the viewer may read users (API-12). Optional filters: model and date range.
+
+The results table has **Name** and **Email** columns (the ID appears only when neither is readable), total, measured and estimated tokens, the last usage date, and an **Open usage report** button. When more users match a name search than were checked, say so and suggest a narrower search or the user ID.
+
+The report is headed "User usage report" and lists the user's **Name**, **Email** and **ID** ("Not available" when the viewer may not read them; "Deleted user" for a user who no longer exists, whose history is kept). It then shows the same sections as My Usage, with a note: "This usage may come from several profiles."
+
+Responses are server-paginated. There is no quota-reset or export action.
+
+### Agent Workspace: no model access
+
+When the Workspace user has no eligible model (`GET /api/v0/llm/v1/models` returns no aliases), the Workspace shows, before or alongside the session, a message titled **No LLM model access**: "Your account can open the Agent Workspace but has no LLM access yet.", then the help line (DEP-3): the configured text, or "Please contact system admin for access.", and a **Request access** link only when one is configured. The agent must not fail without explanation.
+
+### States and accessibility
+
+- Enabled and Disabled are shown as text, not colour alone.
+- Loading, empty, `403`, `409`, `429` and `503` each have actionable text.
+- Pop-ups have headings, keyboard access and focus return when they close. Search fields have labels.
+
+### Acceptance cases
+
+1. A user with only constrained `llm/access/*` permissions sees no Access Profiles tab, and is denied by the API even with a deep link (AUTH-3).
+2. An LLM Profile Manager creates a profile with `*` and limits, then attaches a role; a user in that role can use it.
+3. **Add role** doesn't offer Anonymous Users, Admin Users or roles already attached, for the reasons in AUTH-8. It does offer Authenticated Users: attaching grants this profile to everyone who can sign in, including future users, without requiring Public. **Remove** leaves the role, its users and any other profiles unchanged; removing Authenticated Users removes that broad role grant, not other audience/Public grants.
+4. The Org unit help text's example matches the behaviour: a user in the profile's unit or a unit below has access; a user in a unit above or in a sibling unit doesn't. A profile with no org unit gives no org unit access.
+5. Public plus the stock "Use LLM profiles" permission gives access to users with no org unit, profile role or other grant. Public without an exemption-capable grant gives nothing.
+6. My Usage appears for a user with any invoke permission. When nothing is eligible it shows "No eligible model profile", not 0. It never shows another user's data, whatever the URL.
+7. With two eligible profiles for a model, remaining is the larger of the two profiles' minimum remaining; Unlimited and Exhausted are shown distinctly. An alias with recorded usage but no remaining access keeps its history and shows **No eligible model profile**, not a zero budget or an invocable-model claim.
+8. User Usage is visible and usable only with `llm/usage/read`. Names appear only for viewers who may read users.
+9. A stale profile save shows the reload message and keeps the form contents.
+10. A Workspace user with no eligible model sees the no-access message.
+
 ## Acceptance tests
 
-These are acceptance cases, **not a claim that every case has passed**. Record the exact revision, component/provider versions, real versus fixture services and PASS / FAIL / SKIPPED outcomes in qualification evidence. Historical observer counts are not current full-feature results; synthetic provider fixtures do not qualify other provider routes.
+These were the implementation's acceptance criteria, not a record of results. The reusable [test procedure](../../docs/e2e-test-cases/llm-services.md) describes how to check them; run results are recorded with the pull requests (e.g. #3973).
 
 - **TEST-1** Policy: every case listed under the [policy sketch](#policy-sketch).
 - **TEST-2** Partial evaluation: residuals for each grant type translate into SQL. The SQL selects exactly the profiles a full decision would allow, for the same fixtures. No-grant/unconditional false denies access; unconditional non-administrator true still checks profiles and quotas. Only the administrator path bypasses those checks.
@@ -471,7 +586,7 @@ These are acceptance cases, **not a claim that every case has passed**. Record t
   - administrator requests recorded but not limited.
 - **TEST-7** Metering: everything in METER-1 to METER-7, against pinned LiteLLM and real DSH Responses streaming. Other providers need their own compatibility tests before their metering is claimed.
 - **TEST-8** API: personal endpoints ignore any supplied user ID; User Usage requires `llm/usage/read`; `Cache-Control: private, no-store` is sent; nothing leaks in errors.
-- **TEST-9** UI: the [UI acceptance cases](./llm-access-profiles-ui.md#acceptance-cases).
+- **TEST-9** UI: the [Settings UI acceptance cases](#acceptance-cases).
 
 ## Alternatives considered
 
@@ -485,11 +600,3 @@ These are acceptance cases, **not a claim that every case has passed**. Record t
 - **A schema inside the Auth DB.** Rejected in favour of the per-component database pattern (DEP-1).
 - **A SQL view exposing a Registry-shaped `access-control` column, or a custom `AspectQuery`.** Not needed, because of the flat OPA object shape (EVAL-1).
 - **Full decisions per profile.** Rejected in favour of one partial decision per caller (EVAL-1).
-
-## PoC evidence and limits
-
-The **current bundled pin** is `ghcr.io/magda-io/litellm:v1.83.14-stable.patch.3` (LiteLLM 1.83.14). The provider-qualified route is the tested **OpenAI Responses streaming** route through that backend. Provider compatibility is endpoint/model-specific, not implied by LiteLLM's routing catalogue. Chat and other providers/backends need their own compatibility evidence before support is claimed.
-
-The [historical live findings](https://github.com/magda-io/magda/blob/poc/3934-litellm-usage-observer/magda-llm-services/poc/live-findings.md) of [draft PR #3936](https://github.com/magda-io/magda/pull/3936) describe the initial observer experiment on an older LiteLLM version. Keep its run-specific environment, counts and outcomes there, not as current qualification results in this design. Current qualification is tracked separately in #3950 / PR #3973.
-
-Compatibility checks must distinguish fixture coverage from real-provider evidence, cover terminal usage and cancellation behavior, and meter tool continuations and auxiliary requests as separate forwarded attempts. Neither a successful route nor historical metering observations establish the accuracy of the provisional METER-4 policy defaults or provider billing. Record run-specific results with the PR or release evidence, not in this living contract.

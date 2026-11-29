@@ -1,7 +1,7 @@
 # ADR 0014: Translate one caller invoke decision into profile SQL
 
 - **Status:** Accepted.
-- **Related:** [#3838](https://github.com/magda-io/magda/issues/3838), [#3941](https://github.com/magda-io/magda/issues/3941), [#3950](https://github.com/magda-io/magda/issues/3950); requirement EVAL-1 in the [LLM access profiles design](https://github.com/magda-io/magda/blob/design/3838-llm-profiles-soft-usage-limits/docs/design/agent-workspace/llm-access-profiles.md).
+- **Related:** [#3838](https://github.com/magda-io/magda/issues/3838), [#3941](https://github.com/magda-io/magda/issues/3941), [#3950](https://github.com/magda-io/magda/issues/3950); requirement EVAL-1 in the [LLM access profiles design](../../design/agent-workspace/llm-access-profiles.md).
 
 ## Context
 
