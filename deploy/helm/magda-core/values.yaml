@@ -28,6 +28,16 @@ global:
       alias: magda-agent-default
       # -- Bundled LiteLLM only: the provider model routed behind the alias.
       providerModel: openai/gpt-6.1-sol
+      # -- (map) Bundled LiteLLM only: extra LiteLLM route parameters
+      # (`litellm_params`) for this model, e.g. `{aws_region_name: ap-southeast-2}`
+      # for an AWS Bedrock route, whose region LiteLLM otherwise takes from an
+      # ARN model id, the environment or `us-west-2`. They go to LiteLLM only,
+      # not to LLM Services or the Workspace. `model`, `api_key` and
+      # `reasoning_effort` are set by the chart, and credentials (any key with
+      # a `key`, `secret`, `token`, `password` or `credential(s)` part) are
+      # refused: they come only from `llm-services.litellm.providerSecret`.
+      # @default -- `null` (none)
+      providerParams: null
       # -- Name shown for the model in the Workspace. Empty: the alias.
       displayName: Magda Agent Default
       # -- Model context-window capability.

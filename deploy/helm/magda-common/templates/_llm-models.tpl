@@ -15,6 +15,7 @@
   {
     "alias": "magda-agent-default",
     "providerModel": "openai/gpt-6.1-sol",   (may be "")
+    "providerParams": {},                    (extra bundled LiteLLM route params)
     "displayName": "Magda Agent Default",    (defaults to the alias)
     "contextWindow": 1050000,
     "maxTokens": 128000,
@@ -36,7 +37,7 @@
 {{- if not (kindIs "map" $m) -}}
 {{- fail (printf "%s must be a map; got %s" $p (kindOf $m)) -}}
 {{- end -}}
-{{- $fields := list "alias" "providerModel" "displayName" "contextWindow" "maxTokens" "imageInput" "reasoningEfforts" "reasoningEffort" "auxiliaryReasoningEffort" -}}
+{{- $fields := list "alias" "providerModel" "providerParams" "displayName" "contextWindow" "maxTokens" "imageInput" "reasoningEfforts" "reasoningEffort" "auxiliaryReasoningEffort" -}}
 {{- range $key := keys $m | sortAlpha -}}
 {{- if not (has $key $fields) -}}
 {{- fail (printf "%s has an unknown field %q; the fields are %s" $p $key (join ", " $fields)) -}}
@@ -61,6 +62,32 @@
 {{- end -}}
 {{- if ne $providerModel (trim $providerModel) -}}
 {{- fail (printf "%s.providerModel must not have leading or trailing whitespace" $p) -}}
+{{- end -}}
+
+{{- /* Extra LiteLLM route parameters (bundled LiteLLM only), e.g. a Bedrock
+  route's aws_region_name. The chart manages model, api_key and
+  reasoning_effort itself, and provider credentials come only from the
+  provider Secret, so neither may be set here. */ -}}
+{{- $providerParams := index $m "providerParams" -}}
+{{- if eq (kindOf $providerParams) "invalid" -}}
+{{- $providerParams = dict -}}
+{{- end -}}
+{{- if not (kindIs "map" $providerParams) -}}
+{{- fail (printf "%s.providerParams must be a map of LiteLLM route parameters; got %s" $p (kindOf $providerParams)) -}}
+{{- end -}}
+{{- if and $providerParams (eq $providerModel "") -}}
+{{- fail (printf "%s.providerParams applies only to bundled LiteLLM routes, which need a providerModel" $p) -}}
+{{- end -}}
+{{- range $key := keys $providerParams | sortAlpha -}}
+{{- if has $key (list "model" "api_key" "reasoning_effort") -}}
+{{- fail (printf "%s.providerParams.%s is set by the chart; use providerModel, the provider Secret (llm-services.litellm.providerSecret) or reasoningEffort instead" $p $key) -}}
+{{- end -}}
+{{- $parts := splitList "_" (lower $key) -}}
+{{- range $credential := list "key" "secret" "token" "password" "credential" "credentials" -}}
+{{- if has $credential $parts -}}
+{{- fail (printf "%s.providerParams.%s looks like a credential; provider credentials come only from the provider Secret (llm-services.litellm.providerSecret), never from values" $p $key) -}}
+{{- end -}}
+{{- end -}}
 {{- end -}}
 
 {{- $displayName := index $m "displayName" -}}
@@ -138,6 +165,7 @@
 {{- dict
     "alias" $alias
     "providerModel" $providerModel
+    "providerParams" $providerParams
     "displayName" $displayName
     "contextWindow" (get $numbers "contextWindow")
     "maxTokens" (get $numbers "maxTokens")

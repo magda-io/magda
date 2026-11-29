@@ -470,6 +470,7 @@ adding a model doesn't mean restating the default.
 | --- | --- | --- | --- |
 | `alias` (unique) | allowlist entry | `model_name` | model id and default selection |
 | `providerModel` | — | `litellm_params.model` | — |
+| `providerParams` | — | other `litellm_params`, e.g. `aws_region_name` | — |
 | `displayName` (empty: the alias) | — | — | model name in the Workspace |
 | `contextWindow`, `maxTokens` | — | — | model limits; `maxTokens` must not exceed `contextWindow` |
 | `imageInput` | — | — | model input (`text`, or `text` and `image`) |
@@ -570,6 +571,41 @@ other change. With `true`, the agent can attach images, including its own
 renders of the Office files it creates, and check their layout. Set it only for
 a vision-capable model such as the default GPT-6.1 Sol: a text-only model
 rejects a request with an image and the turn fails.
+
+**Provider route parameters.** `providerParams` adds LiteLLM route parameters
+(`litellm_params`) to the model's bundled LiteLLM route, for settings the other
+fields don't cover. They go to LiteLLM only, not to LLM Services or the
+Workspace. For example, an AWS Bedrock route names its region with
+`aws_region_name`. Without it, LiteLLM takes the region from an ARN model id,
+then `AWS_REGION_NAME` or `AWS_REGION`, then `us-west-2`. A Claude model on an
+Australia-only inference profile then fails with "The provided model
+identifier is invalid":
+
+```yaml
+# Claude on AWS Bedrock, Australia-only inference (ap-southeast-2). The
+# provider Secret holds a Bedrock API key, which LiteLLM sends as a bearer
+# token.
+providerModel: bedrock/au.anthropic.claude-opus-5-5
+providerParams:
+  aws_region_name: ap-southeast-2
+contextWindow: 1000000
+maxTokens: 128000
+imageInput: true
+# The bundled LiteLLM 1.83.14 sends Claude models that use adaptive thinking
+# (e.g. Opus 5.5) a thinking setting they reject, for any effort (#3979).
+# Until it's upgraded, send no effort:
+reasoningEfforts: false
+reasoningEffort: ""
+```
+
+The chart sets `model`, `api_key` and `reasoning_effort` itself, so
+`providerParams` can't. It also refuses anything that looks like a credential
+(a key with a `key`, `secret`, `token`, `password` or `credential(s)` part):
+provider credentials come only from `llm-services.litellm.providerSecret`.
+`providerParams` needs a `providerModel`: with an external backend, configure
+the route there. Like `providerModel`, it is the operator's responsibility
+that LiteLLM accepts the parameters: they aren't checked against the
+provider.
 
 **The Workspace's model.** `agent-services.model` selects one of the served
 models by `alias` (empty: the default model). It can also choose the

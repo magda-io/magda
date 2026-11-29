@@ -65,9 +65,10 @@ agent.magda.io/installation-id: {{ include "agent-services.installationId" . | q
 {{/*
   The Workspace's model config, as compact JSON: the served model that
   `agent-services.model.alias` selects (empty: the default model), with the
-  Workspace's efforts resolved, and without the provider model. The Agent
-  Manager and the Sandbox Pods receive it as MAGDA_LLM_MODEL_CONFIG, and the
-  DSH overlay (magda-agent-runtime/magda.cordis.patch.yml) reads it.
+  Workspace's efforts resolved, and without the provider model or its
+  LiteLLM route parameters. The Agent Manager and the Sandbox Pods receive
+  it as MAGDA_LLM_MODEL_CONFIG, and the DSH overlay
+  (magda-agent-runtime/magda.cordis.patch.yml) reads it.
 */}}
 {{- define "agent-services.workspaceModelJson" -}}
 {{- $selection := .Values.model -}}
@@ -134,5 +135,5 @@ agent.magda.io/installation-id: {{ include "agent-services.installationId" . | q
 {{- end -}}
 {{- $_ := set $model "reasoningEffort" $reasoningEffort -}}
 {{- $_ := set $model "auxiliaryReasoningEffort" $auxiliary -}}
-{{- omit $model "providerModel" | toJson -}}
+{{- omit $model "providerModel" "providerParams" | toJson -}}
 {{- end -}}

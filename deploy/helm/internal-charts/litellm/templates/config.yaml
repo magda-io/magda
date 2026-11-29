@@ -25,6 +25,11 @@ data:
 {{- with $reasoningEffort }}
           reasoning_effort: {{ . | quote }}
 {{- end }}
+{{- /* Validated by magda.llmModel.entry: no chart-managed key or credential.
+  Values are JSON, which is valid YAML, so nested params render as given. */ -}}
+{{- range $key, $value := .providerParams }}
+          {{ $key | toJson }}: {{ $value | toJson }}
+{{- end }}
 {{- end }}
     general_settings:
       master_key: "os.environ/LITELLM_MASTER_KEY"

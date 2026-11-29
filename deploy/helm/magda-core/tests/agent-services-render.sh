@@ -539,6 +539,52 @@ expect_failure 'global.llmServices.defaultModel.alias must not have leading or t
         --set global.llmServices.enabled=true \
         --set-string 'global.llmServices.defaultModel.alias= padded-alias '
 
+# Per-model LiteLLM route parameters (#3978): rendered into that model's
+# litellm_params only, never into the Workspace's or LLM Services' config.
+bedrock_params='{"aws_region_name":"ap-southeast-2","thinking":{"type":"adaptive"}}'
+render "$tmp/provider-params.yaml" magda test "${model_args[@]}" \
+    --set-string global.llmServices.defaultModel.providerModel=bedrock/au.anthropic.claude-opus-5-5 \
+    --set-json "global.llmServices.defaultModel.providerParams=$bedrock_params"
+litellm_route="$(resource_document ConfigMap litellm-config "$tmp/provider-params.yaml" | grep -A8 'model_name: "magda-agent-default"')"
+grep -Fq 'model: "bedrock/au.anthropic.claude-opus-5-5"' <<<"$litellm_route"
+grep -Fq '          "aws_region_name": "ap-southeast-2"' <<<"$litellm_route"
+grep -Fq '          "thinking": {"type":"adaptive"}' <<<"$litellm_route"
+grep -Fq 'api_key: "os.environ/LITELLM_PROVIDER_API_KEY"' <<<"$litellm_route"
+[[ "$(litellm_effort "$tmp/provider-params.yaml")" == '"medium"' ]]
+expect_model "$tmp/provider-params.yaml" '!("providerParams" in m) && !("providerModel" in m)'
+[[ "$(grep -c 'aws_region_name' "$tmp/provider-params.yaml")" == 1 ]]
+# Unset, a route has no extra parameters.
+if resource_document ConfigMap litellm-config "$tmp/model-default.yaml" | grep -q 'aws_region_name'; then refuted $LINENO; fi
+# Additional models carry their own.
+render "$tmp/provider-params-additional.yaml" magda test "${model_args[@]}" \
+    --set-json 'global.llmServices.additionalModels=[{"alias":"magda-bedrock","providerModel":"bedrock/au.anthropic.claude-opus-5-5","providerParams":{"aws_region_name":"ap-southeast-2"},"contextWindow":1000000,"maxTokens":128000}]'
+resource_document ConfigMap litellm-config "$tmp/provider-params-additional.yaml" | grep -A6 'model_name: "magda-bedrock"' | grep -Fq '"aws_region_name": "ap-southeast-2"'
+if resource_document ConfigMap litellm-config "$tmp/provider-params-additional.yaml" | grep -A4 'model_name: "magda-agent-default"' | grep -q 'aws_region_name'; then refuted $LINENO; fi
+for invalid_params in '"ap-southeast-2"' '["aws_region_name"]' 'true'; do
+    expect_model_failure 'global.llmServices.defaultModel.providerParams must be a map of LiteLLM route parameters' \
+        --set-json "global.llmServices.defaultModel.providerParams=$invalid_params"
+done
+for managed in model api_key reasoning_effort; do
+    expect_model_failure "global.llmServices.defaultModel.providerParams.$managed is set by the chart" \
+        --set-json "global.llmServices.defaultModel.providerParams={\"$managed\":\"x\"}"
+done
+for credential in aws_secret_access_key aws_access_key_id aws_session_token aws_bearer_token vertex_credentials Azure_AD_Token db_password; do
+    expect_model_failure "global.llmServices.defaultModel.providerParams.$credential looks like a credential" \
+        --set-json "global.llmServices.defaultModel.providerParams={\"$credential\":\"x\"}"
+done
+expect_model_failure 'global.llmServices.additionalModels[0].providerParams.api_key is set by the chart' \
+    --set-json 'global.llmServices.additionalModels=[{"alias":"magda-bedrock","providerModel":"bedrock/x","providerParams":{"api_key":"x"},"contextWindow":1000,"maxTokens":100}]'
+# An external backend has no bundled routes to carry them.
+expect_failure 'global.llmServices.defaultModel.providerParams applies only to bundled LiteLLM routes, which need a providerModel' \
+    helm template magda "$chart" --namespace test \
+        --set global.llmServices.enabled=true \
+        --set llm-services.litellm.enabled=false \
+        --set-string llm-services.backend.url=https://llm.example \
+        --set-string llm-services.backend.masterKeySecret.name=external-litellm-key \
+        --set-string llm-services.backend.masterKeySecret.key=master-key \
+        --set-string global.llmServices.defaultModel.providerModel= \
+        --set-json 'global.llmServices.defaultModel.providerParams={"aws_region_name":"ap-southeast-2"}'
+
 # More than one model (#3965): every alias is allowed, bundled LiteLLM routes
 # each, and the Workspace uses the one agent-services.model selects.
 coder='{"alias":"magda-coder","providerModel":"anthropic/claude-coder","displayName":"Magda Coder","contextWindow":400000,"maxTokens":64000,"imageInput":true,"reasoningEfforts":{"low":"low","medium":"medium","high":"high"},"reasoningEffort":"medium"}'
