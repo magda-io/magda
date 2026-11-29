@@ -62,3 +62,8 @@ export const multipartPart = multipart("part");
 export const multipartParts = multipart("parts");
 export const multipartComplete = multipart("complete");
 export const multipartAbort = multipart("abort");
+
+export const AUTH_BATCH_DECISION = "/v0/auth/opa/batchDecision";
+export const SEARCH_ORGANISATIONS = "/v0/search/organisations";
+export const orgUnit = (id: string) =>
+    `/v0/auth/orgunits/${encodeURIComponent(id)}`;
