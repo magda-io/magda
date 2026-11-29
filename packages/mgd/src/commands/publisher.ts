@@ -30,7 +30,12 @@ async function exactMatches(
 }
 
 type SetResult =
-    | { datasetId: string; ok: true; versionNumber?: number }
+    | {
+          datasetId: string;
+          ok: true;
+          versionNumber?: number;
+          unchanged?: true;
+      }
     | { datasetId: string; ok: false; error: string };
 
 /**
@@ -47,8 +52,20 @@ async function setDatasetPublisher(
         const record = await client.json<any>(
             "GET",
             registryRecord(datasetId),
-            { query: [["optionalAspect", "dcat-dataset-strings"]] }
+            {
+                query: [
+                    ["optionalAspect", "dataset-publisher"],
+                    ["optionalAspect", "dcat-dataset-strings"]
+                ]
+            }
         );
+        // Already set: write nothing, so no empty event or version.
+        if (
+            record?.aspects?.["dataset-publisher"]?.publisher === org.id &&
+            record?.aspects?.["dcat-dataset-strings"]?.publisher === org.title
+        ) {
+            return { datasetId, ok: true, unchanged: true };
+        }
         const res = await client.request("PATCH", registryRecord(datasetId), {
             headers: { "content-type": "application/json" },
             body: JSON.stringify(publisherPatch(record, org))
@@ -178,7 +195,9 @@ export function registerPublisherCommands(program: Command): void {
                 for (const r of results) {
                     note(
                         r.ok
-                            ? `Dataset ${r.datasetId}: publisher set to "${org.title}".`
+                            ? `Dataset ${r.datasetId}: publisher ${
+                                  "unchanged" in r ? "is already" : "set to"
+                              } "${org.title}".`
                             : `Dataset ${r.datasetId}: failed: ${r.error}`
                     );
                 }

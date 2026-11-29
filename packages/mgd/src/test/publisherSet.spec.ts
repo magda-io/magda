@@ -150,6 +150,37 @@ describe("publisher set", () => {
         });
     });
 
+    it("does nothing when the dataset already has that publisher", async () => {
+        const { out, patches, versionPuts } = await run(
+            ["publisher", "set", "--org", "org-1", "ds-1", "--json"],
+            [
+                orgRoute,
+                {
+                    method: "GET",
+                    path: "/v0/registry/records/ds-1",
+                    body: {
+                        id: "ds-1",
+                        aspects: {
+                            "dataset-publisher": { publisher: "org-1" },
+                            "dcat-dataset-strings": {
+                                title: "t",
+                                publisher: "Bureau of Meteorology"
+                            }
+                        }
+                    }
+                },
+                patchRoute,
+                whoami,
+                ...versionRoutes
+            ]
+        );
+        expect(patches).to.have.length(0);
+        expect(versionPuts).to.have.length(0);
+        expect(JSON.parse(out).results).to.deep.equal([
+            { datasetId: "ds-1", ok: true, unchanged: true }
+        ]);
+    });
+
     it("refuses an id that isn't an organisation, without writing", async () => {
         const { error, patches } = await run(
             ["publisher", "set", "--org", "nope", "ds-1"],
