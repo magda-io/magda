@@ -2,7 +2,7 @@
 
 - **Status:** Accepted, implemented on `next` for MAGDA v8. Partly supersedes [#3783](https://github.com/magda-io/magda/issues/3783)'s "no `dataset publisher set` command".
 - **Date:** 2026-11-29
-- **Related:** [#3905](https://github.com/magda-io/magda/issues/3905), [#3783](https://github.com/magda-io/magda/issues/3783), [#3715](https://github.com/magda-io/magda/issues/3715), [#3687](https://github.com/magda-io/magda/issues/3687) (versioning), [`publisher.md`](../../../packages/mgd/skills/publisher.md), [`mgd` README](../../../packages/mgd/README.md#publishing-organisation)
+- **Related:** [#3905](https://github.com/magda-io/magda/issues/3905), [#3783](https://github.com/magda-io/magda/issues/3783), [#3715](https://github.com/magda-io/magda/issues/3715), [#3687](https://github.com/magda-io/magda/issues/3687) (versioning), [`publisher.md`](../../../packages/mgd/skills/publisher.md), [`mgd` README](../../../packages/mgd/README.md#publishing-organisation), [historical design](../../design/agent-workspace/dataset-publisher-elicitation.md)
 
 ## Context
 
