@@ -6,9 +6,12 @@ image:
   # registry.
   repository: ghcr.io/magda-io
   name: litellm
-  # -- 1.83.14 fixes the first streams after a LiteLLM start ending without
-  # `response.completed` or usage on 1.81.12 (#3945).
-  tag: v1.83.14-stable.patch.3
+  # -- 1.111.1 sends Claude models that use adaptive thinking (e.g. Opus 5.5
+  # on AWS Bedrock) the thinking setting they accept, so their reasoning
+  # efforts work; 1.83.14 sent one they reject (#3979). Like 1.83.14, it ends
+  # the first streams after a LiteLLM start with `response.completed` and
+  # usage, which 1.81.12 didn't (#3945).
+  tag: v1.111.1
   pullPolicy: IfNotPresent
 # The models (one route each: alias, provider model, reasoning effort and any
 # extra route parameters, `providerParams`) come only from

@@ -16,7 +16,7 @@ Kubernetes: `>= 1.24.0-0`
 | image.name | string | `"litellm"` |  |
 | image.pullPolicy | string | `"IfNotPresent"` |  |
 | image.repository | string | `"ghcr.io/magda-io"` | Magda's copy of the upstream LiteLLM image (`ghcr.io/berriai/litellm`, same tag and digest), so a deployment doesn't depend on the upstream registry. |
-| image.tag | string | `"v1.83.14-stable.patch.3"` | 1.83.14 fixes the first streams after a LiteLLM start ending without `response.completed` or usage on 1.81.12 (#3945). |
+| image.tag | string | `"v1.111.1"` | 1.111.1 sends Claude models that use adaptive thinking (e.g. Opus 5.5 on AWS Bedrock) the thinking setting they accept, so their reasoning efforts work; 1.83.14 sent one they reject (#3979). Like 1.83.14, it ends the first streams after a LiteLLM start with `response.completed` and usage, which 1.81.12 didn't (#3945). |
 | masterKeySecret.create | bool | `true` |  |
 | masterKeySecret.key | string | `"master-key"` |  |
 | masterKeySecret.name | string | `"magda-litellm-master-key"` |  |

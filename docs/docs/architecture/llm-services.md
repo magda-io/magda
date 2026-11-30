@@ -20,7 +20,7 @@ Authenticated MAGDA client (browser, API key, Workspace/DSH)
 
 LLM Services is independently enabled with `global.llmServices.enabled`. Workspace requires the facade, but **LLM invocation no longer requires or follows from `agentWorkspace/access`**. That permission controls opening the Workspace; an independent LLM client needs an invoke grant instead. See the [release notes](../llm-services-release-notes.md) and [operator setup](../agent-workspace-deployment.md#llm-access-profiles-and-usage).
 
-The `llm-services` chart owns an optional nested `litellm` subchart. Disabling it requires an explicit external LiteLLM-compatible backend URL and credential Secret. The bundled pin is **`ghcr.io/magda-io/litellm:v1.83.14-stable.patch.3`** (LiteLLM 1.83.14), MAGDA's image copy, not the older 1.81.12 used by the initial observer experiment. See the [LiteLLM values](../../../deploy/helm/internal-charts/litellm/values.yaml). Provider routing capability is not proof that every provider/model is tested.
+The `llm-services` chart owns an optional nested `litellm` subchart. Disabling it requires an explicit external LiteLLM-compatible backend URL and credential Secret. The bundled pin is **`ghcr.io/magda-io/litellm:v1.111.1`** (LiteLLM 1.111.1), MAGDA's image copy. 1.111.1 replaced 1.83.14, which sent Claude adaptive-thinking models a thinking setting they reject (#3979); the initial observer experiment used 1.81.12. See the [LiteLLM values](../../../deploy/helm/internal-charts/litellm/values.yaml). Provider routing capability is not proof that every provider/model is tested.
 
 ## Identity and authorization
 

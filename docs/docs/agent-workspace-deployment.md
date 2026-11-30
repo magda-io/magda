@@ -307,10 +307,12 @@ first with their own sessions; this service credential must never be exposed to
 the browser or Workspace. A local process without `DB_HOST` has only logging
 settlement, unavailable profile/usage APIs, and is **not** a deployed quota setup.
 
-The bundled backend is pinned to
-`ghcr.io/magda-io/litellm:v1.83.14-stable.patch.3` (LiteLLM 1.83.14). The
-provider-qualified route is the tested OpenAI Responses streaming route through
-that backend. Do not infer support for Chat or another provider/backend from
+The bundled backend is pinned to `ghcr.io/magda-io/litellm:v1.111.1` (LiteLLM
+1.111.1). The provider-qualified route is the tested OpenAI Responses streaming
+route through that backend. Claude on AWS Bedrock through the same Responses
+route has passed LiteLLM-level checks (streaming with terminal usage, tool
+calls, image input and every reasoning effort from `low` to `max`): see the
+Bedrock example under [Models](#models). Do not infer support for Chat or another provider/backend from
 synthetic fixture tests or LiteLLM routing capability. Each additional route
 needs separate compatibility checks, including terminal usage,
 incomplete/cancelled streams and tools.
@@ -591,11 +593,10 @@ providerParams:
 contextWindow: 1000000
 maxTokens: 128000
 imageInput: true
-# The bundled LiteLLM 1.83.14 sends Claude models that use adaptive thinking
-# (e.g. Opus 5.5) a thinking setting they reject, for any effort (#3979).
-# Until it's upgraded, send no effort:
-reasoningEfforts: false
-reasoningEffort: ""
+# Adaptive thinking, with Opus 5.5's effort levels (LiteLLM 1.111.1 or later;
+# 1.83.14 sent a thinking setting the model rejects, #3979).
+reasoningEfforts: {low: low, medium: medium, high: high, xhigh: xhigh, max: max}
+reasoningEffort: medium
 ```
 
 The chart sets `model`, `api_key` and `reasoning_effort` itself, so

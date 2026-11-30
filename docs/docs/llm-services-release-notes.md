@@ -21,7 +21,7 @@ The Authorization DB migration seeds the unassigned **LLM Profile Managers** rol
 
 Deploy matching LLM Services, Authorization API, OPA, Gateway, web client and database migrators together. The feature adds the component-owned **`llm` database** and its migrator on the existing combined-db or configured external PostgreSQL topology. **No new PostgreSQL server, Redis, LiteLLM database, virtual keys or LiteLLM budgets are required.** Back up profiles and usage alongside other component databases.
 
-The bundled backend pin is **`ghcr.io/magda-io/litellm:v1.83.14-stable.patch.3`** (LiteLLM 1.83.14). The deployment allowlist comes from `global.llmServices.defaultModel` and `additionalModels`; the old `llm-services.allowedModels` is not the configuration interface. The allowlist applies to administrators too. Provider credentials remain private to LiteLLM.
+The bundled backend pin is **`ghcr.io/magda-io/litellm:v1.111.1`** (LiteLLM 1.111.1). The deployment allowlist comes from `global.llmServices.defaultModel` and `additionalModels`; the old `llm-services.allowedModels` is not the configuration interface. The allowlist applies to administrators too. Provider credentials remain private to LiteLLM.
 
 The provider-qualified route is the tested **OpenAI Responses streaming** route through bundled LiteLLM. Synthetic Chat/Responses fixtures do not establish support for another provider, backend or endpoint. Additional routes require their own compatibility checks.
 
