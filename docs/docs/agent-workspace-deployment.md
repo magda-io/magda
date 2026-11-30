@@ -959,7 +959,22 @@ matrix and retain the evidence:
 5. repeat after suspend/resume and Sandbox Pod replacement.
 
 Any forbidden successful connection fails qualification. If enforcement cannot be
-verified, leave Agent Workspace disabled. The authoritative intended matrix is in
+verified, leave Agent Workspace disabled.
+
+Two settings that the first GKE run with Calico and a non-default ingress
+controller got wrong ([GKE qualification investigation](../investigations/v8-agent-workspace-gke-qualification.md)):
+
+- **Don't add the Service ClusterIP range to `agent-services.runtime.deniedCidrs`**,
+  even when GKE allocated it from public-looking space. Calico can match egress
+  on a Service's ClusterIP as well as on the Pod IP behind it, so denying the
+  range blocks DNS through kube-dns' ClusterIP. Other Services stay closed,
+  because their Pod IPs are private.
+- **Point `agent-services.ingressController` at your controller.** A Sandbox
+  reaches Magda through the external URL, which kube-proxy sends straight to the
+  controller's Pods; the policy allows them only by this namespace and these
+  Pod labels, which default to community ingress-nginx's. For another
+  controller, set its namespace and labels (set an unwanted default label to
+  `null`, since Helm merges maps). The authoritative intended matrix is in
 `agent-services/templates/runtime.yaml`; the executable procedure is in the
 Agent Workspace end-to-end test document.
 

@@ -2,6 +2,8 @@
 
 **Status:** Required qualification, **not** a claim of production readiness. [#3848](https://github.com/magda-io/magda/issues/3848) remains open. The merged Agent Workspace MVP supplies templates, but the original GKE PoC did not demonstrate enforcement of NetworkPolicy or effective metadata/IAM denial.
 
+Record each run's environment, results and findings in the [GKE qualification investigation](../../investigations/v8-agent-workspace-gke-qualification.md).
+
 Use the [integrated Agent Workspace E2E](./agent-workspace.md) first to verify lifecycle, browser/DSH and model functionality on the deployed build; this extension is **provider-specific**. Read [security architecture](../architecture/agent-workspace-security.md) and the [GKE operator profile](../agent-workspace-deployment.md#gke-alpha-reference-profile).
 
 ## GKE alpha qualification procedure
