@@ -2,9 +2,9 @@
 
 **Status:** Release-note draft for v8. Test outcomes and deployment-specific evidence belong with the PR or release validation, not in this maintained document.
 
-## Access change
+## Access model
 
-**LLM access is no longer implied by `agentWorkspace/access`.** That permission lets a user open Agent Workspace; model invocation now uses `llm/access/invoke` and access profiles. Independent LLM clients do not need Workspace access. Administrators can invoke every deployment-allowed alias without a profile or quota, and their requests are still metered.
+**Opening the Agent Workspace and invoking a model are separate permissions.** `agentWorkspace/access` lets a user open Agent Workspace; model invocation uses `llm/access/invoke` and access profiles. Independent LLM clients do not need Workspace access. Administrators can invoke every deployment-allowed alias without a profile or quota, and their requests are still metered.
 
 For ordinary Workspace users, the standard setup is:
 
@@ -25,7 +25,7 @@ The bundled backend pin is **`ghcr.io/magda-io/litellm:v1.111.1`** (LiteLLM 1.11
 
 The provider-qualified route is the tested **OpenAI Responses streaming** route through bundled LiteLLM. Synthetic Chat/Responses fixtures do not establish support for another provider, backend or endpoint. Additional routes require their own compatibility checks.
 
-v8 is unreleased, so there is no released-v8-user migration. Operators of pre-release deployments must still run both migrations, configure access explicitly and verify ordinary-user behavior; they must not assume the older Workspace-only route grants survive. Do not repair Flyway history or delete existing databases indiscriminately.
+Installing or upgrading to v8 runs both migrations; nothing grants model access automatically, so configure access explicitly and verify ordinary-user behaviour. Deployments built from `next` before 8.0.0-alpha.0 must not assume that Workspace access alone still lets users call models. Do not repair Flyway history or delete existing databases indiscriminately.
 
 ## Accounting behavior and limits
 
