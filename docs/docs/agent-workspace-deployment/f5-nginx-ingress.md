@@ -44,7 +44,22 @@ controller:
 
 Snippets let anyone who can create or edit Ingresses add raw nginx configuration. That's acceptable where only your deployers can write Ingresses. If it isn't, leave snippets off and drop the snippet from the upload route below: uploads then still work, but nginx buffers each one to the controller's disk before forwarding it.
 
-**Run at least two controller replicas** (`controller.replicaCount: 2`, plus a PodDisruptionBudget, `controller.podDisruptionBudget.enabled: true`). With one replica, a controller restart, upgrade or node drain refuses connections to the site for several seconds. It also closes every open Workspace WebSocket; DSH reconnects, but the site is down meanwhile.
+**Run at least two controller replicas, and let a terminating one drain.** With one replica, a controller restart, upgrade or node drain refuses connections to the site for several seconds, and closes every open Workspace WebSocket at once. DSH reconnects, but the site is down meanwhile. Two replicas alone still dropped connections for about 11 s during a rollout: nginx stopped while kube-proxy was still sending the terminating Pod new connections. This removed the gap (0 failed requests in two rollouts, polled every 0.3 s):
+
+```yaml
+controller:
+  replicaCount: 2
+  podDisruptionBudget:
+    enabled: true
+    minAvailable: 1
+  lifecycle:
+    preStop:
+      exec:
+        command: ["sleep", "15"] # under terminationGracePeriodSeconds (30 s)
+  minReadySeconds: 10
+```
+
+Spread the replicas across nodes where you have more than one; on a single node, the PDB only delays a drain.
 
 **When upgrading the controller, apply its CRDs first.** Helm installs the chart's CRDs but never upgrades them:
 

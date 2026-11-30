@@ -96,7 +96,7 @@ A downstream portal's dev cluster, upgraded from magda 7.0.0-alpha.6 to 8.0.0-al
 
 6. **Organisation policies can apply to the Sandbox node pool.** Here `constraints/compute.requireShieldedVm` rejected the gVisor pool's nodes until it was created with `--shielded-secure-boot --shielded-integrity-monitoring`.
 
-7. **A single-replica ingress controller makes every controller restart an outage.** Restarting the F5 controller's one replica (as a chart upgrade or a node drain would) refused connections to the site for about 10–15 s. Run two or more replicas, with a PodDisruptionBudget, so that a restart or upgrade doesn't take the site and every Workspace's WebSocket down together.
+7. **A single-replica ingress controller makes every controller restart an outage.** Restarting the F5 controller's one replica (as a chart upgrade or a node drain would) refused connections to the site for about 10–15 s. Two replicas with a PodDisruptionBudget still dropped connections for about 11 s during a rollout. Adding a `preStop` sleep (15 s), so a terminating Pod keeps serving while it leaves the endpoints, and `minReadySeconds: 10` removed the gap: 0 failed requests in two rollouts (370 and 292 requests, polled every 0.3 s). The [F5 guide](../docs/agent-workspace-deployment/f5-nginx-ingress.md#controller-settings) has the values.
 
 8. **Spot Sandbox nodes are for dev only.** The Spot node was replaced once during the run: the claimed Sandbox Pod restarted and its PVC survived, and the open session dropped. Magda's guide requires non-Spot Sandbox nodes in production.
 
