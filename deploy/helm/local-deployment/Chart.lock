@@ -1,7 +1,7 @@
 dependencies:
 - name: magda
   repository: file://../magda
-  version: 7.1.0
+  version: 8.0.0-alpha.1
 - name: magda-auth-google
   repository: oci://ghcr.io/magda-io/charts
   version: 4.0.1
@@ -107,5 +107,5 @@ dependencies:
 - name: magda-project-open-data-connector
   repository: oci://ghcr.io/magda-io/charts
   version: 2.1.0
-digest: sha256:591822e4780374c293a0b620a63def5fd7fcc023f381df1e6b740228336456e5
-generated: "2026-10-28T04:50:29.241069874Z"
+digest: sha256:2c86e65f00f727edb04dcf4bbd01ba030038372930be256248fad13048edbbba
+generated: "2026-11-30T05:31:48.948019834Z"

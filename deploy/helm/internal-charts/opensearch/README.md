@@ -1,6 +1,6 @@
 # opensearch
 
-![Version: 7.1.0](https://img.shields.io/badge/Version-7.1.0-informational?style=flat-square)
+![Version: 8.0.0-alpha.1](https://img.shields.io/badge/Version-8.0.0--alpha.1-informational?style=flat-square)
 
 A Helm chart for Magda's OpenSearch Cluster
 

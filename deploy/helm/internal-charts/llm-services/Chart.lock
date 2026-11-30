@@ -1,6 +1,6 @@
 dependencies:
 - name: litellm
   repository: file://../litellm
-  version: 7.1.0
-digest: sha256:4a84fc0b1801d44654b5f18880d12ce0811e6b68d2b79ea5d088702d556fb8fb
-generated: "2026-10-29T09:40:42.188829+11:00"
+  version: 8.0.0-alpha.1
+digest: sha256:a5a241221aa230ff1403c3718bb88ad695a6f5ce827c28cb2f3af49930f1b88a
+generated: "2026-11-30T05:31:40.75599536Z"
