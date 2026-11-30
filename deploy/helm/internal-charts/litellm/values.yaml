@@ -10,10 +10,11 @@ image:
   # `response.completed` or usage on 1.81.12 (#3945).
   tag: v1.83.14-stable.patch.3
   pullPolicy: IfNotPresent
-# The models (one route each: alias, provider model and reasoning effort) come
-# only from global.llmServices.defaultModel and additionalModels, so LiteLLM,
-# LLM Services and the Agent Workspace can't disagree. Every route uses the one
-# provider Secret below.
+# The models (one route each: alias, provider model, reasoning effort and any
+# extra route parameters, `providerParams`) come only from
+# global.llmServices.defaultModel and additionalModels, so LiteLLM, LLM Services
+# and the Agent Workspace can't disagree. Every route uses the one provider
+# Secret below.
 providerSecret:
   # -- Provider API-key Secret name. Leave name and key empty for providers that do not need a key.
   name: litellm-provider
