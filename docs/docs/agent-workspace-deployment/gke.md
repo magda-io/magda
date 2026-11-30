@@ -84,6 +84,43 @@ gcloud container node-pools create agent-sandbox --project "$PROJECT" \
 - **Spot (`--spot`):** acceptable for dev and test only. A preemption kills the running Workspaces: their PVCs survive and they resume on a replacement node, but open sessions drop. Don't use Spot for production Sandbox nodes.
 - **Warm pool:** each warm Workspace holds a Pod and a PVC while it waits. A warm pool of 1 is enough for a small deployment.
 
+### Pinning Workspaces to one gVisor pool
+
+With one gVisor pool, the GKE-managed RuntimeClass is enough: Workspace Pods can only run there, and its taint keeps everything else off. With several gVisor pools (e.g. Spot for dev and non-Spot for everyone else), the `gvisor` RuntimeClass lets a Workspace land on any of them. The chart has no node selector for Workspace Pods, so pin them with your own RuntimeClass. It uses GKE's `gvisor` handler, and adds the pool to the node selector it merges into every Pod that uses it:
+
+```yaml
+apiVersion: node.k8s.io/v1
+kind: RuntimeClass
+metadata:
+  name: gvisor-agent-sandbox
+handler: gvisor
+scheduling:
+  nodeSelector:
+    sandbox.gke.io/runtime: gvisor
+    cloud.google.com/gke-nodepool: agent-sandbox # the pool to pin to
+  tolerations:
+    - key: sandbox.gke.io/runtime
+      operator: Equal
+      value: gvisor
+      effect: NoSchedule
+```
+
+```yaml
+agent-services:
+  runtimeClasses:
+    gvisor: gvisor-agent-sandbox
+```
+
+- **Create the RuntimeClass before you install or upgrade:** the chart's preflight Job checks that it exists.
+- **Rollout:** changing the RuntimeClass changes the SandboxTemplate, so warm Workspaces are recreated straight away. Claimed Workspaces move when they're reset.
+- **Checking it:**
+
+  - a Workspace Pod should show both selectors in `spec.nodeSelector` and run on the pool;
+  - `dmesg` in it should start with `Starting gVisor...`;
+  - an ordinary Pod with only the pool's node selector should stay `Pending` (untolerated `sandbox.gke.io/runtime` taint).
+
+  This was checked on a GKE dev cluster with a test Pod.
+
 ## 4. Install Kubernetes Agent Sandbox
 
 ```bash
