@@ -10,7 +10,7 @@ How to serve an Anthropic Claude model from **AWS Bedrock** through LLM Services
 **Checked so far:**
 
 - **Through LiteLLM's `/v1/responses` streaming route** (the one LLM Services uses): streaming with usage, tool calls, image input, and reasoning efforts `low` to `max`.
-- **End to end, on a GKE deployment:** Workspace turns with session titles, and measured usage ([qualification record](../e2e-test-cases/agent-workspace-gke-qualification-record.md)).
+- **End to end, on a GKE deployment:** Workspace turns with session titles, and measured usage ([GKE qualification investigation](../../investigations/v8-agent-workspace-gke-qualification.md)).
 
 **Not covered yet:** another Bedrock model family, or a Bedrock feature not listed here; run your own checks for those (see [Check it](#6-check-it)). The provider-qualified route of the [main guide](../agent-workspace-deployment.md#llm-access-profiles-and-usage) remains OpenAI Responses streaming.
 

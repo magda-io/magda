@@ -10,7 +10,7 @@ How to expose Magda with the Agent Workspace through the **F5 NGINX Ingress Cont
 
 So magda's ingress chart (`tags.ingress`) doesn't configure it correctly. Disable that chart and define the Ingresses yourself, as below.
 
-**Verified:** a downstream portal's dev cluster ran this with controller 5.8.1 (chart 2.9.1) on GKE ([qualification record](../e2e-test-cases/agent-workspace-gke-qualification-record.md)):
+**Verified:** a downstream portal's dev cluster ran this with controller 5.8.1 (chart 2.9.1) on GKE ([GKE qualification investigation](../../investigations/v8-agent-workspace-gke-qualification.md)):
 
 - Workspace turns streamed, and the generated nginx config was checked.
 - DSH's WebSocket stayed open idle for about 13 minutes.

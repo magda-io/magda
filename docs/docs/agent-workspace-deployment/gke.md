@@ -2,7 +2,7 @@
 
 How to prepare a Google Kubernetes Engine (GKE) Standard cluster for the [Agent Workspace](../agent-workspace-deployment.md), and how to check the result. It covers the GKE Sandbox (gVisor) node pool, NetworkPolicy enforcement (including on an existing cluster), Kubernetes Agent Sandbox, the chart values that depend on the cluster, and the checks to run before letting users in.
 
-It's based on running magda 8.0.0-alpha.x on a GKE Standard dev cluster with Calico and the F5 NGINX Ingress Controller. Those runs, with their results and what wasn't tested, are in the [GKE qualification record](../e2e-test-cases/agent-workspace-gke-qualification-record.md). This isn't a production qualification. Read the [GKE alpha reference profile](../agent-workspace-deployment.md#gke-alpha-reference-profile) and the [GKE security case](../e2e-test-cases/agent-workspace-gke-security.md) for what production needs.
+It's based on running magda 8.0.0-alpha.x on a GKE Standard dev cluster with Calico and the F5 NGINX Ingress Controller. Those runs, with their results and what wasn't tested, are in the [GKE qualification investigation](../../investigations/v8-agent-workspace-gke-qualification.md). This isn't a production qualification. Read the [GKE alpha reference profile](../agent-workspace-deployment.md#gke-alpha-reference-profile) and the [GKE security case](../e2e-test-cases/agent-workspace-gke-security.md) for what production needs.
 
 Related guides: [F5 NGINX Ingress Controller](./f5-nginx-ingress.md) and [Claude on AWS Bedrock](./aws-bedrock-claude.md).
 
