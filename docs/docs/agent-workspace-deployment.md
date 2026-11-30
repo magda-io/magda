@@ -8,6 +8,12 @@ functional qualification checks, and the [GKE security case](./e2e-test-cases/ag
 not chart defaults; the published `magda-core` chart remains independently
 composable into `magda` or another parent chart.
 
+Platform and provider guides, from deployments beyond the reference profile:
+
+- [Agent Workspace on GKE](./agent-workspace-deployment/gke.md): the gVisor node pool, NetworkPolicy enforcement (including Calico on an existing cluster), Kubernetes Agent Sandbox, the cluster-dependent chart values, and the checks to run.
+- [Agent Workspace with the F5 NGINX Ingress Controller](./agent-workspace-deployment/f5-nginx-ingress.md): mergeable Ingresses with WebSocket, unbuffered streaming and upload settings, and the network policy's ingress-controller selector.
+- [Claude on AWS Bedrock](./agent-workspace-deployment/aws-bedrock-claude.md): the Bedrock API key, inference profiles and region, and the model entry for Claude's adaptive thinking.
+
 ## Helm configuration and chart hierarchy
 
 LLM Services is independently deployable. Agent Workspace requires it:
@@ -311,8 +317,8 @@ The bundled backend is pinned to `ghcr.io/magda-io/litellm:v1.111.1` (LiteLLM
 1.111.1). The provider-qualified route is the tested OpenAI Responses streaming
 route through that backend. Claude on AWS Bedrock through the same Responses
 route has passed LiteLLM-level checks (streaming with terminal usage, tool
-calls, image input and every reasoning effort from `low` to `max`): see the
-Bedrock example under [Models](#models). Do not infer support for Chat or another provider/backend from
+calls, image input and every reasoning effort from `low` to `max`) and Workspace
+turns with measured usage on GKE: see [Claude on AWS Bedrock](./agent-workspace-deployment/aws-bedrock-claude.md). Do not infer support for Chat or another provider/backend from
 synthetic fixture tests or LiteLLM routing capability. Each additional route
 needs separate compatibility checks, including terminal usage,
 incomplete/cancelled streams and tools.
@@ -912,6 +918,10 @@ profile**, not a qualified production profile. Do not claim GKE production or
 security qualification until the functional gates below pass.
 
 #### Cluster and gVisor prerequisites
+
+For a step-by-step version, including enabling Calico on an existing cluster
+and the chart values that depend on the cluster, see
+[Agent Workspace on GKE](./agent-workspace-deployment/gke.md).
 
 Use GKE Standard with NetworkPolicy enforcement provided by **GKE Dataplane V2**
 (preferably selected at cluster creation with `--enable-dataplane-v2`) or a
