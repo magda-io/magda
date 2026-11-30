@@ -22,7 +22,6 @@ scripted, assertion/checksum-based driver), and how to clean up.
 - [Dataset publishing organisation (`mgd publisher` and the agent's question)](./dataset-publisher-elicitation.md)
 - [Agent Workspace (DSH, lifecycle, LLM and local smoke)](./agent-workspace.md)
 - [Agent Workspace GKE security qualification (NetworkPolicy, IAM, CSI)](./agent-workspace-gke-security.md)
-- [Agent Workspace GKE qualification record (runs and findings)](./agent-workspace-gke-qualification-record.md)
 - [Agent Skills sharing, authorization and fork](./agent-skills-sharing.md)
 - [Access group management (owner, member, administrator)](./access-groups.md)
 - [Agent Skill reuse across changing input cycles](./agent-skills-reuse.md)

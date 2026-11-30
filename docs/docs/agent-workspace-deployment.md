@@ -962,7 +962,7 @@ Any forbidden successful connection fails qualification. If enforcement cannot b
 verified, leave Agent Workspace disabled.
 
 Two settings that the first GKE run with Calico and a non-default ingress
-controller got wrong ([qualification record](./e2e-test-cases/agent-workspace-gke-qualification-record.md)):
+controller got wrong ([GKE qualification investigation](../investigations/v8-agent-workspace-gke-qualification.md)):
 
 - **Don't add the Service ClusterIP range to `agent-services.runtime.deniedCidrs`**,
   even when GKE allocated it from public-looking space. Calico can match egress
