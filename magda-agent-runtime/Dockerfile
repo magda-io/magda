@@ -20,6 +20,19 @@ ARG DSH_UPSTREAM_REF=upstream/0.2.1-alpha.1
 ARG DSH_UPSTREAM_SHA=5badb15009ae1756c3afe0ae0cef1faafc290ccc
 ARG UV_VERSION=0.13.6
 ARG UV_IMAGE_DIGEST=sha256:af22a52f5eafef3d78e551599d405c02df61919d18028f0cea8eda93bc9986d0
+# R: CRAN's Debian backport for bookworm (third-party APT source, signed with
+# the vendored key r-runtime/cran-debian.asc, fingerprint
+# BA4EE5DE858FFFA7CFD8563908FC7B745769E9E4). The suite keeps only its latest
+# build, so this exact pin fails the build once CRAN replaces it; update the
+# pin deliberately. r-base-dev is the shared C/C++/Fortran toolchain that R
+# source packages, Python native extensions and Node native addons fall back to.
+ARG R_VERSION=4.6.2
+ARG R_DEBIAN_SUITE=bookworm-cran46
+ARG R_DEBIAN_VERSION=4.6.2-1~bookwormcran.0
+# Default R package repository: Posit Package Manager's dated snapshot of
+# portable (manylinux_2_28) binaries, for amd64 and arm64. Operators override
+# it with agent-services runtime.r.repositoryUrl.
+ARG R_REPOSITORY_URL=https://packagemanager.posit.co/cran/__linux__/manylinux_2_28/2026-11-27
 
 # Official multi-architecture distroless image, pinned by version and immutable
 # index digest. Only its binaries are copied; the runtime keeps Debian's Python.
@@ -61,6 +74,10 @@ ARG DSH_RELEASE_SHA
 ARG DSH_UPSTREAM_REF
 ARG DSH_UPSTREAM_SHA
 ARG UV_VERSION
+ARG R_VERSION
+ARG R_DEBIAN_SUITE
+ARG R_DEBIAN_VERSION
+ARG R_REPOSITORY_URL
 LABEL io.magda.dsh.source="${DSH_SOURCE_REPO}" \
   io.magda.dsh.ref="${DSH_RELEASE_TAG}" \
   io.magda.dsh.revision="${DSH_RELEASE_SHA}" \
@@ -71,13 +88,32 @@ COPY --chmod=0755 component/uv-wrapper.sh /usr/local/bin/uv
 RUN apt-get update \
   && apt-get install -y --no-install-recommends \
     bubblewrap ca-certificates curl file git jq less patch procps python3 \
-    python3-lxml python3-pandas python3-pil python3-pip python3-venv \
+    python3-dev python3-lxml python3-pandas python3-pil python3-pip python3-venv \
     fonts-crosextra-caladea fonts-crosextra-carlito fonts-dejavu-core \
     fonts-liberation2 fonts-wqy-microhei tini unzip util-linux \
   && rm -rf /var/lib/apt/lists/* \
   && /usr/local/lib/magda-agent/uv --version | grep -Eq "^uv ${UV_VERSION}( |$)" \
   && python3 -m pip --version \
-  && python3 -c 'import venv'
+  && python3 -c 'import venv' \
+  && python3-config --includes
+# R and the shared build toolchain from CRAN's signed Debian backport. The key
+# and source list exist only for this install. The system libraries stay
+# root-owned; packages are installed on demand into PVC-backed libraries.
+COPY --chmod=0644 component/r-runtime/cran-debian.asc /etc/apt/keyrings/cran-debian.asc
+RUN set -eu; \
+  echo "deb [signed-by=/etc/apt/keyrings/cran-debian.asc] https://cloud.r-project.org/bin/linux/debian ${R_DEBIAN_SUITE}/" \
+    > /etc/apt/sources.list.d/cran-r.list; \
+  apt-get update; \
+  apt-get install -y --no-install-recommends \
+    r-base-core="${R_DEBIAN_VERSION}" r-base-dev="${R_DEBIAN_VERSION}"; \
+  rm -rf /var/lib/apt/lists/* /etc/apt/sources.list.d/cran-r.list /etc/apt/keyrings/cran-debian.asc; \
+  /usr/bin/R --version | head -n 1 | grep -Eq "^R version ${R_VERSION} "; \
+  gcc --version >/dev/null; g++ --version >/dev/null; gfortran --version >/dev/null; make --version >/dev/null
+COPY --chmod=0644 component/r-runtime/Rprofile.site /etc/R/Rprofile.site
+COPY --chmod=0755 component/r-runtime/r-wrapper.sh /usr/local/bin/R
+COPY --chmod=0755 component/r-runtime/r-wrapper.sh /usr/local/bin/Rscript
+COPY --chmod=0755 component/r-runtime/magda-r-packages.sh /usr/local/bin/magda-r-packages
+COPY --chmod=0644 component/r-runtime/r-packages.R /usr/local/lib/magda-agent/r-packages.R
 # Python payload for DSH's load_workspace_dependencies tool and Office skills:
 # a read-only venv over Debian's interpreter (no second Python). Native libs
 # come from Debian; the pure-Python Office libraries are DSH's locked wheels,
@@ -165,6 +201,12 @@ ENV DSH_HOME=/data/agent-home \
   MAGDA_PYTHON_TMPDIR=/data/workspace/agent-harness/default-workspace/.tmp \
   MAGDA_PYTHON_VENV_ROOT=/data/workspace/agent-harness/default-workspace/.venvs \
   MAGDA_LIBREOFFICE_KIT_LOCK=/data/workspace/agent-harness/default-workspace/.tmp/libreoffice-kit.lock \
+  MAGDA_R_HOME=/data/workspace/agent-harness/default-workspace/.R \
+  MAGDA_R_LIBRARY_ROOT=/data/workspace/agent-harness/default-workspace/.R/library \
+  MAGDA_R_CACHE_ROOT=/data/workspace/agent-harness/default-workspace/.cache \
+  MAGDA_R_TMPDIR=/data/workspace/agent-harness/default-workspace/.tmp \
+  MAGDA_R_REPOSITORY_URL=${R_REPOSITORY_URL} \
+  npm_config_nodedir=/usr/local \
   UV_PYTHON_DOWNLOADS=never \
   UV_PYTHON_PREFERENCE=only-system \
   PIP_REQUIRE_VIRTUALENV=true \
@@ -182,6 +224,11 @@ COPY --chmod=0644 component/test-image-web.mjs /usr/local/lib/magda-agent/qualif
 # DSH's Office skills must read, generate, check and render with the shipped
 # payload and LibreOffice Kit as the runtime user, without network access.
 COPY component/office-fixtures/ /usr/local/lib/magda-agent/qualification/office-fixtures/
+# R, the helper and the shared toolchain, offline: a local package repository,
+# an R source build, a Python native extension and a Node native addon.
+COPY --chmod=0644 component/test-image-r.mjs /usr/local/lib/magda-agent/qualification/test-image-r.mjs
+RUN R_VERSION="${R_VERSION}" R_REPOSITORY_URL="${R_REPOSITORY_URL}" \
+    node /usr/local/lib/magda-agent/qualification/test-image-r.mjs
 RUN DSH_RELEASE_TAG="${DSH_RELEASE_TAG}" DSH_RELEASE_SHA="${DSH_RELEASE_SHA}" \
     DSH_UPSTREAM_REF="${DSH_UPSTREAM_REF}" DSH_UPSTREAM_SHA="${DSH_UPSTREAM_SHA}" \
     DSH_VERSION="${DSH_VERSION}" node /usr/local/lib/magda-agent/qualification/test-image.mjs \

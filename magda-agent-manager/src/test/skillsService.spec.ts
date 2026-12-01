@@ -301,6 +301,7 @@ describe("Agent Skill publication state machine", () => {
             ["user", owner.id, "capture-workflow"],
             ["user", owner.id, "magda-mgd"],
             ["user", owner.id, "python-dependencies"],
+            ["user", owner.id, "r-dependencies"],
             ["user", "ABCDEF00-0000-4000-8000-000000000123", "valid-name"]
         ] as const) {
             expect(() => agentSkillRecordId(type, ownerId, name)).to.throw(

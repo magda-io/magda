@@ -121,6 +121,21 @@ dependencies (`lxml`, `Pillow`, `numpy`, `pandas`) and the fonts the
 LibreOffice Kit renders with (`fonts-liberation2`, `fonts-crosextra-carlito`,
 `fonts-crosextra-caladea`, `fonts-dejavu-core`) are Debian packages.
 
+## R and the build toolchain
+
+R 4.6.2 (`r-base-core` and `r-base-dev`, license GPL-2 | GPL-3) is installed from
+CRAN's Debian backport for bookworm, suite `bookworm-cran46` at
+[cloud.r-project.org](https://cloud.r-project.org/bin/linux/debian/), pinned to
+the exact build in the Dockerfile's `R_DEBIAN_VERSION`. The Debian source package
+for that build is published in the same suite, and R's upstream source is
+available from [CRAN](https://cran.r-project.org/src/base/R-4/). Copyright
+information is in `/usr/share/doc/r-base-core/copyright`. The compilers and
+development headers it depends on are Debian packages.
+
+No R add-on packages are preinstalled. Packages that users install at runtime
+come from the configured package repository and keep their own licenses in their
+installed directories.
+
 ## Other notices and maintenance
 
 Upstream DSH's license and third-party notices are retained at

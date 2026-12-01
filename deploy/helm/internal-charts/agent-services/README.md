@@ -49,6 +49,7 @@ Kubernetes: `>= 1.24.0-0`
 | runtime.image.name | string | `"magda-agent-runtime"` |  |
 | runtime.image.pullPolicy | string | `"IfNotPresent"` |  |
 | runtime.image.tag | string | `""` |  |
+| runtime.r.repositoryUrl | string | `""` | CRAN-like repository for on-demand R packages in Workspaces. Empty uses the runtime image's default: a dated snapshot of Posit Package Manager's portable Linux binaries (packagemanager.posit.co). For restricted egress, use an internal mirror; one that serves Linux binaries keeps installs fast, while a source-only mirror compiles each package and is much slower. Existing R libraries keep the repository they were created with. |
 | runtime.resources.limits.cpu | string | `"1"` |  |
 | runtime.resources.limits.ephemeral-storage | string | `"1Gi"` |  |
 | runtime.resources.limits.memory | string | `"2560Mi"` |  |

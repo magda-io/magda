@@ -451,6 +451,7 @@ describe("Agent Skill sharing and installations (#3861)", () => {
                 "magda-mgd",
                 "capture-workflow",
                 "python-dependencies",
+                "r-dependencies",
                 "Bad Name",
                 "a".repeat(47),
                 ""

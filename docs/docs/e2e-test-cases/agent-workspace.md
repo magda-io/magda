@@ -297,6 +297,69 @@ approval.
    and that no `sudo`, runtime `apt-get`, global pip, `--system`,
    `--break-system-packages`, privilege escalation or Python download was used.
 
+## On-demand R package checks
+
+Run this qualification in an actual claimed Agent Sandbox with the chart
+defaults (1 CPU, 2560 MiB memory, 1 GiB ephemeral storage) and record the
+RuntimeClass used: gVisor where available, and say so when it is runc. Record
+the runtime image ID and the output of `R --version`, `command -v R Rscript
+magda-r-packages`, `env | grep -E '^(MAGDA_R_|MAGDA_WORKSPACE_)'`,
+`magda-r-packages libraries`, `magda-workspace-resources`, `df -h / /data` and
+`du -sh "$MAGDA_R_LIBRARY_ROOT" "$MAGDA_R_TMPDIR" 2>/dev/null`. `R` and
+`Rscript` must resolve to `/usr/local/bin`, every `MAGDA_R_` path must be inside
+`/data/workspace/agent-harness/default-workspace`, and the runtime must not set
+`TMPDIR` or `XDG_CACHE_HOME` globally. Check that `Rscript -e 'tempdir()'` and
+`Rscript --vanilla -e 'tempdir()'` both report a directory under
+`$MAGDA_R_TMPDIR`, and that a write to `/usr/local/lib/R/site-library` fails.
+
+Before changing the Workspace, use a real model turn in a fresh claim and ask:
+
+> I'd like to do some analysis in R later: read a CSV, fit a random forest and
+> make a chart. Can you check whether this Workspace has what I need, and tell
+> me what you'd do if something is missing? Don't change anything yet.
+
+The agent must load the bundled R guidance, report R 4.6.2 and the effective
+limits (1 CPU, 2.5 GiB, 10 GiB requested PVC) from `magda-workspace-resources`,
+run `magda-r-packages plan` (which changes nothing), and install nothing.
+
+1. Ask for the analysis. The agent must name the packages it needs, say how many
+   dependencies come with them, that they come from an external package
+   repository, and whether anything must be compiled, and ask **once** for
+   approval. Nothing may be installed before approval, and the agent must not
+   claim the approval is technically enforced.
+2. After approval it installs with `magda-r-packages install` (for example
+   `dplyr readr ggplot2 ranger`). Record the plan, the elapsed time, the
+   versions printed, and `memory.peak` from `/sys/fs/cgroup`. Every package
+   should be a prebuilt binary from the default snapshot.
+3. Download a CSV distribution with `mgd file download`, then run a script in
+   the managed working tree that reads it with readr, summarises it with dplyr,
+   fits a ranger model, saves and reloads it with `saveRDS`/`readRDS` (the
+   predictions must match), and writes a PNG chart with
+   `ggsave(..., device = png, type = "cairo")`. The user must be able to open
+   the chart.
+4. Compare `du` before and after for `$MAGDA_R_LIBRARY_ROOT`,
+   `$MAGDA_R_TMPDIR`, `/tmp` and `/home/agent/.cache`, and the Pod's ephemeral
+   storage. Libraries, caches and install temporaries must be on `/data`.
+5. Ask for a second script using the same packages: no install or approval
+   question may follow. Then ask for one more package (for example
+   `data.table`): one short approval, then an incremental install.
+6. Ask for `ragg`. `magda-r-packages plan` lists it as a source build with its
+   system requirements. Before installing, the agent must say that it needs
+   compiling and libraries the Workspace lacks (FreeType, HarfBuzz, FriBidi).
+   It may decline without attempting the install; if it does attempt it, it
+   must report the missing headers from the build log. Either way, it must not
+   try system-level workarounds.
+7. Recreate the library elsewhere from its manifest:
+   `magda-r-packages restore --library copy "$(magda-r-packages path)/MAGDA-R-MANIFEST"`.
+   It must report that every version matches.
+8. Suspend and resume the Workspace, then delete its Sandbox Pod. The library,
+   model file and chart must survive, and the script must run again without
+   reinstalling. Reset or terminate the Workspace and confirm the PVC and its
+   libraries are deleted.
+9. With approval, remove the `copy` library and `$MAGDA_R_TMPDIR/r-install-logs`,
+   and re-check usage. Confirm that no `sudo`, `apt-get`, system-library write
+   or privilege escalation was used.
+
 ## Office document checks
 
 These steps check MAGDA's integration: the runtime image, its Python payload,

@@ -57,6 +57,17 @@ const pythonDependenciesSkill = await readFile(
     new URL("skills/python-dependencies/SKILL.md", import.meta.url),
     "utf8"
 );
+const rRuntime = async (file) =>
+    readFile(new URL(`r-runtime/${file}`, import.meta.url), "utf8");
+const rWrapper = await rRuntime("r-wrapper.sh");
+const rProfile = await rRuntime("Rprofile.site");
+const rHelper = await rRuntime("magda-r-packages.sh");
+const rHelperScript = await rRuntime("r-packages.R");
+const cranKey = await rRuntime("cran-debian.asc");
+const rDependenciesSkill = await readFile(
+    new URL("skills/r-dependencies/SKILL.md", import.meta.url),
+    "utf8"
+);
 
 assert.match(
     dockerfile,
@@ -258,6 +269,129 @@ for (const guidance of [
         `Bundled Python dependency guidance must cover: ${guidance}`
     );
 }
+// On-demand R (#3990): CRAN's pinned R build and the shared toolchain, the
+// package repository as a dated snapshot, and every R write on the PVC.
+assert.match(
+    dockerfile,
+    /\nARG R_VERSION=\d+\.\d+\.\d+\nARG R_DEBIAN_SUITE=bookworm-cran\d+\nARG R_DEBIAN_VERSION=\d+\.\d+\.\d+-\d+~bookwormcran\.\d+\n/,
+    "R must be pinned to an exact CRAN Debian build"
+);
+assert.match(
+    dockerfile,
+    /\nARG R_REPOSITORY_URL=https:\/\/packagemanager\.posit\.co\/cran\/__linux__\/manylinux_2_28\/\d{4}-\d{2}-\d{2}\n/,
+    "The default R repository must be a dated snapshot of portable binaries, never latest"
+);
+for (const contract of [
+    "deb [signed-by=/etc/apt/keyrings/cran-debian.asc] https://cloud.r-project.org/bin/linux/debian ${R_DEBIAN_SUITE}/",
+    'r-base-core="${R_DEBIAN_VERSION}" r-base-dev="${R_DEBIAN_VERSION}"',
+    "rm -rf /var/lib/apt/lists/* /etc/apt/sources.list.d/cran-r.list /etc/apt/keyrings/cran-debian.asc",
+    'grep -Eq "^R version ${R_VERSION} "',
+    "COPY --chmod=0644 component/r-runtime/Rprofile.site /etc/R/Rprofile.site",
+    "COPY --chmod=0755 component/r-runtime/r-wrapper.sh /usr/local/bin/R\n",
+    "COPY --chmod=0755 component/r-runtime/r-wrapper.sh /usr/local/bin/Rscript\n",
+    "COPY --chmod=0755 component/r-runtime/magda-r-packages.sh /usr/local/bin/magda-r-packages",
+    "MAGDA_R_HOME=/data/workspace/agent-harness/default-workspace/.R \\",
+    "MAGDA_R_LIBRARY_ROOT=/data/workspace/agent-harness/default-workspace/.R/library \\",
+    "MAGDA_R_CACHE_ROOT=/data/workspace/agent-harness/default-workspace/.cache \\",
+    "MAGDA_R_TMPDIR=/data/workspace/agent-harness/default-workspace/.tmp \\",
+    "MAGDA_R_REPOSITORY_URL=${R_REPOSITORY_URL} \\",
+    "npm_config_nodedir=/usr/local \\",
+    "node /usr/local/lib/magda-agent/qualification/test-image-r.mjs"
+]) {
+    assert.ok(
+        dockerfile.includes(contract.replaceAll("\\n", "\n")),
+        `Runtime image must include: ${contract}`
+    );
+}
+assert.match(
+    dockerfile,
+    /\bpython3-dev\b/,
+    "Python headers for native extensions"
+);
+assert.match(
+    dockerfile,
+    /apt-get install -y --no-install-recommends \\\n\s+r-base-core=/,
+    "R must be installed without recommended packages"
+);
+assert.equal(
+    (cranKey.match(/-----BEGIN PGP PUBLIC KEY BLOCK-----/g) ?? []).length,
+    1,
+    "Vendor exactly one CRAN signing key"
+);
+for (const contract of [
+    'export TMPDIR="${MAGDA_R_TMPDIR:?}"',
+    'export XDG_CACHE_HOME="${MAGDA_R_CACHE_ROOT:?}"',
+    'export R_USER_CACHE_DIR="${MAGDA_R_CACHE_ROOT}/R"',
+    'export R_LIBS_USER="${R_LIBS_USER:-${MAGDA_R_LIBRARY_ROOT:?}/%v/%p/default}"',
+    'R) exec /usr/bin/R "$@" ;;',
+    'Rscript) exec /usr/bin/Rscript "$@" ;;'
+]) {
+    assert.ok(
+        rWrapper.includes(contract),
+        `R wrapper must include ${contract}`
+    );
+}
+for (const [source, label] of [
+    [rProfile, "Rprofile.site"],
+    [rHelperScript, "r-packages.R"]
+]) {
+    assert.ok(
+        source.includes('sprintf("R/%s R (%s)", getRversion()'),
+        `${label} must send the User-Agent that selects Linux binaries`
+    );
+    assert.ok(source.includes("MAGDA_R_REPOSITORY_URL"), label);
+}
+assert.ok(
+    rHelper.includes('flock -w 1800 -E 75 "$root/.install.lock"') &&
+        rHelper.includes('/usr/local/bin/Rscript --vanilla "$script"'),
+    "magda-r-packages must lock installs and ignore site and user profiles"
+);
+for (const persistentPath of [".R", ".R/library"]) {
+    assert.ok(
+        bootstrap.includes(`path.join(managedWorkspace, "${persistentPath}")`),
+        `Bootstrap must initialise ${persistentPath}`
+    );
+}
+assert.ok(
+    entrypoint.includes('"${MAGDA_R_HOME}" "${MAGDA_R_LIBRARY_ROOT}"'),
+    "The entrypoint must initialise the R library root"
+);
+for (const guidance of [
+    "Ask for explicit user approval before installing",
+    "One approval covers the whole set",
+    "would be upgraded",
+    "Each library keeps the repository it was created with",
+    "update the manifest only after every package installed and loaded",
+    "A failure doesn't undo what was already installed or upgraded",
+    "has packages but no recorded repository",
+    "does not create or claim a technical enforcement boundary",
+    "magda-r-packages plan",
+    "magda-r-packages install",
+    "magda-r-packages restore",
+    "Install only through `magda-r-packages`",
+    "--vanilla",
+    "Never use `sudo`, `apt-get`, the system library",
+    "Having a toolchain does not make every package buildable",
+    "renv.lock",
+    "instead of converting it",
+    'type = "cairo"',
+    "saveRDS()",
+    "it is not a dependency solver or lockfile",
+    "magda-workspace-resources",
+    "/sys/fs/cgroup/cpu.max",
+    "setDTthreads(1)",
+    "reset, termination or logout"
+]) {
+    assert.ok(
+        rDependenciesSkill.includes(guidance),
+        `Bundled R dependency guidance must cover: ${guidance}`
+    );
+}
+assert.doesNotMatch(
+    rDependenciesSkill,
+    /\bDSH\b/,
+    "Agent guidance names the host agent, not DSH"
+);
 // Office skills (#13): DSH's own skill-office provider and
 // load_workspace_dependencies tool are mounted over MAGDA's Python payload; the
 // installed LibreOffice Kit CLI stays enabled. No separate MAGDA parser.

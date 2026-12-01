@@ -1,0 +1,17 @@
+## MAGDA Agent Workspace site profile. Replaces Debian's /etc/R/Rprofile.site.
+## `R --vanilla` and `Rscript --vanilla` skip this file, so magda-r-packages
+## sets the same options itself; the R/Rscript wrappers set the PVC paths.
+local({
+    # Operator-configurable package repository (agent-services
+    # runtime.r.repositoryUrl); the image default is a dated snapshot.
+    repo <- Sys.getenv("MAGDA_R_REPOSITORY_URL")
+    if (nzchar(repo)) options(repos = c(CRAN = repo))
+    # Posit Package Manager chooses Linux binaries from this User-Agent form.
+    # R's default omits the leading "R/<version>", and the server then sends
+    # source packages, which the toolchain would silently compile.
+    options(HTTPUserAgent = sprintf("R/%s R (%s)", getRversion(), paste(
+        getRversion(), R.version[["platform"]], R.version[["arch"]],
+        R.version[["os"]])))
+    # Build one package at a time; magda-r-packages sizes this from the cgroup.
+    options(Ncpus = 1L)
+})

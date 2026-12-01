@@ -530,7 +530,24 @@ try {
         ),
         UV_PYTHON_DOWNLOADS: "never",
         UV_PYTHON_PREFERENCE: "only-system",
-        PIP_REQUIRE_VIRTUALENV: "true"
+        PIP_REQUIRE_VIRTUALENV: "true",
+        MAGDA_R_HOME: path.join(
+            root,
+            "workspace/agent-harness/default-workspace/.R"
+        ),
+        MAGDA_R_LIBRARY_ROOT: path.join(
+            root,
+            "workspace/agent-harness/default-workspace/.R/library"
+        ),
+        MAGDA_R_CACHE_ROOT: path.join(
+            root,
+            "workspace/agent-harness/default-workspace/.cache"
+        ),
+        MAGDA_R_TMPDIR: path.join(
+            root,
+            "workspace/agent-harness/default-workspace/.tmp"
+        ),
+        MAGDA_R_REPOSITORY_URL: process.env.MAGDA_R_REPOSITORY_URL
     };
     const assistantMarker = `image-web-assistant-${randomUUID()}`;
     const inflateMarker = `image-web-overflow-${randomUUID()}`;

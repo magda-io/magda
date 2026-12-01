@@ -48,7 +48,8 @@ describe("reserved runtime Agent Skill names", () => {
         const bundledNames = await runtimeBundledSkillNames();
         expect(bundledNames).to.include.members([
             "capture-workflow",
-            "python-dependencies"
+            "python-dependencies",
+            "r-dependencies"
         ]);
         const separatelyInstalledName = await skillName(
             mgdSkillMarkdown,
