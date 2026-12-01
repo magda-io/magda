@@ -200,7 +200,10 @@ Workspaces download R packages from `packagemanager.posit.co` over HTTPS, which
 the default Workspace egress allows. The image build also uses
 `cloud.r-project.org` for R itself. To use another repository, set
 `agent-services.runtime.r.repositoryUrl`; it replaces the image default in new
-and resumed Workspaces:
+and resumed Workspaces. Each existing library keeps the repository recorded in
+its manifest, so a change applies to libraries created afterwards; a library
+whose repository is no longer reachable stops with an error, and the agent
+creates a new one:
 
 ```yaml
 agent-services:

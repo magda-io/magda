@@ -48,6 +48,7 @@ runtime:
     # portable Linux binaries (packagemanager.posit.co). For restricted egress,
     # use an internal mirror; one that serves Linux binaries keeps installs
     # fast, while a source-only mirror compiles each package and is much slower.
+    # Existing R libraries keep the repository they were created with.
     repositoryUrl: ""
 
 # runc is intended for trusted local development. Use gvisor or kata for

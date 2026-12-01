@@ -58,7 +58,7 @@ manifest_file <- file.path(lib, "MAGDA-R-MANIFEST")
 set_repository <- function(repo) {
     if (!nzchar(repo)) fail("MAGDA_R_REPOSITORY_URL is not set")
     options(
-        repos = c(CRAN = repo),
+        repos = c(CRAN = unname(repo)),
         HTTPUserAgent = sprintf("R/%s R (%s)", getRversion(), paste(
             getRversion(), platform, R.version[["arch"]], R.version[["os"]])),
         timeout = max(300, getOption("timeout"))
@@ -93,7 +93,7 @@ read_manifest <- function(file) {
     if (!file.exists(file)) return(NULL)
     m <- read.dcf(file)
     if (nrow(m) != 1) fail(file, " is not a magda-r-packages manifest")
-    field <- function(name) if (name %in% colnames(m)) m[1, name] else ""
+    field <- function(name) if (name %in% colnames(m)) unname(m[1, name]) else ""
     split <- function(value) if (nzchar(value)) strsplit(value, ",\\s*")[[1]] else character()
     resolved <- split(field("Resolved"))
     list(
@@ -146,24 +146,135 @@ package_types <- function(db, names) {
     types
 }
 
+# A library keeps using the repository it was created with, so its manifest
+# always describes one snapshot: changing the Workspace default (an operator
+# setting or a newer image) applies to new libraries only.
+library_repository <- function(default_repo, quiet = FALSE) {
+    m <- read_manifest(manifest_file)
+    if (is.null(m) || !nzchar(m$repository)) return(default_repo)
+    if (!quiet && nzchar(default_repo) && m$repository != default_repo) {
+        message("magda-r-packages: library '", library_name, "' uses ", m$repository,
+                ", recorded when it was created. The Workspace default is now ",
+                default_repo, ". Installs into this library keep using its own ",
+                "repository; for packages from the new default, use a new library ",
+                "(--library NAME).")
+    }
+    m$repository
+}
+
+# Package fields "name (op version), ..." as a data frame of requirements.
+requirements <- function(db, names) {
+    rows <- lapply(names, function(name) {
+        fields <- db[name, intersect(c("Depends", "Imports", "LinkingTo"), colnames(db))]
+        parts <- trimws(unlist(strsplit(paste(fields[!is.na(fields)], collapse = ","), ",")))
+        parts <- parts[nzchar(parts)]
+        m <- regmatches(parts, regexec("^([A-Za-z0-9.]+)\\s*(?:\\(\\s*([<>=!]+)\\s*([^)\\s]+)\\s*\\))?$",
+                                       parts, perl = TRUE))
+        m <- m[lengths(m) == 4]
+        if (!length(m)) return(NULL)
+        data.frame(by = name, package = vapply(m, `[`, "", 2),
+                   op = vapply(m, `[`, "", 3), version = vapply(m, `[`, "", 4))
+    })
+    do.call(rbind, c(list(data.frame(by = character(), package = character(),
+                                     op = character(), version = character())), rows))
+}
+
+# Dependencies first, so source builds find what they link against.
+install_order <- function(db, packages) {
+    deps <- lapply(stats::setNames(packages, packages), function(name) {
+        intersect(requirements(db, name)$package, packages)
+    })
+    ordered <- character()
+    while (length(ordered) < length(packages)) {
+        ready <- setdiff(packages[vapply(packages, function(name) {
+            all(deps[[name]] %in% c(ordered, name))
+        }, logical(1))], ordered)
+        if (!length(ready)) ready <- setdiff(packages, ordered)[1]  # a dependency cycle
+        ordered <- c(ordered, ready)
+    }
+    ordered
+}
+
+satisfies <- function(have, op, version) {
+    if (!nzchar(op)) return(TRUE)
+    isTRUE(do.call(op, list(package_version(have), package_version(version))))
+}
+
+# Resolve what installing `requested` would change: new packages, upgrades of
+# installed packages whose versions no longer meet a requirement, and anything
+# the repository cannot provide. `install` installs exactly `todo`.
+# Reading the index fails differently by transport: an empty result with a
+# warning, or an error. Both mean the repository is unavailable.
+package_index <- function(...) {
+    tryCatch(suppressWarnings(available.packages(...)),
+             error = function(e) available.packages(repos = character()))
+}
+
 plan <- function(requested) {
-    db <- available.packages(fields = "SystemRequirements")
-    everything <- available.packages(filters = "duplicates")
-    have <- c(installed_versions(),
-              stats::setNames(installed.packages(lib.loc = .Library)[, "Version"],
-                              installed.packages(lib.loc = .Library)[, "Package"]))
-    unavailable <- setdiff(requested, c(rownames(db), names(have)))
-    closure <- unique(c(requested, unlist(tools::package_dependencies(
-        intersect(requested, rownames(db)), db = db,
-        which = c("Depends", "Imports", "LinkingTo"), recursive = TRUE),
-        use.names = FALSE)))
-    unavailable <- union(unavailable, setdiff(closure, c(rownames(db), names(have))))
-    todo <- intersect(setdiff(closure, names(have)), rownames(db))
+    db <- package_index(fields = "SystemRequirements")
+    if (!nrow(db)) {
+        fail("cannot read the package index from ", getOption("repos")[["CRAN"]],
+             ". Check network access to it; if this library's repository is no longer ",
+             "available, install into a new library (--library NAME).", status = 5L)
+    }
+    everything <- package_index(filters = "duplicates")
+    system_lib <- installed.packages(lib.loc = .Library)
+    system_have <- stats::setNames(system_lib[, "Version"], system_lib[, "Package"])
+    lib_have <- installed_versions()
+    have <- c(lib_have, system_have)
+    todo <- character()
+    kept <- character()
+    unavailable <- character()
+    conflicts <- character()
+    forced <- character()
+    queue <- requested
+    repeat {
+        while (length(queue)) {
+            name <- queue[[1]]
+            queue <- queue[-1]
+            if (name == "R" || name %in% c(todo, kept, unavailable)) next
+            if (name %in% names(have) && !name %in% forced) {
+                kept <- c(kept, name)
+                next
+            }
+            if (!name %in% rownames(db)) {
+                unavailable <- c(unavailable, name)
+                next
+            }
+            todo <- c(todo, name)
+            queue <- c(queue, requirements(db, name)$package)
+        }
+        # An installed package that a package being installed needs at a newer
+        # version is upgraded too (install.packages would otherwise do it
+        # silently, or the new package would fail to load).
+        req <- requirements(db, todo)
+        req <- req[req$package %in% kept & nzchar(req$op), , drop = FALSE]
+        stale <- unique(req$package[!mapply(satisfies, have[req$package], req$op, req$version)])
+        upgrade <- intersect(stale, names(lib_have))
+        if (!length(upgrade)) break
+        kept <- setdiff(kept, upgrade)
+        forced <- c(forced, upgrade)
+        queue <- upgrade
+    }
+    # Requirements that neither the library nor the repository can meet.
+    req <- requirements(db, todo)
+    req <- req[nzchar(req$op), , drop = FALSE]
+    for (i in seq_len(nrow(req))) {
+        target <- req$package[i]
+        available <- if (target %in% todo) db[target, "Version"] else have[target]
+        if (!is.na(available) && !satisfies(available, req$op[i], req$version[i])) {
+            conflicts <- c(conflicts, sprintf("%s needs %s (%s %s), but %s %s is %s",
+                req$by[i], target, req$op[i], req$version[i], target, available,
+                if (target %in% todo) "the repository's version" else "part of R itself"))
+        }
+    }
     compiled <- todo[db[todo, "NeedsCompilation"] %in% "yes"]
     types <- package_types(db, compiled)
     list(db = db, everything = everything, todo = todo,
-         already = intersect(requested, names(have)), unavailable = unavailable,
-         compiled = compiled, types = types,
+         upgrades = stats::setNames(lib_have[intersect(todo, names(lib_have))],
+                                    intersect(todo, names(lib_have))),
+         already = intersect(requested, kept), unavailable = unavailable,
+         conflicts = unique(conflicts), compiled = compiled, types = types,
          source_builds = compiled[types[compiled] != "binary"])
 }
 
@@ -174,20 +285,31 @@ report_plan <- function(p, requested) {
         cat("Already installed: ", paste(p$already, collapse = ", "), "\n", sep = "")
     }
     if (length(p$todo)) {
-        cat(sprintf("To install: %d packages (%d requested, %d dependencies)\n",
-                    length(p$todo), length(intersect(p$todo, requested)),
-                    length(setdiff(p$todo, requested))))
+        cat(sprintf("To install: %d packages (%d requested, %d dependencies, %d upgrades)\n",
+                    length(p$todo), length(setdiff(intersect(p$todo, requested), names(p$upgrades))),
+                    length(setdiff(p$todo, c(requested, names(p$upgrades)))),
+                    length(p$upgrades)))
         for (name in p$todo) {
             kind <- if (name %in% p$compiled) {
                 if (p$types[[name]] == "binary") "prebuilt binary"
                 else if (p$types[[name]] == "unknown") "compiled code; binary not confirmed"
                 else "source build with compiled code"
             } else "R code only"
-            cat(sprintf("  %-24s %-12s %s%s\n", name, p$db[name, "Version"], kind,
-                        if (name %in% requested) "" else "  (dependency)"))
+            role <- if (name %in% names(p$upgrades)) sprintf("  (upgrade from %s)", p$upgrades[[name]])
+                    else if (name %in% requested) "" else "  (dependency)"
+            cat(sprintf("  %-24s %-12s %s%s\n", name, p$db[name, "Version"], kind, role))
         }
     } else {
         cat("Nothing to install.\n")
+    }
+    if (length(p$upgrades)) {
+        cat("\nThis upgrades packages already in the library, which other code using it\n",
+            "will then load. To leave them unchanged, install into a separate library\n",
+            "(--library NAME) instead.\n", sep = "")
+    }
+    if (length(p$conflicts)) {
+        cat("\nVersion requirements that cannot be met:\n")
+        for (conflict in p$conflicts) cat("  ", conflict, "\n", sep = "")
     }
     if (length(p$source_builds)) {
         cat("\nThese need compiling from source, which is slower and can need system\n",
@@ -219,7 +341,15 @@ verify_loading <- function(packages) {
     out <- suppressWarnings(system2(
         file.path(R.home("bin"), "Rscript"), c("--vanilla", "-e", shQuote(code), packages),
         stdout = TRUE, env = paste0("R_LIBS_USER=", shQuote(lib))))
-    trimws(out[nzchar(trimws(out))])
+    failed <- trimws(out[nzchar(trimws(out))])
+    status <- attr(out, "status")
+    # A crash, OOM kill or exit inside a package's load hook prints nothing:
+    # only a zero exit status counts as a successful check.
+    if (!is.null(status) && status != 0) {
+        message("magda-r-packages: the load check exited with status ", status)
+        return(union(failed, packages))
+    }
+    failed
 }
 
 # Quiet installs keep the agent's output short; source builds keep their full
@@ -257,20 +387,24 @@ install <- function(requested, repo) {
     use_library(create = TRUE)
     p <- plan(requested)
     report_plan(p, requested)
-    if (length(p$unavailable)) fail("nothing installed: some packages are not available", status = 3L)
+    if (length(p$unavailable) || length(p$conflicts)) {
+        fail("nothing installed: some packages or versions are not available", status = 3L)
+    }
     previous <- read_manifest(manifest_file)
-    logs <- if (length(p$todo)) install_quietly(setdiff(requested, p$already),
-                                                c("Depends", "Imports", "LinkingTo"))
-    missing <- setdiff(p$todo, names(installed_versions()))
-    if (length(missing)) show_failures(missing, logs)
-    broken <- verify_loading(intersect(requested, names(installed_versions())))
-    write_manifest(c(previous$requested, intersect(requested, names(installed_versions()))), repo)
+    # Exactly the planned packages, upgrades included, in dependency order.
+    logs <- if (length(p$todo)) install_quietly(install_order(p$db, p$todo), FALSE)
     v <- installed_versions()
+    missing <- p$todo[is.na(v[p$todo]) | v[p$todo] != p$db[p$todo, "Version"]]
+    if (length(missing)) show_failures(missing, logs)
+    broken <- if (length(missing)) character() else verify_loading(requested)
     for (name in intersect(requested, names(v))) cat(sprintf("  %s %s\n", name, v[[name]]))
-    if (length(missing)) fail("not installed: ", paste(missing, collapse = ", "),
-                              " (see the messages above)", status = 2L)
+    # The manifest records only a library that installed and loaded completely;
+    # after a failure the previous manifest still describes its versions.
+    if (length(missing)) fail("not installed as planned: ", paste(missing, collapse = ", "),
+                              " (see the messages above); the manifest was not updated", status = 2L)
     if (length(broken)) fail("installed but cannot be loaded: ", paste(broken, collapse = ", "),
-                             status = 2L)
+                             "; the manifest was not updated", status = 2L)
+    write_manifest(c(previous$requested, requested), repo)
     cat("Manifest: ", manifest_file, "\n", sep = "")
 }
 
@@ -285,9 +419,15 @@ restore <- function(file) {
              "Install the requested packages instead: ", paste(m$requested, collapse = " "),
              status = 4L)
     }
+    target <- read_manifest(manifest_file)
+    if (!is.null(target) && nzchar(target$repository) && target$repository != m$repository) {
+        fail("library '", library_name, "' uses ", target$repository, ", not the manifest's ",
+             m$repository, ". Restore into a new library (--library NAME).", status = 4L)
+    }
     set_repository(m$repository)
     use_library(create = TRUE)
-    db <- available.packages()
+    db <- package_index()
+    if (!nrow(db)) fail("cannot read the package index from ", m$repository, status = 5L)
     missing <- setdiff(names(m$resolved), names(installed_versions()))
     gone <- missing[vapply(missing, function(name) {
         !(name %in% rownames(db)) || db[name, "Version"] != m$resolved[[name]]
@@ -297,7 +437,7 @@ restore <- function(file) {
              paste(sprintf("%s %s", gone, m$resolved[gone]), collapse = ", "), status = 2L)
     }
     cat("Repository: ", m$repository, "\nLibrary:    ", lib, "\n", sep = "")
-    logs <- if (length(missing)) install_quietly(missing, FALSE)
+    logs <- if (length(missing)) install_quietly(install_order(db, missing), FALSE)
     v <- installed_versions()
     if (length(logs)) show_failures(setdiff(names(m$resolved), names(v)), logs)
     differ <- names(m$resolved)[is.na(v[names(m$resolved)]) | v[names(m$resolved)] != m$resolved]
@@ -318,16 +458,17 @@ repo <- Sys.getenv("MAGDA_R_REPOSITORY_URL")
 switch(command,
     plan = {
         if (!length(args)) fail("plan needs package names")
-        set_repository(repo)
+        set_repository(library_repository(repo))
         use_library()
         p <- plan(args)
         report_plan(p, args)
-        if (length(p$unavailable)) quit(save = "no", status = 3L)
+        if (length(p$unavailable) || length(p$conflicts)) quit(save = "no", status = 3L)
     },
     install = {
         if (!length(args)) fail("install needs package names")
-        set_repository(repo)
-        install(unique(args), repo)
+        bound <- library_repository(repo)
+        set_repository(bound)
+        install(unique(args), bound)
     },
     restore = {
         if (length(args) != 1) fail("restore needs one manifest file")

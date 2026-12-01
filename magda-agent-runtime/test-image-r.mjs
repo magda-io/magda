@@ -259,6 +259,7 @@ try {
         )
     ]);
     const local = { MAGDA_R_REPOSITORY_URL: repoV1 };
+    let repoV2;
     const manifest = path.join(libraryRoot, "default/MAGDA-R-MANIFEST");
 
     await check(
@@ -267,7 +268,7 @@ try {
             const plan = ok(helper(["plan", "magdatestr"], local), "plan");
             assert.match(
                 plan,
-                /To install: 2 packages \(1 requested, 1 dependencies\)/
+                /To install: 2 packages \(1 requested, 1 dependencies, 0 upgrades\)/
             );
             assert.match(
                 plan,
@@ -366,7 +367,7 @@ try {
                 refused.stderr,
                 /was recorded with R .* on other-linux-gnu/
             );
-            const repoV2 = await repository("repo-v2", [
+            repoV2 = await repository("repo-v2", [
                 path.join(
                     await writePackage(
                         "magdatestc",
@@ -389,6 +390,166 @@ try {
             assert.match(
                 gone.stderr,
                 /no longer serves these recorded versions: magdatestc 1\.0\.0/
+            );
+        }
+    );
+
+    const packageDir = async (name, version, files) =>
+        path.join(await writePackage(name, version, files), name);
+    const needsC = (name, constraint) => ({
+        DESCRIPTION: description(
+            name,
+            "1.0.0",
+            `Imports: magdatestc (${constraint})\n`
+        ),
+        NAMESPACE: "importFrom(magdatestc, add2)\nexport(twice)\n",
+        "R/twice.R": "twice <- function(x) add2(x, x)\n"
+    });
+
+    await check(
+        "magda-r-packages plans upgrades and unmet version requirements",
+        async () => {
+            const moving = {
+                MAGDA_R_REPOSITORY_URL: await repository("repo-moving", [
+                    await packageDir("magdatestc", "1.0.0", compiled("1.0.0")),
+                    path.join(packages, "magdatestr-1.0.0", "magdatestr")
+                ])
+            };
+            ok(
+                helper(
+                    ["install", "--library", "moving", "magdatestr"],
+                    moving
+                ),
+                "install from the moving repository"
+            );
+            // The same repository moves on: a newer magdatestc, a package that
+            // needs it, and one whose requirement nothing can meet.
+            await repository("repo-moving", [
+                await packageDir("magdatestc", "1.1.0", compiled("1.1.0")),
+                await packageDir(
+                    "magdatestn",
+                    "1.0.0",
+                    needsC("magdatestn", ">= 1.1.0")
+                ),
+                await packageDir(
+                    "magdatestx",
+                    "1.0.0",
+                    needsC("magdatestx", ">= 9.0")
+                )
+            ]);
+            const plan = ok(
+                helper(["plan", "--library", "moving", "magdatestn"], moving),
+                "plan with an upgrade"
+            );
+            assert.match(
+                plan,
+                /To install: 2 packages \(1 requested, 0 dependencies, 1 upgrades\)/
+            );
+            assert.match(
+                plan,
+                /magdatestc\s+1\.1\.0\s+source build with compiled code\s+\(upgrade from 1\.0\.0\)/
+            );
+            assert.match(plan, /This upgrades packages already in the library/);
+            ok(
+                helper(
+                    ["install", "--library", "moving", "magdatestn"],
+                    moving
+                ),
+                "install with an upgrade"
+            );
+            const listed = ok(
+                helper(["list", "--library", "moving"], moving),
+                "list"
+            );
+            assert.match(listed, /magdatestc\s+1\.1\.0/);
+            assert.match(listed, /magdatestn\s+1\.0\.0\s+\(requested\)/);
+            const conflict = helper(
+                ["plan", "--library", "moving", "magdatestx"],
+                moving
+            );
+            assert.equal(conflict.status, 3);
+            assert.match(
+                conflict.stdout,
+                /magdatestx needs magdatestc \(>= 9\.0\), but magdatestc 1\.1\.0 is the repository's version/
+            );
+        }
+    );
+
+    await check(
+        "a library keeps the repository it was created with",
+        async () => {
+            const moved = helper(["install", "magdatestr"], {
+                MAGDA_R_REPOSITORY_URL: repoV2
+            });
+            ok(moved, "install with a changed Workspace default");
+            assert.ok(moved.stdout.includes(`Repository: ${repoV1}\n`));
+            assert.ok(
+                moved.stderr.includes(
+                    `uses ${repoV1}, recorded when it was created. The Workspace default is now ${repoV2}.`
+                ),
+                moved.stderr
+            );
+            assert.match(
+                await readFile(manifest, "utf8"),
+                new RegExp(`^Repository: ${repoV1}$`, "m")
+            );
+            const unreachable = path.join(libraryRoot, "unreachable");
+            await mkdir(unreachable, { recursive: true });
+            await writeFile(
+                path.join(unreachable, "MAGDA-R-MANIFEST"),
+                (await readFile(manifest, "utf8")).replace(
+                    /^Repository: .*$/m,
+                    `Repository: file://${root}/no-such-repository`
+                )
+            );
+            const gone = helper([
+                "plan",
+                "--library",
+                "unreachable",
+                "magdatestr"
+            ]);
+            assert.equal(gone.status, 5);
+            assert.match(
+                gone.stderr,
+                /cannot read the package index from file:/
+            );
+            const mixed = helper(["restore", "--library", "moving", manifest]);
+            assert.equal(mixed.status, 4);
+            assert.match(mixed.stderr, /Restore into a new library/);
+        }
+    );
+
+    await check(
+        "a failed load check fails the install and writes no manifest",
+        async () => {
+            const library = path.join(libraryRoot, "load-check");
+            // Exits only in the helper's load check (R_LIBS_USER is the
+            // library), not during R CMD INSTALL's own test loads.
+            const repoQ = await repository("repo-q", [
+                await packageDir("magdatestq", "1.0.0", {
+                    DESCRIPTION: description("magdatestq", "1.0.0"),
+                    NAMESPACE: "export(q1)\n",
+                    "R/q.R": "q1 <- function() 1\n",
+                    "R/zzz.R":
+                        '.onLoad <- function(libname, pkgname) if (identical(Sys.getenv("R_LIBS_USER"), Sys.getenv("MAGDA_TEST_EXIT_LIBRARY"))) quit(save = "no", status = 17L)\n'
+                })
+            ]);
+            const failed = helper(
+                ["install", "--library", "load-check", "magdatestq"],
+                {
+                    MAGDA_R_REPOSITORY_URL: repoQ,
+                    MAGDA_TEST_EXIT_LIBRARY: library
+                }
+            );
+            assert.equal(failed.status, 2, failed.stdout + failed.stderr);
+            assert.match(failed.stderr, /the load check exited with status 17/);
+            assert.match(
+                failed.stderr,
+                /installed but cannot be loaded: magdatestq; the manifest was not updated/
+            );
+            await assert.rejects(
+                access(path.join(library, "MAGDA-R-MANIFEST")),
+                "a failed install must not write a manifest"
             );
         }
     );

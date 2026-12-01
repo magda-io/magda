@@ -359,6 +359,9 @@ assert.ok(
 for (const guidance of [
     "Ask for explicit user approval before installing",
     "One approval covers the whole set",
+    "would be upgraded",
+    "Each library keeps the repository it was created with",
+    "update the manifest only after every package installed and loaded",
     "does not create or claim a technical enforcement boundary",
     "magda-r-packages plan",
     "magda-r-packages install",
