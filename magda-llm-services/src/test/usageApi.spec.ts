@@ -265,20 +265,22 @@ describe("usage API (integration, #3838 #3949)", function (this: Mocha.Suite) {
                 estimated: 5
             });
             await useTokens(USER, "second-model", p.day, { input: 1 });
-            // before this month (and this week): all time only
-            await useTokens(USER, "shared-model", addDays(p.monthStart, -1), {
+            // before this month: all time, and this week when the week
+            // started in the previous month (e.g. Tuesday the 1st)
+            const beforeMonth = addDays(p.monthStart, -1);
+            await useTokens(USER, "shared-model", beforeMonth, {
                 input: 1000
             });
+            const weekHasBeforeMonth = beforeMonth >= p.weekStart;
             // before this week, maybe in this month
             const beforeWeek = addDays(p.weekStart, -1);
-            if (beforeWeek !== addDays(p.monthStart, -1)) {
+            if (beforeWeek !== beforeMonth) {
                 await useTokens(USER, "second-model", beforeWeek, {
                     output: 7
                 });
             }
             const monthHasBeforeWeek =
-                beforeWeek >= p.monthStart &&
-                beforeWeek !== addDays(p.monthStart, -1);
+                beforeWeek >= p.monthStart && beforeWeek !== beforeMonth;
             await withApp(async (get) => {
                 const res = await get("/v0/usage/me", USER);
                 assert.equal(res.status, 200, res.text);
@@ -290,14 +292,17 @@ describe("usage API (integration, #3838 #3949)", function (this: Mocha.Suite) {
                 assert.equal(totals.day.measuredOutputTokens, 20);
                 assert.equal(totals.day.estimatedTokens, 5);
                 assert.equal(totals.day.estimatedRequests, 1);
-                assert.equal(totals.week.tokens, 126);
+                assert.equal(
+                    totals.week.tokens,
+                    126 + (weekHasBeforeMonth ? 1000 : 0)
+                );
                 assert.equal(
                     totals.month.tokens,
                     126 + (monthHasBeforeWeek ? 7 : 0)
                 );
                 assert.equal(
                     totals.allTime.tokens,
-                    1126 + (beforeWeek !== addDays(p.monthStart, -1) ? 7 : 0)
+                    1126 + (beforeWeek !== beforeMonth ? 7 : 0)
                 );
                 const shared = models.find(
                     (m: any) => m.modelAlias === "shared-model"

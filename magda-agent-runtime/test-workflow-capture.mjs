@@ -466,7 +466,7 @@ try {
     );
     assert.match(
         listed.find((s) => s.id === "session-future").error,
-        /unsupported DSH session format v5/
+        /unsupported session history format v5/
     );
 
     const outline = runHelper("outline", "--json");
@@ -609,7 +609,7 @@ try {
         [["events", "--session", "session-linked"], /not found/],
         [
             ["events", "--session", "session-future"],
-            /unsupported DSH session format v5/
+            /unsupported session history format v5/
         ],
         [["events", "--type", "system"], /--type accepts/],
         [["events", "--limit", "-1"], /non-negative integer/],

@@ -87,13 +87,15 @@ const WorkspaceInformation: FunctionComponent = () => (
     <div className="agent-workspace-information">
         <p>
             Agent Workspace creates one private, managed workspace for your
-            Magda account. It includes the DSH-based agent, <code>mgd</code>,
-            working files and analysis tools.
+            Magda account. It includes a general-purpose AI agent, the{" "}
+            <code>mgd</code> Magda command-line tool, working files and analysis
+            tools.
         </p>
         <ul>
             <li>
                 One current Agent Workspace is supported per user. You can keep
-                multiple DSH Sessions in its shared files and tools.
+                multiple agent sessions in it, and they share its files and
+                tools.
             </li>
             <li>
                 The agent acts with your Magda authority. Normal Magda
@@ -110,7 +112,7 @@ const WorkspaceInformation: FunctionComponent = () => (
             <li>
                 <strong>
                     Resetting or starting a new workspace permanently deletes
-                    the current DSH sessions, files and storage volume.
+                    the current agent sessions, files and storage volume.
                 </strong>
             </li>
             <li>
@@ -793,7 +795,7 @@ const AgentWorkspacePage: FunctionComponent = () => {
                 </Modal.Header>
                 <Modal.Body>
                     <p>
-                        This permanently deletes the current DSH sessions,
+                        This permanently deletes the current agent sessions,
                         workspace files and storage volume (PVC). The workspace
                         cannot be recovered.
                     </p>
@@ -837,7 +839,7 @@ const AgentWorkspacePage: FunctionComponent = () => {
                 </Modal.Header>
                 <Modal.Body>
                     <p>
-                        This permanently deletes the current DSH sessions,
+                        This permanently deletes the current agent sessions,
                         workspace files and storage volume (PVC). The previous
                         workspace cannot be recovered.
                     </p>
