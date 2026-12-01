@@ -1,0 +1,365 @@
+# magda-r-packages: plan, install and restore R packages in PVC-backed
+# libraries. Runs under `Rscript --vanilla`, so it never depends on a site or
+# user profile: it sets the repository, User-Agent and build parallelism here.
+
+usage <- function() {
+    cat(
+        "Usage: magda-r-packages <command> [--library NAME] [arguments]\n\n",
+        "Commands:\n",
+        "  plan PKG...       Show what installing PKG would add: versions, prebuilt binary or\n",
+        "                    source build, and system requirements. Changes nothing.\n",
+        "  install PKG...    Install PKG and its missing dependencies, check that they load,\n",
+        "                    and record the library's manifest.\n",
+        "  restore MANIFEST  Recreate a library from a manifest and verify every version.\n",
+        "  list              Show the library's packages and versions.\n",
+        "  path              Print the library directory (use it as R_LIBS_USER).\n",
+        "  libraries         List the libraries for this R version and platform.\n\n",
+        "The library defaults to \"default\", which R and Rscript use automatically.\n",
+        "Packages come from MAGDA_R_REPOSITORY_URL; a restore uses the manifest's repository.\n",
+        sep = ""
+    )
+}
+
+fail <- function(..., status = 1L) {
+    message("magda-r-packages: ", ...)
+    quit(save = "no", status = status)
+}
+
+args <- commandArgs(trailingOnly = TRUE)
+command <- if (length(args)) args[[1]] else "help"
+args <- args[-1]
+library_name <- "default"
+at <- match("--library", args)
+if (!is.na(at)) {
+    if (at == length(args)) fail("--library needs a name")
+    library_name <- args[[at + 1]]
+    args <- args[-c(at, at + 1)]
+}
+if (!grepl("^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$", library_name)) {
+    fail("library names use letters, digits, '.', '_' and '-' (at most 64)")
+}
+if (command %in% c("help", "--help", "-h")) {
+    usage()
+    quit(save = "no")
+}
+
+root <- Sys.getenv("MAGDA_R_LIBRARY_ROOT")
+if (!nzchar(root)) fail("MAGDA_R_LIBRARY_ROOT is not set")
+r_minor <- paste(R.version[["major"]],
+                 strsplit(R.version[["minor"]], ".", fixed = TRUE)[[1]][1],
+                 sep = ".")
+platform <- R.version[["platform"]]
+# The same layout as the wrappers' R_LIBS_USER (%v/%p): never mix R versions
+# or architectures in one library.
+platform_root <- file.path(root, r_minor, platform)
+lib <- file.path(platform_root, library_name)
+manifest_file <- file.path(lib, "MAGDA-R-MANIFEST")
+
+set_repository <- function(repo) {
+    if (!nzchar(repo)) fail("MAGDA_R_REPOSITORY_URL is not set")
+    options(
+        repos = c(CRAN = repo),
+        HTTPUserAgent = sprintf("R/%s R (%s)", getRversion(), paste(
+            getRversion(), platform, R.version[["arch"]], R.version[["os"]])),
+        timeout = max(300, getOption("timeout"))
+    )
+}
+
+# Build within the Workspace's CPU limit, not the node's processor count.
+cpu_limit <- function() {
+    value <- tryCatch(scan("/sys/fs/cgroup/cpu.max", what = "", quiet = TRUE),
+                      error = function(e) character())
+    if (length(value) == 2 && value[[1]] != "max") {
+        return(max(1L, as.integer(floor(as.numeric(value[[1]]) /
+                                            as.numeric(value[[2]])))))
+    }
+    1L
+}
+
+# Only this library and R's own system library: a purpose library must not
+# depend on packages that happen to be in another library.
+use_library <- function(create = FALSE) {
+    if (create) dir.create(lib, recursive = TRUE, showWarnings = FALSE, mode = "0700")
+    .libPaths(if (dir.exists(lib)) lib else character())
+}
+
+installed_versions <- function() {
+    if (!dir.exists(lib)) return(character())
+    ip <- installed.packages(lib.loc = lib, noCache = TRUE)
+    stats::setNames(ip[, "Version"], ip[, "Package"])
+}
+
+read_manifest <- function(file) {
+    if (!file.exists(file)) return(NULL)
+    m <- read.dcf(file)
+    if (nrow(m) != 1) fail(file, " is not a magda-r-packages manifest")
+    field <- function(name) if (name %in% colnames(m)) m[1, name] else ""
+    split <- function(value) if (nzchar(value)) strsplit(value, ",\\s*")[[1]] else character()
+    resolved <- split(field("Resolved"))
+    list(
+        repository = field("Repository"), r_version = field("RVersion"),
+        platform = field("Platform"), requested = split(field("Requested")),
+        resolved = stats::setNames(sub("^.* \\((.*)\\)$", "\\1", resolved),
+                                   sub(" \\(.*$", "", resolved))
+    )
+}
+
+write_manifest <- function(requested, repo) {
+    v <- installed_versions()
+    v <- v[order(names(v))]
+    write.dcf(data.frame(
+        Format = "1",
+        Repository = repo,
+        RVersion = as.character(getRversion()),
+        Platform = platform,
+        Library = library_name,
+        Requested = paste(sort(unique(requested)), collapse = ", "),
+        Resolved = paste(sprintf("%s (%s)", names(v), v), collapse = ", "),
+        Updated = format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC"),
+        check.names = FALSE
+    ), manifest_file, width = 100000)
+}
+
+# Packages served from a Posit Package Manager Linux URL can be prebuilt
+# binaries; the server says which in a response header. Every other CRAN-like
+# repository serves source packages from src/contrib.
+package_types <- function(db, names) {
+    repo <- getOption("repos")[["CRAN"]]
+    types <- stats::setNames(rep("source", length(names)), names)
+    if (!length(names) || !grepl("/__linux__/", repo, fixed = TRUE)) return(types)
+    urls <- sprintf("%s/%s_%s.tar.gz", db[names, "Repository"], names, db[names, "Version"])
+    out <- tryCatch(suppressWarnings(system2(
+        "curl", c("-sSI", "--max-time", "60", "-A", shQuote(getOption("HTTPUserAgent")),
+                  shQuote(urls)), stdout = TRUE, stderr = TRUE)),
+        error = function(e) character())
+    starts <- grep("^HTTP/", out)
+    if (length(starts) != length(names)) {
+        types[] <- "unknown"
+        return(types)
+    }
+    ends <- c(starts[-1] - 1L, length(out))
+    for (i in seq_along(names)) {
+        h <- tolower(out[starts[i]:ends[i]])
+        t <- sub("^x-package-type:\\s*", "", grep("^x-package-type:", h, value = TRUE))
+        types[[i]] <- if (length(t)) trimws(t[[1]]) else "unknown"
+    }
+    types
+}
+
+plan <- function(requested) {
+    db <- available.packages(fields = "SystemRequirements")
+    everything <- available.packages(filters = "duplicates")
+    have <- c(installed_versions(),
+              stats::setNames(installed.packages(lib.loc = .Library)[, "Version"],
+                              installed.packages(lib.loc = .Library)[, "Package"]))
+    unavailable <- setdiff(requested, c(rownames(db), names(have)))
+    closure <- unique(c(requested, unlist(tools::package_dependencies(
+        intersect(requested, rownames(db)), db = db,
+        which = c("Depends", "Imports", "LinkingTo"), recursive = TRUE),
+        use.names = FALSE)))
+    unavailable <- union(unavailable, setdiff(closure, c(rownames(db), names(have))))
+    todo <- intersect(setdiff(closure, names(have)), rownames(db))
+    compiled <- todo[db[todo, "NeedsCompilation"] %in% "yes"]
+    types <- package_types(db, compiled)
+    list(db = db, everything = everything, todo = todo,
+         already = intersect(requested, names(have)), unavailable = unavailable,
+         compiled = compiled, types = types,
+         source_builds = compiled[types[compiled] != "binary"])
+}
+
+report_plan <- function(p, requested) {
+    cat("Repository: ", getOption("repos")[["CRAN"]], "\n", sep = "")
+    cat("Library:    ", lib, "\n", sep = "")
+    if (length(p$already)) {
+        cat("Already installed: ", paste(p$already, collapse = ", "), "\n", sep = "")
+    }
+    if (length(p$todo)) {
+        cat(sprintf("To install: %d packages (%d requested, %d dependencies)\n",
+                    length(p$todo), length(intersect(p$todo, requested)),
+                    length(setdiff(p$todo, requested))))
+        for (name in p$todo) {
+            kind <- if (name %in% p$compiled) {
+                if (p$types[[name]] == "binary") "prebuilt binary"
+                else if (p$types[[name]] == "unknown") "compiled code; binary not confirmed"
+                else "source build with compiled code"
+            } else "R code only"
+            cat(sprintf("  %-24s %-12s %s%s\n", name, p$db[name, "Version"], kind,
+                        if (name %in% requested) "" else "  (dependency)"))
+        }
+    } else {
+        cat("Nothing to install.\n")
+    }
+    if (length(p$source_builds)) {
+        cat("\nThese need compiling from source, which is slower and can need system\n",
+            "libraries this Workspace may not have:\n", sep = "")
+        for (name in p$source_builds) {
+            req <- p$db[name, "SystemRequirements"]
+            cat(sprintf("  %s: %s\n", name,
+                        if (is.na(req)) "no declared system requirements" else gsub("\\s+", " ", req)))
+        }
+    }
+    if (length(p$unavailable)) {
+        cat("\nNot available from the repository for R ", as.character(getRversion()),
+            ":\n", sep = "")
+        for (name in p$unavailable) {
+            dep <- if (name %in% rownames(p$everything)) p$everything[name, "Depends"] else NA
+            r_req <- if (!is.na(dep)) regmatches(dep, regexpr("R \\([^)]*\\)", dep)) else character()
+            cat(sprintf("  %s%s\n", name,
+                        if (length(r_req)) paste0(" (needs ", r_req, ")") else " (not in the repository)"))
+        }
+    }
+}
+
+verify_loading <- function(packages) {
+    if (!length(packages)) return(character())
+    code <- paste0(
+        "for (p in commandArgs(TRUE)) tryCatch(suppressPackageStartupMessages(",
+        "library(p, character.only = TRUE)), error = function(e) {",
+        "message('cannot load ', p, ': ', conditionMessage(e)); cat(p, '\\n') })")
+    out <- suppressWarnings(system2(
+        file.path(R.home("bin"), "Rscript"), c("--vanilla", "-e", shQuote(code), packages),
+        stdout = TRUE, env = paste0("R_LIBS_USER=", shQuote(lib))))
+    trimws(out[nzchar(trimws(out))])
+}
+
+# Quiet installs keep the agent's output short; source builds keep their full
+# output on the PVC, and a failure prints the end of that package's log.
+install_quietly <- function(packages, dependencies) {
+    logs <- file.path(Sys.getenv("MAGDA_R_TMPDIR", tempdir()), "r-install-logs",
+                      format(Sys.time(), "%Y%m%dT%H%M%S"))
+    dir.create(logs, recursive = TRUE, showWarnings = FALSE)
+    n <- cpu_limit()
+    Sys.setenv(MAKEFLAGS = paste0("-j", n))
+    cat(sprintf("\nInstalling (%d at a time); source-build logs: %s\n", n, logs))
+    started <- Sys.time()
+    withCallingHandlers(
+        install.packages(packages, lib = lib, Ncpus = n, quiet = TRUE,
+                         dependencies = dependencies, keep_outputs = logs),
+        warning = function(w) {
+            message("warning: ", conditionMessage(w))
+            invokeRestart("muffleWarning")
+        })
+    cat(sprintf("Finished in %.0f s.\n", as.numeric(Sys.time() - started, units = "secs")))
+    logs
+}
+
+show_failures <- function(missing, logs) {
+    for (name in missing) {
+        log <- file.path(logs, paste0(name, ".out"))
+        if (file.exists(log)) {
+            cat("\n--- last lines of ", log, " ---\n", sep = "")
+            writeLines(utils::tail(readLines(log, warn = FALSE), 25))
+        }
+    }
+}
+
+install <- function(requested, repo) {
+    use_library(create = TRUE)
+    p <- plan(requested)
+    report_plan(p, requested)
+    if (length(p$unavailable)) fail("nothing installed: some packages are not available", status = 3L)
+    previous <- read_manifest(manifest_file)
+    logs <- if (length(p$todo)) install_quietly(setdiff(requested, p$already),
+                                                c("Depends", "Imports", "LinkingTo"))
+    missing <- setdiff(p$todo, names(installed_versions()))
+    if (length(missing)) show_failures(missing, logs)
+    broken <- verify_loading(intersect(requested, names(installed_versions())))
+    write_manifest(c(previous$requested, intersect(requested, names(installed_versions()))), repo)
+    v <- installed_versions()
+    for (name in intersect(requested, names(v))) cat(sprintf("  %s %s\n", name, v[[name]]))
+    if (length(missing)) fail("not installed: ", paste(missing, collapse = ", "),
+                              " (see the messages above)", status = 2L)
+    if (length(broken)) fail("installed but cannot be loaded: ", paste(broken, collapse = ", "),
+                             status = 2L)
+    cat("Manifest: ", manifest_file, "\n", sep = "")
+}
+
+restore <- function(file) {
+    m <- read_manifest(file)
+    if (is.null(m)) fail("no manifest at ", file)
+    if (!length(m$resolved) || !nzchar(m$repository)) fail(file, " has no packages or repository")
+    m_minor <- sub("^(\\d+\\.\\d+).*$", "\\1", m$r_version)
+    if (m_minor != r_minor || m$platform != platform) {
+        fail(sprintf("%s was recorded with R %s on %s; this Workspace has R %s on %s. ",
+                     file, m$r_version, m$platform, as.character(getRversion()), platform),
+             "Install the requested packages instead: ", paste(m$requested, collapse = " "),
+             status = 4L)
+    }
+    set_repository(m$repository)
+    use_library(create = TRUE)
+    db <- available.packages()
+    missing <- setdiff(names(m$resolved), names(installed_versions()))
+    gone <- missing[vapply(missing, function(name) {
+        !(name %in% rownames(db)) || db[name, "Version"] != m$resolved[[name]]
+    }, logical(1))]
+    if (length(gone)) {
+        fail("the repository no longer serves these recorded versions: ",
+             paste(sprintf("%s %s", gone, m$resolved[gone]), collapse = ", "), status = 2L)
+    }
+    cat("Repository: ", m$repository, "\nLibrary:    ", lib, "\n", sep = "")
+    logs <- if (length(missing)) install_quietly(missing, FALSE)
+    v <- installed_versions()
+    if (length(logs)) show_failures(setdiff(names(m$resolved), names(v)), logs)
+    differ <- names(m$resolved)[is.na(v[names(m$resolved)]) | v[names(m$resolved)] != m$resolved]
+    if (length(differ)) {
+        fail("restored library differs from the manifest: ", paste(sprintf(
+            "%s %s (have %s)", differ, m$resolved[differ],
+            ifelse(is.na(v[differ]), "none", v[differ])), collapse = ", "), status = 2L)
+    }
+    broken <- verify_loading(m$requested)
+    if (length(broken)) fail("restored but cannot be loaded: ", paste(broken, collapse = ", "), status = 2L)
+    write_manifest(m$requested, m$repository)
+    extra <- setdiff(names(v), names(m$resolved))
+    cat(sprintf("Restored %d packages; every version matches the manifest.\n", length(m$resolved)))
+    if (length(extra)) cat("Also in this library: ", paste(extra, collapse = ", "), "\n", sep = "")
+}
+
+repo <- Sys.getenv("MAGDA_R_REPOSITORY_URL")
+switch(command,
+    plan = {
+        if (!length(args)) fail("plan needs package names")
+        set_repository(repo)
+        use_library()
+        p <- plan(args)
+        report_plan(p, args)
+        if (length(p$unavailable)) quit(save = "no", status = 3L)
+    },
+    install = {
+        if (!length(args)) fail("install needs package names")
+        set_repository(repo)
+        install(unique(args), repo)
+    },
+    restore = {
+        if (length(args) != 1) fail("restore needs one manifest file")
+        restore(args[[1]])
+    },
+    list = {
+        v <- installed_versions()
+        m <- read_manifest(manifest_file)
+        cat("Library: ", lib, "\n", sep = "")
+        if (!length(v)) cat("No packages installed.\n")
+        for (name in sort(names(v))) {
+            cat(sprintf("  %-24s %s%s\n", name, v[[name]],
+                        if (name %in% m$requested) "  (requested)" else ""))
+        }
+    },
+    path = cat(lib, "\n", sep = ""),
+    libraries = {
+        dirs <- if (dir.exists(platform_root)) list.dirs(platform_root, recursive = FALSE) else character()
+        cat("Libraries for R ", r_minor, " on ", platform, " (", platform_root, "):\n", sep = "")
+        if (!length(dirs)) cat("  none\n")
+        for (d in dirs) {
+            n <- nrow(installed.packages(lib.loc = d, noCache = TRUE))
+            cat(sprintf("  %-24s %d packages\n", basename(d), n))
+        }
+        others <- setdiff(list.dirs(root, recursive = FALSE), file.path(root, r_minor))
+        if (length(others)) {
+            cat("Libraries for other R versions (not loadable here): ",
+                paste(basename(others), collapse = ", "), "\n", sep = "")
+        }
+    },
+    {
+        usage()
+        fail("unknown command: ", command, status = 64L)
+    }
+)

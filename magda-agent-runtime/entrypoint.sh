@@ -22,10 +22,11 @@ mkdir -p "$DSH_HOME" /data/workspace "${XDG_CONFIG_HOME:-/data/config}" \
 # inside that boundary. A fresh WarmPool workspace that was pre-created
 # read-only is repaired and initialised by bootstrap.mjs when it is claimed.
 if [[ -w /data/workspace ]]; then
-  python_dirs=("${MAGDA_PYTHON_CACHE_ROOT}" "${UV_CACHE_DIR}" "${PIP_CACHE_DIR}" \
-    "${MAGDA_PYTHON_TMPDIR}" "${MAGDA_PYTHON_VENV_ROOT}")
-  mkdir -p "${python_dirs[@]}"
-  chmod 0700 "${python_dirs[@]}"
+  package_dirs=("${MAGDA_PYTHON_CACHE_ROOT}" "${UV_CACHE_DIR}" "${PIP_CACHE_DIR}" \
+    "${MAGDA_PYTHON_TMPDIR}" "${MAGDA_PYTHON_VENV_ROOT}" \
+    "${MAGDA_R_HOME}" "${MAGDA_R_LIBRARY_ROOT}")
+  mkdir -p "${package_dirs[@]}"
+  chmod 0700 "${package_dirs[@]}"
 fi
 
 # The profile loader resolves out-of-tree plugins from the profile directory.

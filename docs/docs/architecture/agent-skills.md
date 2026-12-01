@@ -31,8 +31,8 @@ user publishing, `userId`, `access-control.ownerId`, and the authenticated actor
 must match; the two fields remain distinct for future explicitly delegated use. Names are at
 most 46 lowercase letters/digits with interior hyphens; user names cannot use
 the `system-` prefix, and runtime-owned names `capture-workflow`, `magda-mgd`,
-`python-dependencies` and DSH's `office-docx`, `office-pptx` and `office-xlsx`
-are reserved. Registry's primary key atomically enforces each
+`python-dependencies`, `r-dependencies` and DSH's `office-docx`, `office-pptx`
+and `office-xlsx` are reserved. Registry's primary key atomically enforces each
 intended user's namespace, so the API never accepts a caller-selected ID or uses
 full-text search for uniqueness. Different users may publish the same name.
 
@@ -313,7 +313,8 @@ separate authenticated Agent Services APIs and typed OPA authorization.
 
 The runtime reserves `capture-workflow`, the separately installed `magda-mgd`
 skill, the image-bundled `python-dependencies` skill introduced by
-[PR #3896](https://github.com/magda-io/magda/pull/3896), and the
+[PR #3896](https://github.com/magda-io/magda/pull/3896), the image-bundled
+`r-dependencies` skill ([#3990](https://github.com/magda-io/magda/issues/3990)), and the
 `office-docx`, `office-pptx` and `office-xlsx` skills that DSH's
 `@deepseek-ai/dsh-skill-office` provider contributes to the managed profile
 (see [Office documents](./agent-workspace.md#office-documents)). Those
@@ -362,7 +363,7 @@ change `mgd skills install` or the image's `magda-mgd` guidance in
 DSH gives the bundled root the lowest precedence (rank 600, after project
 `.dsh/skills`/`.agents/skills`, custom roots, `$DSH_HOME/skills` and
 `~/.agents/skills`). Both `mgd` and Agent Services reserve the names
-`capture-workflow`, `magda-mgd` and `python-dependencies`, so no publication or
+`capture-workflow`, `magda-mgd`, `python-dependencies` and `r-dependencies`, so no publication or
 synchronized copy can use them. Only a directory the user deliberately creates in their own Workspace
 could shadow the bundled skill; the shipped file itself cannot be modified.
 

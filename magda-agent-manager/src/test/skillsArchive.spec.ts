@@ -144,7 +144,8 @@ describe("Agent Skill ZIP validation", () => {
         for (const reserved of [
             "capture-workflow",
             "magda-mgd",
-            "python-dependencies"
+            "python-dependencies",
+            "r-dependencies"
         ]) {
             await expectInvalid(
                 await zip([

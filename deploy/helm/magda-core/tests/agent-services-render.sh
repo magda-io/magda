@@ -298,6 +298,8 @@ for runtime in runc gvisor kata; do
         env_value="${resource_env#*|}"
         grep -A1 "name: $env_name" <<<"$sandbox_template" | grep -q "$env_value"
     done
+    # By default the runtime image's dated R package snapshot applies.
+    if grep -q 'MAGDA_R_REPOSITORY_URL' <<<"$sandbox_template"; then refuted $LINENO; fi
     grep -q 'Kubernetes Agent Sandbox v1beta1 extension APIs are unavailable' "$tmp/$runtime.yaml"
     grep -q '^    type: Recreate$' "$tmp/$runtime.yaml"
     if [[ "$runtime" == runc ]]; then
@@ -327,6 +329,15 @@ for resource_env in \
     env_value="${resource_env#*|}"
     grep -A1 "name: $env_name" <<<"$custom_sandbox" | grep -q "$env_value"
 done
+
+# An operator's R package repository (e.g. an internal mirror) reaches the
+# Workspace container and replaces the image default.
+render "$tmp/r-repository.yaml" magda test \
+    --set global.agentWorkspace.enabled=true \
+    --set global.llmServices.enabled=true \
+    --set agent-services.runtime.r.repositoryUrl=https://cran-mirror.example.test/bin/linux
+r_sandbox="$(resources_of_kind SandboxTemplate "$tmp/r-repository.yaml")"
+grep -q '{name: MAGDA_R_REPOSITORY_URL, value: "https://cran-mirror.example.test/bin/linux"}' <<<"$r_sandbox"
 
 # The Sandbox uses the same internal/model gateway override as Agent Manager.
 # This allows browser-facing DSH_PUBLIC_URL to retain a host-mapped local port

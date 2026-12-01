@@ -56,10 +56,10 @@ try {
     }
 }
 
-// Package downloads, build temporaries and virtual environments must all use
-// the PVC and stay inside DSH's workspace-write boundary. Recreate these paths
-// during every bootstrap so fresh WarmPool claims and PVCs created by older
-// runtime images receive the same layout.
+// Package downloads, build temporaries, virtual environments and R libraries
+// must all use the PVC and stay inside DSH's workspace-write boundary. Recreate
+// these paths during every bootstrap so fresh WarmPool claims and PVCs created
+// by older runtime images receive the same layout.
 const managedWorkspace = path.join(
     workspace,
     "agent-harness/default-workspace"
@@ -69,7 +69,9 @@ for (const directory of [
     path.join(managedWorkspace, ".cache/uv"),
     path.join(managedWorkspace, ".cache/pip"),
     path.join(managedWorkspace, ".tmp"),
-    path.join(managedWorkspace, ".venvs")
+    path.join(managedWorkspace, ".venvs"),
+    path.join(managedWorkspace, ".R"),
+    path.join(managedWorkspace, ".R/library")
 ]) {
     fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
     fs.chmodSync(directory, 0o700);

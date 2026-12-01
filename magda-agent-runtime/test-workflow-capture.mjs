@@ -197,7 +197,7 @@ assert.ok(
 assert.ok(!/: /.test(fields.whenToUse));
 assert.deepEqual(
     fs.readdirSync(here("skills")).sort(),
-    ["capture-workflow", "python-dependencies"],
+    ["capture-workflow", "python-dependencies", "r-dependencies"],
     "Only immediate skill directories belong in the bundled root"
 );
 for (const required of [

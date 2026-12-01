@@ -133,6 +133,10 @@ spec:
               value: {{ .Values.runtime.resources.limits.memory | toString | quote }}
             - name: MAGDA_WORKSPACE_STORAGE_SIZE
               value: {{ .Values.runtime.storage.size | toString | quote }}
+            {{- with .Values.runtime.r.repositoryUrl }}
+            # Replaces the image's default R package repository.
+            - {name: MAGDA_R_REPOSITORY_URL, value: {{ . | quote }}}
+            {{- end }}
             {{- if .Values.runtime.trustedCaSecret.name }}
             - {name: NODE_EXTRA_CA_CERTS, value: /etc/magda-agent/ca/ca.crt}
             {{- end }}

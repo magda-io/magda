@@ -42,6 +42,13 @@ runtime:
   trustedCaSecret:
     name: ""
     key: ca.crt
+  r:
+    # -- CRAN-like repository for on-demand R packages in Workspaces. Empty uses
+    # the runtime image's default: a dated snapshot of Posit Package Manager's
+    # portable Linux binaries (packagemanager.posit.co). For restricted egress,
+    # use an internal mirror; one that serves Linux binaries keeps installs
+    # fast, while a source-only mirror compiles each package and is much slower.
+    repositoryUrl: ""
 
 # runc is intended for trusted local development. Use gvisor or kata for
 # production after qualifying the selected RuntimeClass on the target cluster.

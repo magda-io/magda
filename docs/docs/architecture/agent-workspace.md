@@ -34,11 +34,12 @@ credentials remain in the Magda namespace.
 - **Kubernetes Agent Sandbox** provides the per-user execution boundary. The
   qualified release is Kubernetes Agent Sandbox v1.0.4. The installation renders
   exactly one selected runc, gVisor, or Kata template and warm pool.
-- **Agent Runtime** pins DSH, bundles `mgd`, Debian Python tooling and a
-  digest-pinned `uv`, and applies a deployment-owned Cordis profile. The
-  workspace is mounted at `/data/workspace`; runtime configuration, DSH state,
-  purpose-specific Python environments, package caches and install temporaries
-  are stored on the same per-user PVC.
+- **Agent Runtime** pins DSH, bundles `mgd`, Debian Python tooling, a
+  digest-pinned `uv`, a pinned R with a shared build toolchain, and applies a
+  deployment-owned Cordis profile. The workspace is mounted at `/data/workspace`;
+  runtime configuration, DSH state, purpose-specific Python environments and R
+  libraries, package caches and install temporaries are stored on the same
+  per-user PVC.
 - **LLM Services** independently authenticates the Magda user and allowlists
   deployment-selected model IDs before proxying to LiteLLM. Provider errors are
   sanitized at this boundary.
@@ -210,6 +211,19 @@ LLM Services proxies both Responses and Chat Completions for compatibility.
 The merged [#3896](https://github.com/magda-io/magda/pull/3896) runtime retains Debian Python and pandas, provides pinned multi-architecture `uv`, Python pip/venv fallback, and purpose-specific, **PVC-backed** environments inside DSH's writable working tree (`/data/workspace/agent-harness/default-workspace/{.venvs,.cache,.tmp}`). uv-managed interpreter downloads and global system-Python modifications remain disabled. Package installation consent is requested by the bundled `python-dependencies` guidance, **not technically enforced by a separate approval gate**.
 
 Merged [#3898](https://github.com/magda-io/magda/pull/3898) adds `magda-workspace-resources` to report configured CPU/memory and **requested** PVC size separately from effective cgroup CPU/memory, current memory use and observed `/data` filesystem capacity. Defaults are 1 CPU, a 2560 MiB memory limit (raised from 1536 MiB for LibreOffice Kit rendering, see [Office documents](#office-documents)), 1 GiB ephemeral storage and a **10 GiB new PVC request**. The memory request stays 384 MiB. An existing PVC does not automatically expand; Minikube hostpath `df /data` may show host capacity, **not** an enforced user quota. Environments survive Pod replacement/suspend, but reset and logout delete them with the PVC. See [operations](../agent-workspace-deployment.md#on-demand-python-environments-and-storage), [runtime-bundled skill naming](./agent-skills.md#runtime-bundled-skill-naming-3896) and [ADR 0009](../adrs/0009-on-demand-python-environments-in-sandboxes.md).
+
+### On-demand R packages and the shared build toolchain (#3990)
+
+The runtime adds R 4.6.2 from CRAN's signed Debian backport, pinned to an exact build, and `r-base-dev` plus `python3-dev` as a shared C/C++/Fortran toolchain. R packages are installed on demand by `magda-r-packages` into **PVC-backed** libraries separated by R version and platform (`.R/library/<R version>/<platform>/<library>` in DSH's writable working tree). The `R`/`Rscript` wrappers scope `TMPDIR`, `XDG_CACHE_HOME` and R's user directories to R's processes, as the `uv` wrapper does. The bundled `r-dependencies` guidance asks the user once for the whole package set; as for Python, this is **not technically enforced**.
+
+Decisions, with the evidence gathered in December 2026:
+
+- **R source.** Debian 12's own R is 4.2.2, too old for current packages (current Matrix needs R ≥ 4.4). CRAN's backport gives a current R, at the cost of a third-party APT source whose suite keeps only its latest build: an exact pin stops silent upgrades, and a replaced build fails the image build until the pin is updated.
+- **Package source.** Posit Package Manager's Debian 12 binaries are amd64-only and stopped receiving new package versions around July 2026, when Debian 12's regular support ended. Its portable `manylinux_2_28` binaries cover amd64 and arm64 with current packages (49 of 51 packages in the qualification stack at the 2026-11-27 snapshot), so the default is a dated snapshot of those, configurable with `agent-services.runtime.r.repositoryUrl`. Posit selects binaries from a `R/<version> R (...)` User-Agent; the site profile and the helper both set it, because R's default would silently fetch source packages.
+- **Toolchain.** `r-base-dev` (about 130 MB compressed on arm64) makes source builds a fallback instead of a hard failure, and also serves Python native extensions and Node addons (`npm_config_nodedir=/usr/local`). Binaries remain the normal path; packages needing other system libraries still fail, with the build log's error.
+- **Package manager.** Plain `install.packages()` behind the helper was compared with rv 0.23.3 and renv + pak on the same snapshot and limits (1 CPU, 2560 MiB). The helper was fastest for a fresh Workspace (18–23 s for a 41-package analysis stack, against 25–29 s for rv with 4 workers and 65–72 s with 1) and for recreating a library from its record; rv was a few seconds faster only for later incremental steps. The tested renv + pak setup failed to write and then to restore its lockfile. The helper records a manifest (snapshot, R version, platform and every version) and verifies it on restore; it is not a dependency solver. Existing `renv.lock` projects are restored with renv itself.
+
+See [operations](../agent-workspace-deployment.md#on-demand-r-packages-and-the-build-toolchain).
 
 ### Pinned DSH release
 

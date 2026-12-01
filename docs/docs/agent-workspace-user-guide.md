@@ -4,7 +4,7 @@
 
 ## Understand the three kinds of skills
 
-- **Built-in runtime skills** (for example `magda-mgd`, `capture-workflow`, `python-dependencies`, `office-docx`, `office-pptx`, `office-xlsx`) are installed with the Agent Runtime image. They help the agent discover MAGDA operations and safe procedures; they are not user publications.
+- **Built-in runtime skills** (for example `magda-mgd`, `capture-workflow`, `python-dependencies`, `r-dependencies`, `office-docx`, `office-pptx`, `office-xlsx`) are installed with the Agent Runtime image. They help the agent discover MAGDA operations and safe procedures; they are not user publications.
 - **Your user skills** are reviewed Markdown instructions and decision rules that you explicitly publish to the Registry-backed skill catalogue. They are visible and writable according to your MAGDA permissions.
 - **Shared skills** are other users' readable publications. **Sharing is not installation**: you must explicitly install an eligible shared source into your own skill set; you do not inherit the publisher's dataset or model permissions.
 
