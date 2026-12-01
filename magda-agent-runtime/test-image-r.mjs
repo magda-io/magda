@@ -551,6 +551,57 @@ try {
                 access(path.join(library, "MAGDA-R-MANIFEST")),
                 "a failed install must not write a manifest"
             );
+            // The repository is recorded before installing, so the partly
+            // populated library stays bound to it after the Workspace default
+            // changes: an unrelated package comes from repoQ or not at all.
+            assert.equal(
+                (
+                    await readFile(
+                        path.join(library, "MAGDA-R-REPOSITORY"),
+                        "utf8"
+                    )
+                ).trim(),
+                repoQ
+            );
+            const unrelated = helper(
+                ["install", "--library", "load-check", "magdatestr"],
+                { MAGDA_R_REPOSITORY_URL: repoV1 }
+            );
+            assert.equal(
+                unrelated.status,
+                3,
+                unrelated.stdout + unrelated.stderr
+            );
+            assert.ok(unrelated.stdout.includes(`Repository: ${repoQ}\n`));
+            assert.match(
+                unrelated.stdout,
+                /magdatestr \(not in the repository\)/
+            );
+            await assert.rejects(
+                access(path.join(library, "MAGDA-R-MANIFEST"))
+            );
+            // Packages whose repository was never recorded (a direct
+            // install.packages()) are not added to or restored over.
+            const orphan = path.join(libraryRoot, "orphan");
+            await mkdir(orphan, { recursive: true });
+            ok(
+                rscript([
+                    "-e",
+                    `install.packages("magdatestc", lib = "${orphan}", repos = "${repoV1}", quiet = TRUE)`
+                ]),
+                "direct install.packages"
+            );
+            for (const command of [
+                ["install", "--library", "orphan", "magdatestr"],
+                ["restore", "--library", "orphan", manifest]
+            ]) {
+                const refused = helper(command, local);
+                assert.equal(refused.status, 4, command.join(" "));
+                assert.match(
+                    refused.stderr,
+                    /has packages but no recorded repository/
+                );
+            }
         }
     );
 

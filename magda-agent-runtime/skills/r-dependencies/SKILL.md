@@ -32,7 +32,7 @@ magda-r-packages install --library <purpose> <package>...
 R_LIBS_USER="$(magda-r-packages path --library <purpose>)" Rscript analysis.R
 ```
 
-Each library keeps the repository it was created with, recorded in its manifest, so its packages always come from one snapshot. If the Workspace default has changed since (the helper says so), installs into that library still use its own repository; use a new library for packages from the new default. If a library's repository can no longer be reached, the helper stops and says so: install into a new library.
+Each library keeps the repository it was created with, recorded in its manifest, so its packages always come from one snapshot. If the Workspace default has changed since (the helper says so), installs into that library still use its own repository; use a new library for packages from the new default. If a library's repository can no longer be reached, or a library has packages but no recorded repository (for example from a direct `install.packages()`), the helper stops and says so: install into a new library.
 
 Install only through `magda-r-packages`. Do not call `install.packages()`, `pak`, `remotes` or `devtools` directly. The helper sets the repository and the request format the repository uses to serve binaries; without them, and in any `R --vanilla` or `Rscript --vanilla` session, R downloads source packages and silently compiles them, which can take many minutes. The repository snapshot fixes the versions; don't change `MAGDA_R_REPOSITORY_URL` to get other versions without telling the user.
 
@@ -75,7 +75,7 @@ Each library has a manifest, `$(magda-r-packages path)/MAGDA-R-MANIFEST`, record
 magda-r-packages restore --library <purpose> <manifest>
 ```
 
-`restore` fails with a clear message if the R version or platform differs, the repository no longer serves a recorded version, the target library uses another repository, or any restored version differs. `install` and `restore` update the manifest only after every package installed and loaded; after a failure, the previous manifest still describes the library. The manifest records one known-good set; it is not a dependency solver or lockfile. If a restore can't work, install the requested packages afresh and report the versions that change.
+`restore` fails with a clear message if the R version or platform differs, the repository no longer serves a recorded version, the target library uses another repository, or any restored version differs. `install` and `restore` update the manifest only after every package installed and loaded. A failure doesn't undo what was already installed or upgraded, so the library can then differ from its manifest: check it with `magda-r-packages list` and report it, then retry once the cause is fixed, or use a new library. The manifest records one known-good set; it is not a dependency solver or lockfile. If a restore can't work, install the requested packages afresh and report the versions that change.
 
 Libraries, caches and outputs survive refresh, Pod replacement and suspend/resume because `/data` is the user's PVC. They are deleted by Workspace reset, termination or logout. A reusable Agent Skill must not assume a library survives Workspace deletion.
 

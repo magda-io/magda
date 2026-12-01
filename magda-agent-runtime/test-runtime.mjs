@@ -362,6 +362,8 @@ for (const guidance of [
     "would be upgraded",
     "Each library keeps the repository it was created with",
     "update the manifest only after every package installed and loaded",
+    "A failure doesn't undo what was already installed or upgraded",
+    "has packages but no recorded repository",
     "does not create or claim a technical enforcement boundary",
     "magda-r-packages plan",
     "magda-r-packages install",

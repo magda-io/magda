@@ -54,6 +54,10 @@ platform <- R.version[["platform"]]
 platform_root <- file.path(root, r_minor, platform)
 lib <- file.path(platform_root, library_name)
 manifest_file <- file.path(lib, "MAGDA-R-MANIFEST")
+# The library's repository, written before its first install so that even a
+# failed install leaves the library bound to it (the manifest is written only
+# after a successful one).
+binding_file <- file.path(lib, "MAGDA-R-REPOSITORY")
 
 set_repository <- function(repo) {
     if (!nzchar(repo)) fail("MAGDA_R_REPOSITORY_URL is not set")
@@ -149,17 +153,40 @@ package_types <- function(db, names) {
 # A library keeps using the repository it was created with, so its manifest
 # always describes one snapshot: changing the Workspace default (an operator
 # setting or a newer image) applies to new libraries only.
+recorded_repository <- function() {
+    if (file.exists(binding_file)) {
+        value <- trimws(readLines(binding_file, n = 1L, warn = FALSE))
+        if (length(value) && nzchar(value)) return(value)
+    }
+    m <- read_manifest(manifest_file)  # libraries created before the binding file
+    if (!is.null(m) && nzchar(m$repository)) return(m$repository)
+    ""
+}
+
+bind_repository <- function(repo) {
+    if (!file.exists(binding_file)) writeLines(repo, binding_file)
+}
+
 library_repository <- function(default_repo, quiet = FALSE) {
-    m <- read_manifest(manifest_file)
-    if (is.null(m) || !nzchar(m$repository)) return(default_repo)
-    if (!quiet && nzchar(default_repo) && m$repository != default_repo) {
-        message("magda-r-packages: library '", library_name, "' uses ", m$repository,
+    recorded <- recorded_repository()
+    if (!nzchar(recorded)) {
+        # Packages without a recorded repository (e.g. a direct install.packages())
+        # can't be described by a manifest: don't add more to them.
+        if (length(installed_versions())) {
+            fail("library '", library_name, "' has packages but no recorded repository, ",
+                 "so their source is unknown. Install into a new library (--library NAME).",
+                 status = 4L)
+        }
+        return(default_repo)
+    }
+    if (!quiet && nzchar(default_repo) && recorded != default_repo) {
+        message("magda-r-packages: library '", library_name, "' uses ", recorded,
                 ", recorded when it was created. The Workspace default is now ",
                 default_repo, ". Installs into this library keep using its own ",
                 "repository; for packages from the new default, use a new library ",
                 "(--library NAME).")
     }
-    m$repository
+    recorded
 }
 
 # Package fields "name (op version), ..." as a data frame of requirements.
@@ -391,6 +418,7 @@ install <- function(requested, repo) {
         fail("nothing installed: some packages or versions are not available", status = 3L)
     }
     previous <- read_manifest(manifest_file)
+    bind_repository(repo)
     # Exactly the planned packages, upgrades included, in dependency order.
     logs <- if (length(p$todo)) install_quietly(install_order(p$db, p$todo), FALSE)
     v <- installed_versions()
@@ -398,8 +426,9 @@ install <- function(requested, repo) {
     if (length(missing)) show_failures(missing, logs)
     broken <- if (length(missing)) character() else verify_loading(requested)
     for (name in intersect(requested, names(v))) cat(sprintf("  %s %s\n", name, v[[name]]))
-    # The manifest records only a library that installed and loaded completely;
-    # after a failure the previous manifest still describes its versions.
+    # The manifest records only a library that installed and loaded completely.
+    # A failure doesn't roll back what was already installed or upgraded, so the
+    # library can then differ from its last manifest until an install succeeds.
     if (length(missing)) fail("not installed as planned: ", paste(missing, collapse = ", "),
                               " (see the messages above); the manifest was not updated", status = 2L)
     if (length(broken)) fail("installed but cannot be loaded: ", paste(broken, collapse = ", "),
@@ -419,13 +448,18 @@ restore <- function(file) {
              "Install the requested packages instead: ", paste(m$requested, collapse = " "),
              status = 4L)
     }
-    target <- read_manifest(manifest_file)
-    if (!is.null(target) && nzchar(target$repository) && target$repository != m$repository) {
-        fail("library '", library_name, "' uses ", target$repository, ", not the manifest's ",
+    target <- recorded_repository()
+    if (nzchar(target) && target != m$repository) {
+        fail("library '", library_name, "' uses ", target, ", not the manifest's ",
              m$repository, ". Restore into a new library (--library NAME).", status = 4L)
+    }
+    if (!nzchar(target) && length(installed_versions())) {
+        fail("library '", library_name, "' has packages but no recorded repository. ",
+             "Restore into a new library (--library NAME).", status = 4L)
     }
     set_repository(m$repository)
     use_library(create = TRUE)
+    bind_repository(m$repository)
     db <- package_index()
     if (!nrow(db)) fail("cannot read the package index from ", m$repository, status = 5L)
     missing <- setdiff(names(m$resolved), names(installed_versions()))
