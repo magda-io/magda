@@ -45,7 +45,7 @@ If the task failed, is unfinished, or its result was never checked, say so plain
 
 Start with what you already have: the current context, recent tool results and Workspace files such as scripts, notebooks and outputs. A compaction summary is often enough. Do **not** reload the whole history just because compaction happened.
 
-If an important detail is missing, read only the relevant part of this Workspace's DSH session history with the read-only helper. Examples of missing details: the exact command, a parameter value, the validation result, or a step lost to compaction.
+If an important detail is missing, read only the relevant part of this Workspace's session history with the read-only helper. Examples of missing details: the exact command, a parameter value, the validation result, or a step lost to compaction.
 
 ```sh
 magda-session-history outline                          # current session: one line per turn, its seq range, tools and outcome
@@ -147,7 +147,7 @@ Remove or parameterise every hit that is a credential, a personal or task-specif
 Tell the user, in normal chat:
 
 - the skill name, its purpose, its inputs, what it will do, and its limitations or unverified parts;
-- that it is at `skill-drafts/<name>/SKILL.md` (plus any references), where they can read or edit it in the DSH file explorer, or ask you to show or change it;
+- that it is at `skill-drafts/<name>/SKILL.md` (plus any references), where they can read or edit it in the Workspace file explorer, or ask you to show or change it;
 - **that it is a local draft only and has not been published to MAGDA**;
 - that the draft lives only in this Workspace and is lost when the Workspace is reset, replaced or terminated, including when they log out;
 - that publishing saves it to their MAGDA account so future Workspaces can use it; and

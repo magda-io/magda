@@ -367,7 +367,7 @@ export class RuntimeProxy {
                     if (response.statusCode !== 303 || !setCookie) {
                         reject(
                             new Error(
-                                `DSH launch-token exchange returned HTTP ${response.statusCode}`
+                                `Agent runtime sign-in returned HTTP ${response.statusCode}`
                             )
                         );
                         return;
@@ -376,7 +376,7 @@ export class RuntimeProxy {
                 }
             );
             request.setTimeout(10_000, () =>
-                request.destroy(new Error("DSH token exchange timed out"))
+                request.destroy(new Error("Agent runtime sign-in timed out"))
             );
             request.on("error", reject);
             request.end();

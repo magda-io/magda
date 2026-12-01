@@ -169,7 +169,7 @@ class SessionLog {
         this.budget = budget;
         if (log.version !== SUPPORTED_FORMAT_VERSION)
             throw new Error(
-                `unsupported DSH session format v${log.version} (this helper reads v${SUPPORTED_FORMAT_VERSION}, the format of the pinned DSH release)`
+                `unsupported session history format v${log.version} (this helper reads v${SUPPORTED_FORMAT_VERSION}, the format this Workspace's agent writes)`
             );
         this.fd = fs.openSync(
             log.file,
