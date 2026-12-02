@@ -121,20 +121,34 @@ dependencies (`lxml`, `Pillow`, `numpy`, `pandas`) and the fonts the
 LibreOffice Kit renders with (`fonts-liberation2`, `fonts-crosextra-carlito`,
 `fonts-crosextra-caladea`, `fonts-dejavu-core`) are Debian packages.
 
-## R and the build toolchain
+## R runtimes, rig and the build toolchain
 
-R 4.6.2 (`r-base-core` and `r-base-dev`, license GPL-2 | GPL-3) is installed from
-CRAN's Debian backport for bookworm, suite `bookworm-cran46` at
-[cloud.r-project.org](https://cloud.r-project.org/bin/linux/debian/), pinned to
-the exact build in the Dockerfile's `R_DEBIAN_VERSION`. The Debian source package
-for that build is published in the same suite, and R's upstream source is
-available from [CRAN](https://cran.r-project.org/src/base/R-4/). Copyright
-information is in `/usr/share/doc/r-base-core/copyright`. The compilers and
-development headers it depends on are Debian packages.
+[rig](https://github.com/r-lib/rig) 0.11.1 (MIT) is installed from its GitHub
+release archives, `rig-linux-x86_64-0.11.1.tar.gz` and
+`rig-linux-aarch64-0.11.1.tar.gz`, pinned by the SHA-256 digests in the
+Dockerfile's `RIG_SHA256_*`. The release publishes no separate checksum file or
+attestation; the pins are the digests GitHub records for the release assets.
+Only its `bin/rig` executable is kept, at `/usr/local/lib/magda-agent/rig/bin/rig`.
 
-No R add-on packages are preinstalled. Packages that users install at runtime
-come from the configured package repository and keep their own licenses in their
-installed directories.
+The default R, 4.6.2 (license GPL-2 | GPL-3), is Posit's portable
+`manylinux_2_34` build from [rstudio/r-builds](https://github.com/rstudio/r-builds)
+(build recipes MIT), downloaded from `cdn.posit.co/r/manylinux_2_34/` and pinned by
+the SHA-256 digests in `R_BUILD_SHA256_*`. rig installs it at build time into
+`/usr/local/lib/magda-agent/r/R/4.6.2`. It includes R's base and recommended
+packages, and bundles shared libraries R links against (for example ICU, cairo,
+libcurl and OpenSSL) from the Rocky Linux 9 packages it is built on, as the
+rstudio/r-builds recipes show. R's copyright notices are in its `doc` directory
+(`COPYING` and `COPYRIGHTS`); the build carries no separate notices for the
+bundled libraries, whose sources are those of Rocky Linux 9. R's upstream source
+is available from [CRAN](https://cran.r-project.org/src/base/R-4/). Other R versions are downloaded at runtime, from the same
+source, into the user's PVC; they are not part of the image.
+
+The compilers, make, pkg-config and development headers of the shared build
+toolchain are Debian packages; their sources are in Debian's archive.
+
+No R add-on packages beyond R's recommended packages are preinstalled. Packages
+that users install at runtime come from the configured package repository and
+keep their own licenses in their installed directories.
 
 ## Other notices and maintenance
 

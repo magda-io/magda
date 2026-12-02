@@ -146,65 +146,106 @@ replacement receives the new size. Reset, termination and logout delete the PVC,
 including every environment and cache; suspend/resume and Pod replacement retain
 it.
 
-### On-demand R packages and the build toolchain
+### On-demand R versions, packages and the build toolchain
 
-The runtime contains R 4.6.2 from CRAN's Debian backport (`bookworm-cran46` at
-`cloud.r-project.org`), with R's base packages only. The build adds that APT
-source signed with CRAN's key (fingerprint
-`BA4EE5DE858FFFA7CFD8563908FC7B745769E9E4`, kept in
-`magda-agent-runtime/r-runtime/cran-debian.asc`) and removes it again after the
-install. The exact build (`R_DEBIAN_VERSION`) is pinned, which prevents silent
-upgrades. The suite keeps only its latest build, though, so once CRAN replaces it
-the image build fails until the pin is updated: old builds don't remain available.
+The runtime contains one default R, 4.6.2: Posit's portable `manylinux_2_34`
+build from [rstudio/r-builds](https://github.com/rstudio/r-builds), with R's base
+and recommended packages. [rig](https://github.com/r-lib/rig) 0.11.1 installs it
+at image build time, in user mode, into the read-only, root-owned
+`/usr/local/lib/magda-agent/r/R/4.6.2`. rig and the R build are pinned by
+SHA-256 for each architecture (`RIG_SHA256_*`, `R_BUILD_SHA256_*`); the build
+fails unless exactly that build was installed. There is no Debian or CRAN APT R
+in the image. Ordinary R tasks use the default and need no download.
 
-The image also has a shared build toolchain: `r-base-dev` (gcc, g++, gfortran,
-make, and headers for BLAS/LAPACK, zlib, bzip2, xz, zstd, PCRE2, ICU, readline,
-libpng and libjpeg) and `python3-dev`. It is a fallback for R source packages,
-Python native extensions and Node native addons; `npm_config_nodedir=/usr/local`
-makes node-gyp use the bundled Node's headers instead of downloading them. It
-does not make every package buildable: packages that need other system
-libraries (for example FreeType/HarfBuzz for `ragg`, or GDAL/GEOS/PROJ for `sf`),
-another toolchain, or more memory than the Workspace has still fail.
+Other R versions are downloaded on demand, after the user's approval, with the
+`magda-r-runtime` helper. It runs the same pinned rig in user mode (no root, no
+sudo, no shell-profile or PATH changes, no pak, no repository changes, no
+system-requirements installs) and installs into the user's PVC. Each runtime
+takes about 270 MB there (an about 100 MB download). Agents select a runtime per
+command with `MAGDA_R_VERSION` (an exact version such as 4.4.3, a minor version
+such as 4.4, or a runtime ID); unset means the default. The `R` and `Rscript`
+wrappers never download: a version that isn't installed fails at once.
+`magda-r-runtime remove` keeps the default and any runtime that still has
+package libraries.
 
-R packages are installed on demand with the `magda-r-packages` helper. By default
-they come from a dated snapshot of Posit Package Manager's portable Linux
-binaries (`https://packagemanager.posit.co/cran/__linux__/manylinux_2_28/<date>`;
-the date is the image's `R_REPOSITORY_URL`), which serves prebuilt packages for
-both amd64 and arm64. The snapshot fixes package versions, so the same request
-installs the same versions. The helper prefers what is already installed, then a
-prebuilt binary, and compiles from source only when no binary exists.
+| Architecture | Tested R versions              | How                                                    |
+| ------------ | ------------------------------ | ------------------------------------------------------ |
+| arm64        | 4.6.2 (default), 4.5, 4.4, 4.3 | Natively, and in an Agent Sandbox (runc) on minikube   |
+| amd64        | 4.6.2 (default), 4.5, 4.4, 4.3 | Under QEMU 10 emulation only; native amd64 is untested |
 
-| Purpose                                 | Persistent path                                                                                                         |
-| --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| R libraries (one per purpose)           | `/data/workspace/agent-harness/default-workspace/.R/library/<R version>/<platform>/<library>` (`$MAGDA_R_LIBRARY_ROOT`) |
-| Library manifest                        | `MAGDA-R-MANIFEST` in each library: repository, R version, platform, requested packages and every resolved version      |
-| R user data and configuration           | `.R` in the managed working tree (`$MAGDA_R_HOME`)                                                                      |
-| Caches (R, fontconfig)                  | `.cache` in the managed working tree (`$MAGDA_R_CACHE_ROOT`)                                                            |
-| R temporary files and source-build logs | `/data/workspace/agent-harness/default-workspace/.tmp` (`$MAGDA_R_TMPDIR`)                                              |
+Each was tested as the runtime user (UID 10001): installing the runtime,
+installing an analysis stack of 44 prebuilt packages, a CSV → model →
+`saveRDS`/`readRDS` → PNG script, and restoring a library from its manifest. A
+source package build and an `renv.lock` restore were tested under R 4.4.
+Development versions and releases older than R 4.0 are refused; other releases
+from 4.0 on may work, but aren't tested.
 
-The `R` and `Rscript` commands are wrappers that set `TMPDIR`, `XDG_CACHE_HOME`,
-R's user directories and the default library for R's processes only, the same
-way the `uv` wrapper does for uv. Libraries are separated by R version and
-platform, so an image with a newer R never loads packages built for the old one.
-R's system libraries stay root-owned and read-only.
+The image also has a shared build toolchain, chosen package by package rather
+than through `r-base-dev` (which would bring Debian's R back): gcc, g++,
+gfortran, make, pkg-config, headers for zlib, bzip2, xz, zstd, PCRE2, libpng and
+libjpeg, and `python3-dev`. Each R runtime brings its own BLAS/LAPACK, ICU and
+other libraries. The toolchain is a fallback for R source packages, Python native
+extensions and Node native addons; `npm_config_nodedir=/usr/local` makes
+node-gyp use the bundled Node's headers instead of downloading them. It does not
+make every package buildable: packages that need other system libraries (for
+example FreeType/HarfBuzz for `ragg`, libxml2 or OpenSSL headers, or
+GDAL/GEOS/PROJ for `sf`), another toolchain, or more memory than the Workspace has
+still fail.
 
-The bundled `r-dependencies` Agent Skill tells agents to check what is
-installed, run `magda-r-packages plan`, and ask the user once for the whole
-package set before installing, saying when anything must be compiled. Existing
-projects with an `renv.lock` are restored with renv from their own repositories.
-As with Python, this is behavioural guidance, not a technical approval boundary.
+R packages are installed on demand with the `magda-r-packages` helper, under the
+runtime `MAGDA_R_VERSION` selects, so plans, installs, load checks and restores
+use the interpreter the analysis will. By default they come from a dated snapshot
+of Posit Package Manager's portable Linux binaries
+(`https://packagemanager.posit.co/cran/__linux__/manylinux_2_28/<date>`; the date
+is the image's `R_REPOSITORY_URL`), which serves prebuilt packages for both amd64
+and arm64. The snapshot fixes package versions, so the same request installs the
+same versions. The helper prefers what is already installed, then a prebuilt
+binary, and compiles from source only when no binary exists. It can also plan for
+a version that isn't installed yet, so that one approval covers the runtime and
+its packages. An older R usually needs an older snapshot, because current package
+versions start requiring a newer R; each library records the snapshot it uses.
 
-#### Package repository, egress and mirrors
+| Purpose                                  | Persistent path                                                                                               |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| Downloaded R runtimes                    | `/data/workspace/agent-harness/default-workspace/.R/runtimes/R/<version>` (`$MAGDA_R_RUNTIME_ROOT`)           |
+| Runtime record                           | `MAGDA-R-RUNTIME` in each runtime: runtime ID, version, platform, architecture, build URL and SHA-256         |
+| R libraries (one per purpose)            | `/data/workspace/agent-harness/default-workspace/.R/library/<runtime ID>/<library>` (`$MAGDA_R_LIBRARY_ROOT`) |
+| Library manifest                         | `MAGDA-R-MANIFEST` in each library: repository, R version, runtime, platform, requested and resolved packages |
+| R user data, configuration and rig data  | `.R` in the managed working tree (`$MAGDA_R_HOME`)                                                            |
+| Caches (R, fontconfig, rig)              | `.cache` in the managed working tree (`$MAGDA_R_CACHE_ROOT`)                                                  |
+| R temporary files, build logs, downloads | `/data/workspace/agent-harness/default-workspace/.tmp` (`$MAGDA_R_TMPDIR`)                                    |
+
+A runtime ID names the exact build: version, platform, architecture and the
+first 12 hex digits of the build's SHA-256, for example
+`4.4.3-manylinux_2_34-aarch64-725504f03f91`. Libraries are keyed by it, so two
+runtimes never share packages, even two builds of one version. The `R` and
+`Rscript` commands are wrappers that set `TMPDIR`, `XDG_CACHE_HOME`, R's user
+directories, the site profile and the default library for R's processes only,
+the same way the `uv` wrapper does for uv. The runtimes' own directories stay
+read-only to the agent: the default is root-owned, and downloaded runtimes are
+written only by `magda-r-runtime`.
+
+The bundled `r-dependencies` Agent Skill tells agents to keep to the default R
+unless a task or project needs another version, to check what is installed, to
+plan the runtime and packages, and to ask the user once for the whole set before
+downloading, saying when anything must be compiled. Existing projects with an
+`renv.lock` are restored with renv from their own repositories, under a runtime
+of the R version they record. As with Python, this is behavioural guidance, not a
+technical approval boundary.
+
+#### Package repository, runtime downloads, egress and mirrors
 
 Workspaces download R packages from `packagemanager.posit.co` over HTTPS, which
-the default Workspace egress allows. The image build also uses
-`cloud.r-project.org` for R itself. To use another repository, set
-`agent-services.runtime.r.repositoryUrl`; it replaces the image default in new
-and resumed Workspaces. Each existing library keeps the repository recorded when
-it was created (`MAGDA-R-REPOSITORY` in the library), so a change applies to
-libraries created afterwards; a library
-whose repository is no longer reachable stops with an error, and the agent
-creates a new one:
+the default Workspace egress allows. Downloading another R version contacts two
+more hosts: `api.r-hub.io` (rig's version service, which resolves a version to a
+build) and `cdn.posit.co` (the builds). The image build uses `github.com` (rig),
+`cdn.posit.co` and `api.r-hub.io`; rig's CA-bundle download from `curl.se` is
+turned off. The default R needs none of these at runtime. To use another package
+repository, set `agent-services.runtime.r.repositoryUrl`; it replaces the image
+default in new and resumed Workspaces. Each existing library keeps the repository
+recorded when it was created (`MAGDA-R-REPOSITORY` in the library), so a change
+applies to libraries created afterwards; a library whose repository is no longer
+reachable stops with an error, and the agent creates a new one:
 
 ```yaml
 agent-services:
@@ -213,9 +254,14 @@ agent-services:
       repositoryUrl: https://packages.example.internal/cran/__linux__/manylinux_2_28/2026-11-27
 ```
 
-- **Restricted egress:** use an internal mirror and allow the Sandbox namespace
-  to reach it. A mirror on a private address must be listed in
+- **Restricted egress:** use an internal package mirror and allow the Sandbox
+  namespace to reach it. A mirror on a private address must be listed in
   `runtime.externalPrivateCidrs` (and its port in `runtime.externalPrivatePorts`).
+  Downloading other R versions needs `api.r-hub.io` and `cdn.posit.co`; rig 0.11.1
+  has no setting for a mirror of either, so without them only the default R is
+  available, and `magda-r-runtime` reports the unreachable host.
+- **Proxies:** rig and the package downloads honour the standard `HTTPS_PROXY`
+  and `NO_PROXY` variables.
 - **Binary mirrors are preferable.** A Posit Package Manager instance, or a
   mirror of its Linux binary URLs, keeps installs to seconds. A source-only CRAN
   mirror works, but every package with compiled code is built in the Workspace:
@@ -223,14 +269,16 @@ agent-services:
   image lacks fail.
 - **Pin a dated snapshot** rather than `latest`, so a recorded library can be
   recreated with the same versions.
-- **TLS:** R uses the image's system CA bundle. `runtime.trustedCaSecret` is
-  passed to Node only, so a mirror whose certificate is signed by a private CA is
-  not yet trusted by R.
+- **TLS:** R and rig use the image's system CA bundle; R also honours
+  `SSL_CERT_FILE` and `CURL_CA_BUNDLE`. `runtime.trustedCaSecret` is passed to
+  Node only, so a mirror whose certificate is signed by a private CA is not yet
+  trusted by R or rig.
 
-Operators can check usage with
-`du -sh "$MAGDA_R_LIBRARY_ROOT" "$MAGDA_R_TMPDIR"/r-install-logs` and
-`magda-r-packages libraries`. Libraries persist with the PVC and are deleted with
-it, as described above.
+Operators can check usage with `magda-r-runtime list`,
+`magda-r-packages libraries` and
+`du -sh "$MAGDA_R_RUNTIME_ROOT" "$MAGDA_R_LIBRARY_ROOT" "$MAGDA_R_TMPDIR"/r-install-logs`.
+Runtimes and libraries persist with the PVC and are deleted with it, as described
+above.
 
 ### Office documents
 

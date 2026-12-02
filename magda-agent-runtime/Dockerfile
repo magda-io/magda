@@ -20,15 +20,20 @@ ARG DSH_UPSTREAM_REF=upstream/0.2.1-alpha.1
 ARG DSH_UPSTREAM_SHA=5badb15009ae1756c3afe0ae0cef1faafc290ccc
 ARG UV_VERSION=0.13.6
 ARG UV_IMAGE_DIGEST=sha256:af22a52f5eafef3d78e551599d405c02df61919d18028f0cea8eda93bc9986d0
-# R: CRAN's Debian backport for bookworm (third-party APT source, signed with
-# the vendored key r-runtime/cran-debian.asc, fingerprint
-# BA4EE5DE858FFFA7CFD8563908FC7B745769E9E4). The suite keeps only its latest
-# build, so this exact pin fails the build once CRAN replaces it; update the
-# pin deliberately. r-base-dev is the shared C/C++/Fortran toolchain that R
-# source packages, Python native extensions and Node native addons fall back to.
+# rig, the R installation manager (github.com/r-lib/rig), installs every R
+# runtime: the image's default at build time, and other versions on demand into
+# the user's PVC (non-root user mode). Pinned by release and the SHA-256 digests
+# GitHub records for its release assets (the release publishes no checksum file
+# or attestation).
+ARG RIG_VERSION=0.11.1
+ARG RIG_SHA256_AMD64=757b5b7886b09a8a97f35ab6e71546b68044d323ffbcaa68adcbe818409af156
+ARG RIG_SHA256_ARM64=2b796885bc0398ae7700f8c95847a855e29c359769f31e1993569274316fb508
+# The default R: Posit's portable (manylinux_2_34) build of an exact release from
+# rstudio/r-builds, the build rig itself selects on Debian 12, pinned by
+# SHA-256. Adopt a new release by updating all three from its downloads.
 ARG R_VERSION=4.6.2
-ARG R_DEBIAN_SUITE=bookworm-cran46
-ARG R_DEBIAN_VERSION=4.6.2-1~bookwormcran.0
+ARG R_BUILD_SHA256_AMD64=4c7aa9b0c2232565b0f580cb32a15b72a83a7cd1cdc388cae8997baa27346047
+ARG R_BUILD_SHA256_ARM64=7a628f92d78023dc75dfd76e7f7055e471a6f9a4f24e4ccbd762a870d2e3aaf5
 # Default R package repository: Posit Package Manager's dated snapshot of
 # portable (manylinux_2_28) binaries, for amd64 and arm64. Operators override
 # it with agent-services runtime.r.repositoryUrl.
@@ -49,6 +54,28 @@ FROM node:${NODE_VERSION}-bookworm-slim AS dsh-runtime-arm64
 ARG DSH_RELEASE_TAG
 ARG DSH_RUNTIME_SHA256_ARM64
 ADD --checksum=sha256:${DSH_RUNTIME_SHA256_ARM64} https://github.com/magda-io/dsh-fork/releases/download/${DSH_RELEASE_TAG}/dsh-runtime-linux-arm64.tar.gz /tmp/dsh-runtime.tar.gz
+
+# rig and the default R build, by exact URL and pinned checksum, per architecture.
+FROM node:${NODE_VERSION}-bookworm-slim AS r-download-amd64
+ARG RIG_VERSION
+ARG RIG_SHA256_AMD64
+ARG R_VERSION
+ARG R_BUILD_SHA256_AMD64
+ADD --checksum=sha256:${RIG_SHA256_AMD64} https://github.com/r-lib/rig/releases/download/v${RIG_VERSION}/rig-linux-x86_64-${RIG_VERSION}.tar.gz /opt/rig.tar.gz
+ADD --checksum=sha256:${R_BUILD_SHA256_AMD64} https://cdn.posit.co/r/manylinux_2_34/R-${R_VERSION}-manylinux_2_34.tar.gz /opt/r-build/R-${R_VERSION}-manylinux_2_34.tar.gz
+RUN echo "${R_BUILD_SHA256_AMD64}" > /opt/r-build.sha256
+
+FROM node:${NODE_VERSION}-bookworm-slim AS r-download-arm64
+ARG RIG_VERSION
+ARG RIG_SHA256_ARM64
+ARG R_VERSION
+ARG R_BUILD_SHA256_ARM64
+ADD --checksum=sha256:${RIG_SHA256_ARM64} https://github.com/r-lib/rig/releases/download/v${RIG_VERSION}/rig-linux-aarch64-${RIG_VERSION}.tar.gz /opt/rig.tar.gz
+ADD --checksum=sha256:${R_BUILD_SHA256_ARM64} https://cdn.posit.co/r/manylinux_2_34/R-${R_VERSION}-manylinux_2_34-arm64.tar.gz /opt/r-build/R-${R_VERSION}-manylinux_2_34-arm64.tar.gz
+RUN echo "${R_BUILD_SHA256_ARM64}" > /opt/r-build.sha256
+
+FROM r-download-${TARGETARCH} AS r-download
+RUN mkdir /opt/rig && tar -xzf /opt/rig.tar.gz -C /opt/rig bin/rig && rm /opt/rig.tar.gz
 
 FROM dsh-runtime-${TARGETARCH} AS dsh-runtime
 ARG TARGETARCH
@@ -74,9 +101,8 @@ ARG DSH_RELEASE_SHA
 ARG DSH_UPSTREAM_REF
 ARG DSH_UPSTREAM_SHA
 ARG UV_VERSION
+ARG RIG_VERSION
 ARG R_VERSION
-ARG R_DEBIAN_SUITE
-ARG R_DEBIAN_VERSION
 ARG R_REPOSITORY_URL
 LABEL io.magda.dsh.source="${DSH_SOURCE_REPO}" \
   io.magda.dsh.ref="${DSH_RELEASE_TAG}" \
@@ -96,24 +122,43 @@ RUN apt-get update \
   && python3 -m pip --version \
   && python3 -c 'import venv' \
   && python3-config --includes
-# R and the shared build toolchain from CRAN's signed Debian backport. The key
-# and source list exist only for this install. The system libraries stay
-# root-owned; packages are installed on demand into PVC-backed libraries.
-COPY --chmod=0644 component/r-runtime/cran-debian.asc /etc/apt/keyrings/cran-debian.asc
-RUN set -eu; \
-  echo "deb [signed-by=/etc/apt/keyrings/cran-debian.asc] https://cloud.r-project.org/bin/linux/debian ${R_DEBIAN_SUITE}/" \
-    > /etc/apt/sources.list.d/cran-r.list; \
-  apt-get update; \
-  apt-get install -y --no-install-recommends \
-    r-base-core="${R_DEBIAN_VERSION}" r-base-dev="${R_DEBIAN_VERSION}"; \
-  rm -rf /var/lib/apt/lists/* /etc/apt/sources.list.d/cran-r.list /etc/apt/keyrings/cran-debian.asc; \
-  /usr/bin/R --version | head -n 1 | grep -Eq "^R version ${R_VERSION} "; \
-  gcc --version >/dev/null; g++ --version >/dev/null; gfortran --version >/dev/null; make --version >/dev/null
-COPY --chmod=0644 component/r-runtime/Rprofile.site /etc/R/Rprofile.site
+# The shared C/C++/Fortran build toolchain that R source packages, Python native
+# extensions and Node native addons fall back to, chosen package by package
+# (not r-base-dev, which would bring Debian's R back): compilers, make,
+# pkg-config and the compression, PCRE2, PNG and JPEG headers R packages most
+# often build against. R runtimes bring their own BLAS/LAPACK, ICU and other
+# libraries.
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends \
+    build-essential gfortran pkg-config \
+    libbz2-dev libjpeg-dev liblzma-dev libpcre2-dev libpng-dev libzstd-dev zlib1g-dev \
+  && rm -rf /var/lib/apt/lists/* \
+  && gcc --version >/dev/null && g++ --version >/dev/null && gfortran --version >/dev/null \
+  && make --version >/dev/null
+# R runtimes: rig, the wrappers and helpers, and the default R, installed by rig
+# (user mode, as for on-demand runtimes) into a root-owned, read-only directory.
+# rig asks api.r-hub.io to resolve the version, then installs the pinned build
+# already in its download directory; magda-r-runtime fails the build unless that
+# exact build was installed. Other versions go to the user's PVC.
+COPY --from=r-download /opt/rig/bin/rig /usr/local/lib/magda-agent/rig/bin/rig
 COPY --chmod=0755 component/r-runtime/r-wrapper.sh /usr/local/bin/R
 COPY --chmod=0755 component/r-runtime/r-wrapper.sh /usr/local/bin/Rscript
 COPY --chmod=0755 component/r-runtime/magda-r-packages.sh /usr/local/bin/magda-r-packages
-COPY --chmod=0644 component/r-runtime/r-packages.R /usr/local/lib/magda-agent/r-packages.R
+COPY --chmod=0755 component/r-runtime/magda-r-runtime.sh /usr/local/bin/magda-r-runtime
+COPY --chmod=0644 component/r-runtime/r-runtime-lib.sh component/r-runtime/Rprofile.site \
+  component/r-runtime/r-packages.R /usr/local/lib/magda-agent/r-runtime/
+RUN --mount=type=bind,from=r-download,source=/opt,target=/mnt/r-download set -eu; \
+  /usr/local/lib/magda-agent/rig/bin/rig --version | grep -Fqx "RIG -- The R Installation Manager ${RIG_VERSION}"; \
+  tmp="$(mktemp -d)"; mkdir "$tmp/downloads"; cp /mnt/r-download/r-build/* "$tmp/downloads/"; \
+  MAGDA_R_DEFAULT_RUNTIME="/usr/local/lib/magda-agent/r/R/${R_VERSION}" \
+    MAGDA_R_RUNTIME_ROOT=/usr/local/lib/magda-agent/r MAGDA_R_RUNTIME_SCOPE=image \
+    MAGDA_R_RUNTIME_DOWNLOADS="$tmp/downloads" MAGDA_R_HOME="$tmp" MAGDA_R_LIBRARY_ROOT="$tmp/library" \
+    MAGDA_R_CACHE_ROOT="$tmp/cache" MAGDA_R_TMPDIR="$tmp/tmp" \
+    magda-r-runtime install "${R_VERSION}" --sha256 "$(cat /mnt/r-download/r-build.sha256)"; \
+  rm -rf "$tmp" /usr/local/lib/magda-agent/r/rig /usr/local/lib/magda-agent/r/bin \
+    /usr/local/lib/magda-agent/r/.install.lock; \
+  chown -R root:root /usr/local/lib/magda-agent/rig /usr/local/lib/magda-agent/r /usr/local/lib/magda-agent/r-runtime; \
+  chmod -R a+rX,go-w /usr/local/lib/magda-agent/rig /usr/local/lib/magda-agent/r /usr/local/lib/magda-agent/r-runtime
 # Python payload for DSH's load_workspace_dependencies tool and Office skills:
 # a read-only venv over Debian's interpreter (no second Python). Native libs
 # come from Debian; the pure-Python Office libraries are DSH's locked wheels,
@@ -202,6 +247,8 @@ ENV DSH_HOME=/data/agent-home \
   MAGDA_PYTHON_VENV_ROOT=/data/workspace/agent-harness/default-workspace/.venvs \
   MAGDA_LIBREOFFICE_KIT_LOCK=/data/workspace/agent-harness/default-workspace/.tmp/libreoffice-kit.lock \
   MAGDA_R_HOME=/data/workspace/agent-harness/default-workspace/.R \
+  MAGDA_R_DEFAULT_RUNTIME=/usr/local/lib/magda-agent/r/R/${R_VERSION} \
+  MAGDA_R_RUNTIME_ROOT=/data/workspace/agent-harness/default-workspace/.R/runtimes \
   MAGDA_R_LIBRARY_ROOT=/data/workspace/agent-harness/default-workspace/.R/library \
   MAGDA_R_CACHE_ROOT=/data/workspace/agent-harness/default-workspace/.cache \
   MAGDA_R_TMPDIR=/data/workspace/agent-harness/default-workspace/.tmp \
@@ -224,10 +271,13 @@ COPY --chmod=0644 component/test-image-web.mjs /usr/local/lib/magda-agent/qualif
 # DSH's Office skills must read, generate, check and render with the shipped
 # payload and LibreOffice Kit as the runtime user, without network access.
 COPY component/office-fixtures/ /usr/local/lib/magda-agent/qualification/office-fixtures/
-# R, the helper and the shared toolchain, offline: a local package repository,
-# an R source build, a Python native extension and a Node native addon.
+# R runtimes, the helpers and the shared toolchain, offline: runtime selection,
+# a local package repository, an R source build, a Python native extension and
+# a Node native addon.
 COPY --chmod=0644 component/test-image-r.mjs /usr/local/lib/magda-agent/qualification/test-image-r.mjs
-RUN R_VERSION="${R_VERSION}" R_REPOSITORY_URL="${R_REPOSITORY_URL}" \
+RUN --mount=type=bind,from=r-download,source=/opt/r-build.sha256,target=/tmp/r-build.sha256 \
+  R_VERSION="${R_VERSION}" R_REPOSITORY_URL="${R_REPOSITORY_URL}" RIG_VERSION="${RIG_VERSION}" \
+    R_BUILD_SHA256="$(cat /tmp/r-build.sha256)" \
     node /usr/local/lib/magda-agent/qualification/test-image-r.mjs
 RUN DSH_RELEASE_TAG="${DSH_RELEASE_TAG}" DSH_RELEASE_SHA="${DSH_RELEASE_SHA}" \
     DSH_UPSTREAM_REF="${DSH_UPSTREAM_REF}" DSH_UPSTREAM_SHA="${DSH_UPSTREAM_SHA}" \

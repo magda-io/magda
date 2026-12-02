@@ -13,8 +13,10 @@ usage <- function() {
         "  restore MANIFEST  Recreate a library from a manifest and verify every version.\n",
         "  list              Show the library's packages and versions.\n",
         "  path              Print the library directory (use it as R_LIBS_USER).\n",
-        "  libraries         List the libraries for this R version and platform.\n\n",
+        "  libraries         List the libraries for this R runtime.\n\n",
         "The library defaults to \"default\", which R and Rscript use automatically.\n",
+        "Libraries belong to one R runtime: MAGDA_R_VERSION selects it (the image's\n",
+        "default when unset); see magda-r-runtime list.\n",
         "Packages come from MAGDA_R_REPOSITORY_URL; a restore uses the manifest's repository.\n",
         sep = ""
     )
@@ -45,14 +47,21 @@ if (command %in% c("help", "--help", "-h")) {
 
 root <- Sys.getenv("MAGDA_R_LIBRARY_ROOT")
 if (!nzchar(root)) fail("MAGDA_R_LIBRARY_ROOT is not set")
-r_minor <- paste(R.version[["major"]],
-                 strsplit(R.version[["minor"]], ".", fixed = TRUE)[[1]][1],
-                 sep = ".")
+# Planning for a runtime that isn't installed yet (MAGDA_R_VERSION names one):
+# this process is the default R, but reads the repository as that version would.
+planned_for <- Sys.getenv("MAGDA_R_PLAN_VERSION")
+r_version <- if (nzchar(planned_for)) package_version(planned_for) else getRversion()
+r_minor <- paste(unlist(r_version)[1:2], collapse = ".")
 platform <- R.version[["platform"]]
-# The same layout as the wrappers' R_LIBS_USER (%v/%p): never mix R versions
-# or architectures in one library.
-platform_root <- file.path(root, r_minor, platform)
-lib <- file.path(platform_root, library_name)
+runtime <- Sys.getenv("MAGDA_R_RUNTIME_ID")
+if (!nzchar(runtime)) fail("MAGDA_R_RUNTIME_ID is not set: run through the R wrappers")
+# The same layout as the wrappers' R_LIBS_USER: libraries are keyed by the exact
+# runtime (version, platform, architecture and build), never shared.
+runtime_root <- file.path(root, runtime)
+lib <- if (nzchar(planned_for)) "" else file.path(runtime_root, library_name)
+if (nzchar(planned_for) && command != "plan") {
+    fail("R ", planned_for, " is not installed: install it with magda-r-runtime first", status = 69L)
+}
 manifest_file <- file.path(lib, "MAGDA-R-MANIFEST")
 # The library's repository, written before its first install so that even a
 # failed install leaves the library bound to it (the manifest is written only
@@ -63,8 +72,8 @@ set_repository <- function(repo) {
     if (!nzchar(repo)) fail("MAGDA_R_REPOSITORY_URL is not set")
     options(
         repos = c(CRAN = unname(repo)),
-        HTTPUserAgent = sprintf("R/%s R (%s)", getRversion(), paste(
-            getRversion(), platform, R.version[["arch"]], R.version[["os"]])),
+        HTTPUserAgent = sprintf("R/%s R (%s)", r_version, paste(
+            r_version, platform, R.version[["arch"]], R.version[["os"]])),
         timeout = max(300, getOption("timeout"))
     )
 }
@@ -84,11 +93,11 @@ cpu_limit <- function() {
 # depend on packages that happen to be in another library.
 use_library <- function(create = FALSE) {
     if (create) dir.create(lib, recursive = TRUE, showWarnings = FALSE, mode = "0700")
-    .libPaths(if (dir.exists(lib)) lib else character())
+    .libPaths(if (nzchar(lib) && dir.exists(lib)) lib else character())
 }
 
 installed_versions <- function() {
-    if (!dir.exists(lib)) return(character())
+    if (!nzchar(lib) || !dir.exists(lib)) return(character())
     ip <- installed.packages(lib.loc = lib, noCache = TRUE)
     stats::setNames(ip[, "Version"], ip[, "Package"])
 }
@@ -102,6 +111,7 @@ read_manifest <- function(file) {
     resolved <- split(field("Resolved"))
     list(
         repository = field("Repository"), r_version = field("RVersion"),
+        runtime = field("Runtime"),
         platform = field("Platform"), requested = split(field("Requested")),
         resolved = stats::setNames(sub("^.* \\((.*)\\)$", "\\1", resolved),
                                    sub(" \\(.*$", "", resolved))
@@ -112,9 +122,10 @@ write_manifest <- function(requested, repo) {
     v <- installed_versions()
     v <- v[order(names(v))]
     write.dcf(data.frame(
-        Format = "1",
+        Format = "2",
         Repository = repo,
         RVersion = as.character(getRversion()),
+        Runtime = runtime,
         Platform = platform,
         Library = library_name,
         Requested = paste(sort(unique(requested)), collapse = ", "),
@@ -154,6 +165,7 @@ package_types <- function(db, names) {
 # always describes one snapshot: changing the Workspace default (an operator
 # setting or a newer image) applies to new libraries only.
 recorded_repository <- function() {
+    if (!nzchar(lib)) return("")
     if (file.exists(binding_file)) {
         value <- trimws(readLines(binding_file, n = 1L, warn = FALSE))
         if (length(value) && nzchar(value)) return(value)
@@ -223,7 +235,7 @@ install_order <- function(db, packages) {
 }
 
 satisfies <- function(have, op, version) {
-    if (!nzchar(op)) return(TRUE)
+    if (!nzchar(op) || is.na(have)) return(TRUE)
     isTRUE(do.call(op, list(package_version(have), package_version(version))))
 }
 
@@ -232,9 +244,40 @@ satisfies <- function(have, op, version) {
 # the repository cannot provide. `install` installs exactly `todo`.
 # Reading the index fails differently by transport: an empty result with a
 # warning, or an error. Both mean the repository is unavailable.
-package_index <- function(...) {
-    tryCatch(suppressWarnings(available.packages(...)),
+package_index <- function(..., filters = NULL) {
+    if (nzchar(planned_for)) {
+        # available.packages()'s own "R_version" filter uses the running R.
+        filters <- if (is.null(filters)) {
+            list(r_version_filter, "OS_type", "subarch", "duplicates")
+        } else lapply(filters, function(f) if (identical(f, "R_version")) r_version_filter else f)
+    }
+    tryCatch(suppressWarnings(available.packages(..., filters = filters)),
              error = function(e) available.packages(repos = character()))
+}
+
+# Keep only packages whose "R (op version)" requirements the planned R meets.
+r_version_filter <- function(db) {
+    keep <- vapply(db[, "Depends"], function(depends) {
+        if (is.na(depends)) return(TRUE)
+        m <- regmatches(depends, gregexpr("\\bR\\s*\\(\\s*[<>=!]+\\s*[^)\\s]+\\s*\\)", depends, perl = TRUE))[[1]]
+        all(vapply(m, function(r) {
+            parts <- regmatches(r, regexec("\\(\\s*([<>=!]+)\\s*([^)\\s]+)", r, perl = TRUE))[[1]]
+            satisfies(as.character(r_version), parts[2], parts[3])
+        }, logical(1)))
+    }, logical(1))
+    db[keep, , drop = FALSE]
+}
+
+# Packages that come with R. For a planned runtime: the same base and
+# recommended packages as this one, with base at the planned version and
+# recommended packages of unknown version (any requirement is assumed met).
+r_packages <- function() {
+    ip <- installed.packages(lib.loc = .Library, noCache = TRUE)
+    have <- stats::setNames(ip[, "Version"], ip[, "Package"])
+    if (nzchar(planned_for)) {
+        have[] <- ifelse(ip[, "Priority"] %in% "base", as.character(r_version), NA)
+    }
+    have
 }
 
 plan <- function(requested) {
@@ -245,8 +288,7 @@ plan <- function(requested) {
              "available, install into a new library (--library NAME).", status = 5L)
     }
     everything <- package_index(filters = "duplicates")
-    system_lib <- installed.packages(lib.loc = .Library)
-    system_have <- stats::setNames(system_lib[, "Version"], system_lib[, "Package"])
+    system_have <- r_packages()
     lib_have <- installed_versions()
     have <- c(lib_have, system_have)
     todo <- character()
@@ -307,7 +349,14 @@ plan <- function(requested) {
 
 report_plan <- function(p, requested) {
     cat("Repository: ", getOption("repos")[["CRAN"]], "\n", sep = "")
-    cat("Library:    ", lib, "\n", sep = "")
+    if (nzchar(planned_for)) {
+        cat("R:          ", planned_for, " (not installed yet: install it with magda-r-runtime first)\n",
+            "Library:    a new library for that runtime. After installing R, `install` plans\n",
+            "            again under it; a different plan means asking the user again.\n", sep = "")
+    } else {
+        cat("R:          ", as.character(getRversion()), " (", runtime, ")\n", sep = "")
+        cat("Library:    ", lib, "\n", sep = "")
+    }
     if (length(p$already)) {
         cat("Already installed: ", paste(p$already, collapse = ", "), "\n", sep = "")
     }
@@ -348,7 +397,7 @@ report_plan <- function(p, requested) {
         }
     }
     if (length(p$unavailable)) {
-        cat("\nNot available from the repository for R ", as.character(getRversion()),
+        cat("\nNot available from the repository for R ", as.character(r_version),
             ":\n", sep = "")
         for (name in p$unavailable) {
             dep <- if (name %in% rownames(p$everything)) p$everything[name, "Depends"] else NA
@@ -443,10 +492,18 @@ restore <- function(file) {
     if (!length(m$resolved) || !nzchar(m$repository)) fail(file, " has no packages or repository")
     m_minor <- sub("^(\\d+\\.\\d+).*$", "\\1", m$r_version)
     if (m_minor != r_minor || m$platform != platform) {
-        fail(sprintf("%s was recorded with R %s on %s; this Workspace has R %s on %s. ",
+        fail(sprintf("%s was recorded with R %s on %s; the selected runtime is R %s on %s. ",
                      file, m$r_version, m$platform, as.character(getRversion()), platform),
-             "Install the requested packages instead: ", paste(m$requested, collapse = " "),
+             if (m$platform == platform) sprintf(paste0(
+                 "Select R %s with MAGDA_R_VERSION=%s (install it with magda-r-runtime ",
+                 "if it isn't listed by magda-r-runtime list), or "), m$r_version, m$r_version)
+             else "",
+             "install the requested packages instead: ", paste(m$requested, collapse = " "),
              status = 4L)
+    }
+    if (nzchar(m$runtime) && m$runtime != runtime) {
+        message("magda-r-packages: ", file, " was recorded under runtime ", m$runtime,
+                "; restoring under ", runtime, ". Packages are installed and checked again.")
     }
     target <- recorded_repository()
     if (nzchar(target) && target != m$repository) {
@@ -520,16 +577,16 @@ switch(command,
     },
     path = cat(lib, "\n", sep = ""),
     libraries = {
-        dirs <- if (dir.exists(platform_root)) list.dirs(platform_root, recursive = FALSE) else character()
-        cat("Libraries for R ", r_minor, " on ", platform, " (", platform_root, "):\n", sep = "")
+        dirs <- if (dir.exists(runtime_root)) list.dirs(runtime_root, recursive = FALSE) else character()
+        cat("Libraries for R ", as.character(getRversion()), " (", runtime_root, "):\n", sep = "")
         if (!length(dirs)) cat("  none\n")
         for (d in dirs) {
             n <- nrow(installed.packages(lib.loc = d, noCache = TRUE))
             cat(sprintf("  %-24s %d packages\n", basename(d), n))
         }
-        others <- setdiff(list.dirs(root, recursive = FALSE), file.path(root, r_minor))
+        others <- setdiff(list.dirs(root, recursive = FALSE), runtime_root)
         if (length(others)) {
-            cat("Libraries for other R versions (not loadable here): ",
+            cat("Libraries for other R runtimes (select one with MAGDA_R_VERSION): ",
                 paste(basename(others), collapse = ", "), "\n", sep = "")
         }
     },

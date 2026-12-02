@@ -7,7 +7,7 @@
     "node": ">=22.0.0"
   },
   "scripts": {
-    "check": "bash -n entrypoint.sh && bash -n uv-wrapper.sh && bash -n r-runtime/r-wrapper.sh && bash -n r-runtime/magda-r-packages.sh && sh -n workspace-resources.sh && node --check verify-dsh-runtime.mjs && node --check test-image.mjs && node --check test-image-web.mjs && node --check test-image-r.mjs && node --check bootstrap.mjs && node --check dsh-launch.mjs && node --check libreoffice-kit-cli.mjs && node --check session-history.mjs && node --check dsh-agent-skill-tools/lib/operations.js",
+    "check": "bash -n entrypoint.sh && bash -n uv-wrapper.sh && bash -n r-runtime/r-wrapper.sh && bash -n r-runtime/magda-r-packages.sh && bash -n r-runtime/magda-r-runtime.sh && bash -n r-runtime/r-runtime-lib.sh && sh -n workspace-resources.sh && node --check verify-dsh-runtime.mjs && node --check test-image.mjs && node --check test-image-web.mjs && node --check test-image-r.mjs && node --check bootstrap.mjs && node --check dsh-launch.mjs && node --check libreoffice-kit-cli.mjs && node --check session-history.mjs && node --check dsh-agent-skill-tools/lib/operations.js",
     "build": "yarn run check",
     "test": "yarn run check && node --test test-verify-dsh-runtime.mjs && node test-image.mjs --self-test && node test-runtime.mjs && node test-workflow-capture.mjs && node test-session-history.mjs && node test-agent-skill-tools.mjs",
     "prepare-docker": "yarn --cwd ../packages/mgd build && test -x ../packages/mgd/bin/mgd.js && yarn test",

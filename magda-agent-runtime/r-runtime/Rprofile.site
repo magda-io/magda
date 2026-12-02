@@ -1,6 +1,7 @@
-## MAGDA Agent Workspace site profile. Replaces Debian's /etc/R/Rprofile.site.
-## `R --vanilla` and `Rscript --vanilla` skip this file, so magda-r-packages
-## sets the same options itself; the R/Rscript wrappers set the PVC paths.
+## MAGDA Agent Workspace site profile, for every R runtime: the R/Rscript
+## wrappers point R_PROFILE at it and set the PVC paths. `R --vanilla` and
+## `Rscript --vanilla` skip this file, so magda-r-packages sets the same
+## options itself.
 local({
     # Operator-configurable package repository (agent-services
     # runtime.r.repositoryUrl); the image default is a dated snapshot.
