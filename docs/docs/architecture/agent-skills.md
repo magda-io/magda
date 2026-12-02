@@ -574,6 +574,39 @@ plugin and rebuild the image. To disable it, remove the insert row (or add
 layer). Suggestions are model judgment, not a detector, so there is no
 background agent, `turn/end` hook or suggestion database.
 
+### Catalogue-first guidance in the DSH system prompt
+
+Until the agent loads the `magda-mgd` skill, it sees only that skill's one-line
+description, which a request for "a dataset" or "a CSV" doesn't match. The
+managed overlay therefore inserts a second small host plugin (#3995), in the same
+way and for the same reasons as the workflow-capture guidance above:
+
+```yaml
+- insert:
+    - id: magda-catalogue-guidance
+      name: "@magda/dsh-catalogue-guidance"
+```
+
+`magda-agent-runtime/dsh-catalogue-guidance` registers one static global prompt
+section, `magda:catalogue-first`, at order 9790. It tells the agent that the
+Workspace is connected to the user's catalogue through `mgd`, already signed in as
+the user. For a dataset, data file or CSV, the agent:
+
+- uses a file that is in the working tree or attached, or a path or URL the user
+  gave, without searching the catalogue;
+- otherwise loads `magda-mgd` and searches the catalogue before it asks for an
+  upload, a path or a URL, or looks on the web;
+- asks the user which dataset to use if several plausibly match;
+- says so if nothing suitable is found, before it offers an alternative, and
+  reports a failed search as a failure.
+
+The `magda-mgd` rules for downloads and for catalogue changes still apply. The
+guidance is not part of the `magda-mgd` skill's description because
+`mgd skills install` also installs that skill into local coding agents, where
+"a dataset" often doesn't mean MAGDA. It is a separate plugin so that either section can be
+disabled on its own: to disable this one, remove the insert row (or add
+`- id: magda-catalogue-guidance` with `disabled: true` in a later patch layer).
+
 ### Session history for workflow capture
 
 Findings for DSH `0.2.1-alpha.1`:

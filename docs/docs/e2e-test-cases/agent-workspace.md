@@ -150,6 +150,16 @@ continues to use the **direct magda-core** values shape and is not a
    and approval policy `ask`. Ask the agent to run `mgd auth status` and a
    representative read such as a dataset search. The call must go through the
    external Magda endpoint using the lifecycle-bound user API key.
+   Then check the catalogue-first guidance (#3995), each in a new session, with
+   prompts that mention neither MAGDA, the catalogue nor `mgd`:
+   - a task on a topic that one dataset matches (for example "fit a random
+     forest on a coastal water quality CSV dataset and save a chart"): the agent
+     searches with `mgd`, uses that dataset and doesn't ask for an upload;
+   - a topic that several datasets match: the agent asks which one to use;
+   - a topic that no dataset matches: the agent says that the catalogue has
+     nothing suitable before it offers an upload or the web;
+   - a CSV that is attached or already in the working tree: the agent uses it
+     without searching the catalogue.
 7. Ask for a throwaway dataset mutation. The bundled `mgd` guidance must ask for
    explicit confirmation before executing it. Confirm, verify the result, then
    clean it up.
@@ -684,7 +694,8 @@ exact text. Record the session ID, and the publication ID where there is one.
   one-off `node` script as the test operator). It still starts with DSH's
   identity and `You are a coding agent powered by the magda-agent-default model.`,
   still ends with `Your working directory is <cwd>.`, and contains
-  `# Reusable workflows in MAGDA Agent Workspace` exactly once. The model
+  `# Reusable workflows in MAGDA Agent Workspace` and
+  `# The user's MAGDA data catalogue` exactly once each. The model
   catalog, provider, reasoning effort, permission preset and approval policy are
   unchanged.
 - **Successful capture:** complete a realistic task: find a dataset with
