@@ -12,7 +12,7 @@
 
 1. Sign in to a deployment where `global.agentWorkspace.enabled` is true and your account has `agentWorkspace/access` (the assignable **Agent Workspace Users** role is a common choice).
 2. Under **Settings → Agent Workspace → Open Workspace**, start or resume your Workspace. Each user has one current Sandbox per MAGDA installation but can have multiple DSH conversations within it.
-3. Ask a natural task such as "Find the relevant datasets and help me reconcile this month's figures." You do **not** have to mention `mgd`: the bundled agent guidance can teach the agent how to work with the catalogue.
+3. Ask a natural task such as "Find the relevant datasets and help me reconcile this month's figures." You do **not** have to mention `mgd` or the catalogue: if the data you refer to isn't already in the Workspace, the agent searches your MAGDA catalogue first. It asks you to choose if several datasets match, and tells you if it finds none before asking for an upload or looking elsewhere.
 4. Review assumptions, data provenance, outputs and changes. User-scoped MAGDA authorization still controls every dataset request. Treat agent-generated code and results as work to verify, not as guaranteed correct.
 
 The Workspace keeps local files and DSH session history across browser refresh, suspend/resume and Pod replacement as long as its PVC remains. **Reset, terminate and logout deliberately destroy** its local Workspace and unpublished drafts. Publish important data/outputs to a suitable durable MAGDA dataset first.

@@ -65,6 +65,7 @@ const OFFICE_KIT_REPOSITORY = "https://github.com/magda-io/dsh-libreoffice-kit";
 const MANAGED = [
     "@magda/dsh-client-managed-profile",
     "@magda/dsh-workflow-capture-guidance",
+    "@magda/dsh-catalogue-guidance",
     "@magda/dsh-agent-skill-tools"
 ];
 const RENAMES = new Map([
