@@ -420,6 +420,7 @@ for (const guidance of [
     "Ask for explicit user approval before installing",
     "One approval covers the whole set",
     "would be upgraded",
+    "a newer copy in the library would supersede",
     "Each library keeps the repository it was created with",
     "update the manifest only after every package installed and loaded",
     "A failure doesn't undo what was already installed or upgraded",

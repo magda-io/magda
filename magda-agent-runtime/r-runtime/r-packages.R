@@ -268,16 +268,18 @@ r_version_filter <- function(db) {
     db[keep, , drop = FALSE]
 }
 
-# Packages that come with R. For a planned runtime: the same base and
-# recommended packages as this one, with base at the planned version and
-# recommended packages of unknown version (any requirement is assumed met).
+# Packages that come with R. Base packages are part of R itself; recommended
+# packages (Matrix, MASS, survival, ...) are bundled with it but can be
+# superseded by a newer version in the library. For a planned runtime: the same
+# packages as this one, with base at the planned version and recommended
+# packages of unknown version (any requirement is assumed met).
 r_packages <- function() {
     ip <- installed.packages(lib.loc = .Library, noCache = TRUE)
     have <- stats::setNames(ip[, "Version"], ip[, "Package"])
     if (nzchar(planned_for)) {
         have[] <- ifelse(ip[, "Priority"] %in% "base", as.character(r_version), NA)
     }
-    have
+    structure(have, recommended = unname(ip[ip[, "Priority"] %in% "recommended", "Package"]))
 }
 
 plan <- function(requested) {
@@ -289,7 +291,9 @@ plan <- function(requested) {
     }
     everything <- package_index(filters = "duplicates")
     system_have <- r_packages()
+    recommended <- attr(system_have, "recommended")
     lib_have <- installed_versions()
+    # The library's own copy of a package comes first, as on R's library path.
     have <- c(lib_have, system_have)
     todo <- character()
     kept <- character()
@@ -315,11 +319,13 @@ plan <- function(requested) {
         }
         # An installed package that a package being installed needs at a newer
         # version is upgraded too (install.packages would otherwise do it
-        # silently, or the new package would fail to load).
+        # silently, or the new package would fail to load). A bundled
+        # recommended package is superseded by a newer copy in the library;
+        # base packages can only change with R itself.
         req <- requirements(db, todo)
         req <- req[req$package %in% kept & nzchar(req$op), , drop = FALSE]
         stale <- unique(req$package[!mapply(satisfies, have[req$package], req$op, req$version)])
-        upgrade <- intersect(stale, names(lib_have))
+        upgrade <- intersect(stale, c(names(lib_have), recommended))
         if (!length(upgrade)) break
         kept <- setdiff(kept, upgrade)
         forced <- c(forced, upgrade)
@@ -339,9 +345,11 @@ plan <- function(requested) {
     }
     compiled <- todo[db[todo, "NeedsCompilation"] %in% "yes"]
     types <- package_types(db, compiled)
+    superseded <- setdiff(intersect(todo, recommended), names(lib_have))
     list(db = db, everything = everything, todo = todo,
          upgrades = stats::setNames(lib_have[intersect(todo, names(lib_have))],
                                     intersect(todo, names(lib_have))),
+         superseded = stats::setNames(system_have[superseded], superseded),
          already = intersect(requested, kept), unavailable = unavailable,
          conflicts = unique(conflicts), compiled = compiled, types = types,
          source_builds = compiled[types[compiled] != "binary"])
@@ -372,6 +380,8 @@ report_plan <- function(p, requested) {
                 else "source build with compiled code"
             } else "R code only"
             role <- if (name %in% names(p$upgrades)) sprintf("  (upgrade from %s)", p$upgrades[[name]])
+                    else if (name %in% names(p$superseded))
+                        sprintf("  (newer than R's bundled %s)", p$superseded[[name]])
                     else if (name %in% requested) "" else "  (dependency)"
             cat(sprintf("  %-24s %-12s %s%s\n", name, p$db[name, "Version"], kind, role))
         }
@@ -382,6 +392,10 @@ report_plan <- function(p, requested) {
         cat("\nThis upgrades packages already in the library, which other code using it\n",
             "will then load. To leave them unchanged, install into a separate library\n",
             "(--library NAME) instead.\n", sep = "")
+    }
+    if (length(p$superseded)) {
+        cat("\nThis installs newer versions of packages bundled with R into the library.\n",
+            "R's own copies stay unchanged; code using this library loads the newer ones.\n", sep = "")
     }
     if (length(p$conflicts)) {
         cat("\nVersion requirements that cannot be met:\n")

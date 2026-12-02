@@ -168,10 +168,10 @@ wrappers never download: a version that isn't installed fails at once.
 `magda-r-runtime remove` keeps the default and any runtime that still has
 package libraries.
 
-| Architecture | Tested R versions              | How                                                    |
-| ------------ | ------------------------------ | ------------------------------------------------------ |
-| arm64        | 4.6.2 (default), 4.5, 4.4, 4.3 | Natively, and in an Agent Sandbox (runc) on minikube   |
-| amd64        | 4.6.2 (default), 4.5, 4.4, 4.3 | Under QEMU 10 emulation only; native amd64 is untested |
+| Architecture | Tested R versions              | How                                                                                       |
+| ------------ | ------------------------------ | ----------------------------------------------------------------------------------------- |
+| arm64        | 4.6.2 (default), 4.5, 4.4, 4.3 | Natively; under gVisor (runsc) in Kubernetes; in an Agent Sandbox (runc) on minikube      |
+| amd64        | 4.6.2 (default), 4.5, 4.4, 4.3 | Under QEMU 10 emulation; natively only the image build's checks of the default R (in CI) |
 
 Each was tested as the runtime user (UID 10001): installing the runtime,
 installing an analysis stack of 44 prebuilt packages, a CSV → model →

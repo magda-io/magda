@@ -7,7 +7,8 @@ set -euo pipefail
 # shellcheck source=r-runtime-lib.sh
 source /usr/local/lib/magda-agent/r-runtime/r-runtime-lib.sh
 
-rig=/usr/local/lib/magda-agent/rig/bin/rig
+# MAGDA_R_RIG replaces rig only in the image tests.
+rig="${MAGDA_R_RIG:-/usr/local/lib/magda-agent/rig/bin/rig}"
 system_ca=/etc/ssl/certs/ca-certificates.crt
 oldest=4.0.0
 
@@ -154,8 +155,9 @@ cmd_plan() { # spec
         echo "R $request resolves to $resolved_version, which is already installed ($MAGDA_R_SELECTED_ID): nothing to download."
         return 0
     fi
-    size="$(curl -sSIL --max-time 30 "$resolved_url" 2>/dev/null |
-        awk 'tolower($1) == "content-length:" { n = $2 } END { gsub(/\r/, "", n); print n }')"
+    # Optional: a failed or slow lookup must not stop the plan.
+    size="$({ curl -sSIL --max-time 30 "$resolved_url" 2>/dev/null || true; } |
+        awk 'tolower($1) == "content-length:" { n = $2 } END { gsub(/\r/, "", n); print n }')" || size=""
     echo "R $request resolves to R $resolved_version (Posit's portable build, installed with rig)."
     if [[ -n $size ]]; then size="$(human_size "$size")"; else size="size unknown: the download host did not answer"; fi
     echo "Download:    $resolved_url ($size)"

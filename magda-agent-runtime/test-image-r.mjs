@@ -759,6 +759,114 @@ try {
     );
 
     await check(
+        "a newer recommended package supersedes R's bundled copy; base packages don't",
+        async () => {
+            const bundled = ok(
+                rscript(["-e", 'cat(packageDescription("spatial")$Version)']),
+                "bundled spatial"
+            ).trim();
+            const repo = {
+                MAGDA_R_REPOSITORY_URL: await repository("repo-bundled", [
+                    await packageDir("spatial", "99.0.0", {
+                        DESCRIPTION: description("spatial", "99.0.0"),
+                        NAMESPACE: "export(sp99)\n",
+                        "R/sp.R": "sp99 <- function() 99\n"
+                    }),
+                    await packageDir("magdatestsp", "1.0.0", {
+                        DESCRIPTION: description(
+                            "magdatestsp",
+                            "1.0.0",
+                            "Imports: spatial (>= 99.0.0)\n"
+                        ),
+                        NAMESPACE: "importFrom(spatial, sp99)\nexport(sp)\n",
+                        "R/sp.R": "sp <- function() sp99()\n"
+                    }),
+                    await packageDir("magdatestbase", "1.0.0", {
+                        DESCRIPTION: description(
+                            "magdatestbase",
+                            "1.0.0",
+                            "Imports: stats (>= 99.0)\n"
+                        ),
+                        NAMESPACE: "export(b1)\n",
+                        "R/b.R": "b1 <- function() 1\n"
+                    })
+                ])
+            };
+            const plan = ok(
+                helper(["plan", "--library", "bundled", "magdatestsp"], repo),
+                "plan over a bundled package"
+            );
+            assert.match(
+                plan,
+                new RegExp(
+                    `spatial\\s+99\\.0\\.0\\s+R code only\\s+\\(newer than R's bundled ${bundled.replaceAll(
+                        ".",
+                        "\\."
+                    )}\\)`
+                )
+            );
+            assert.match(plan, /R's own copies stay unchanged/);
+            ok(
+                helper(
+                    ["install", "--library", "bundled", "magdatestsp"],
+                    repo
+                ),
+                "install over a bundled package"
+            );
+            const versions = (extra) =>
+                ok(
+                    rscript(
+                        ["-e", 'cat(packageDescription("spatial")$Version)'],
+                        extra
+                    ),
+                    "spatial version"
+                ).trim();
+            assert.equal(
+                versions({ R_LIBS_USER: path.join(libraryRoot, "bundled") }),
+                "99.0.0"
+            );
+            assert.equal(versions({}), bundled);
+            const base = helper(
+                ["plan", "--library", "bundled", "magdatestbase"],
+                repo
+            );
+            assert.equal(base.status, 3, base.stdout + base.stderr);
+            assert.match(
+                base.stdout,
+                new RegExp(
+                    `magdatestbase needs stats \\(>= 99\\.0\\), but stats ${expectedR.replaceAll(
+                        ".",
+                        "\\."
+                    )} is part of R itself`
+                )
+            );
+        }
+    );
+
+    await check(
+        "magda-r-runtime plan survives a failed download-size lookup",
+        async () => {
+            // A stand-in rig resolves to a build whose host refuses connections.
+            const fakeRig = path.join(root, "fake-rig");
+            await writeFile(
+                fakeRig,
+                '#!/bin/sh\necho \'[{"version": "9.3.1", "url": "http://127.0.0.1:9/R-9.3.1-manylinux_2_34-arm64.tar.gz"}]\'\n',
+                { mode: 0o755 }
+            );
+            const plan = ok(
+                runtime(["plan", "9.3.1"], { MAGDA_R_RIG: fakeRig }),
+                "plan with an unreachable build host"
+            );
+            assert.match(plan, /R 9\.3\.1 resolves to R 9\.3\.1/);
+            assert.match(
+                plan,
+                /R-9\.3\.1-manylinux_2_34-arm64\.tar\.gz \(size unknown: the download host did not answer\)/
+            );
+            assert.match(plan, /magda-r-runtime install 9\.3\.1/);
+        }
+    );
+
+    await check(
         "a library keeps the repository it was created with",
         async () => {
             const moved = helper(["install", "magdatestr"], {
