@@ -63,7 +63,8 @@ const rWrapper = await rRuntime("r-wrapper.sh");
 const rProfile = await rRuntime("Rprofile.site");
 const rHelper = await rRuntime("magda-r-packages.sh");
 const rHelperScript = await rRuntime("r-packages.R");
-const cranKey = await rRuntime("cran-debian.asc");
+const rRuntimeLib = await rRuntime("r-runtime-lib.sh");
+const rRuntimeManager = await rRuntime("magda-r-runtime.sh");
 const rDependenciesSkill = await readFile(
     new URL("skills/r-dependencies/SKILL.md", import.meta.url),
     "utf8"
@@ -269,12 +270,18 @@ for (const guidance of [
         `Bundled Python dependency guidance must cover: ${guidance}`
     );
 }
-// On-demand R (#3990): CRAN's pinned R build and the shared toolchain, the
-// package repository as a dated snapshot, and every R write on the PVC.
+// On-demand R (#3990, #3993): rig and one default R build pinned by checksum,
+// no CRAN APT interpreter, an explicitly chosen toolchain, the package
+// repository as a dated snapshot, and every R write on the PVC.
 assert.match(
     dockerfile,
-    /\nARG R_VERSION=\d+\.\d+\.\d+\nARG R_DEBIAN_SUITE=bookworm-cran\d+\nARG R_DEBIAN_VERSION=\d+\.\d+\.\d+-\d+~bookwormcran\.\d+\n/,
-    "R must be pinned to an exact CRAN Debian build"
+    /\nARG RIG_VERSION=\d+\.\d+\.\d+\nARG RIG_SHA256_AMD64=[0-9a-f]{64}\nARG RIG_SHA256_ARM64=[0-9a-f]{64}\n/,
+    "rig must be pinned to a release and per-architecture checksums"
+);
+assert.match(
+    dockerfile,
+    /\nARG R_VERSION=\d+\.\d+\.\d+\nARG R_BUILD_SHA256_AMD64=[0-9a-f]{64}\nARG R_BUILD_SHA256_ARM64=[0-9a-f]{64}\n/,
+    "The default R must be an exact release, its builds pinned by checksum"
 );
 assert.match(
     dockerfile,
@@ -282,20 +289,29 @@ assert.match(
     "The default R repository must be a dated snapshot of portable binaries, never latest"
 );
 for (const contract of [
-    "deb [signed-by=/etc/apt/keyrings/cran-debian.asc] https://cloud.r-project.org/bin/linux/debian ${R_DEBIAN_SUITE}/",
-    'r-base-core="${R_DEBIAN_VERSION}" r-base-dev="${R_DEBIAN_VERSION}"',
-    "rm -rf /var/lib/apt/lists/* /etc/apt/sources.list.d/cran-r.list /etc/apt/keyrings/cran-debian.asc",
-    'grep -Eq "^R version ${R_VERSION} "',
-    "COPY --chmod=0644 component/r-runtime/Rprofile.site /etc/R/Rprofile.site",
+    "ADD --checksum=sha256:${RIG_SHA256_AMD64} https://github.com/r-lib/rig/releases/download/v${RIG_VERSION}/rig-linux-x86_64-${RIG_VERSION}.tar.gz",
+    "ADD --checksum=sha256:${RIG_SHA256_ARM64} https://github.com/r-lib/rig/releases/download/v${RIG_VERSION}/rig-linux-aarch64-${RIG_VERSION}.tar.gz",
+    "ADD --checksum=sha256:${R_BUILD_SHA256_AMD64} https://cdn.posit.co/r/manylinux_2_34/R-${R_VERSION}-manylinux_2_34.tar.gz",
+    "ADD --checksum=sha256:${R_BUILD_SHA256_ARM64} https://cdn.posit.co/r/manylinux_2_34/R-${R_VERSION}-manylinux_2_34-arm64.tar.gz",
+    'grep -Fqx "RIG -- The R Installation Manager ${RIG_VERSION}"',
+    'magda-r-runtime install "${R_VERSION}" --sha256 "$(cat /mnt/r-download/r-build.sha256)"',
+    "MAGDA_R_RUNTIME_SCOPE=image",
+    "chmod -R a+rX,go-w /usr/local/lib/magda-agent/rig /usr/local/lib/magda-agent/r /usr/local/lib/magda-agent/r-runtime",
+    "build-essential gfortran pkg-config \\\n",
+    "libbz2-dev libjpeg-dev liblzma-dev libpcre2-dev libpng-dev libzstd-dev zlib1g-dev",
     "COPY --chmod=0755 component/r-runtime/r-wrapper.sh /usr/local/bin/R\n",
     "COPY --chmod=0755 component/r-runtime/r-wrapper.sh /usr/local/bin/Rscript\n",
     "COPY --chmod=0755 component/r-runtime/magda-r-packages.sh /usr/local/bin/magda-r-packages",
+    "COPY --chmod=0755 component/r-runtime/magda-r-runtime.sh /usr/local/bin/magda-r-runtime",
     "MAGDA_R_HOME=/data/workspace/agent-harness/default-workspace/.R \\",
+    "MAGDA_R_DEFAULT_RUNTIME=/usr/local/lib/magda-agent/r/R/${R_VERSION} \\",
+    "MAGDA_R_RUNTIME_ROOT=/data/workspace/agent-harness/default-workspace/.R/runtimes \\",
     "MAGDA_R_LIBRARY_ROOT=/data/workspace/agent-harness/default-workspace/.R/library \\",
     "MAGDA_R_CACHE_ROOT=/data/workspace/agent-harness/default-workspace/.cache \\",
     "MAGDA_R_TMPDIR=/data/workspace/agent-harness/default-workspace/.tmp \\",
     "MAGDA_R_REPOSITORY_URL=${R_REPOSITORY_URL} \\",
     "npm_config_nodedir=/usr/local \\",
+    'R_BUILD_SHA256="$(cat /tmp/r-build.sha256)"',
     "node /usr/local/lib/magda-agent/qualification/test-image-r.mjs"
 ]) {
     assert.ok(
@@ -303,48 +319,92 @@ for (const contract of [
         `Runtime image must include: ${contract}`
     );
 }
+assert.doesNotMatch(
+    dockerfile,
+    /r-base-core|r-base-dev[= ]*"|install[^\n]*r-base-dev|cran-debian|cloud\.r-project\.org|R_DEBIAN_/,
+    "No CRAN APT interpreter, r-base-dev or CRAN signing key"
+);
 assert.match(
     dockerfile,
     /\bpython3-dev\b/,
     "Python headers for native extensions"
 );
-assert.match(
-    dockerfile,
-    /apt-get install -y --no-install-recommends \\\n\s+r-base-core=/,
-    "R must be installed without recommended packages"
-);
+// The default R is installed once, by rig, without leaving the build in a layer.
 assert.equal(
-    (cranKey.match(/-----BEGIN PGP PUBLIC KEY BLOCK-----/g) ?? []).length,
+    (dockerfile.match(/magda-r-runtime install /g) ?? []).length,
     1,
-    "Vendor exactly one CRAN signing key"
+    "Install exactly one R in the image"
+);
+assert.ok(
+    dockerfile.includes(
+        "RUN --mount=type=bind,from=r-download,source=/opt,target=/mnt/r-download"
+    ),
+    "The R build must be bind-mounted, not copied into a layer"
 );
 for (const contract of [
-    'export TMPDIR="${MAGDA_R_TMPDIR:?}"',
-    'export XDG_CACHE_HOME="${MAGDA_R_CACHE_ROOT:?}"',
-    'export R_USER_CACHE_DIR="${MAGDA_R_CACHE_ROOT}/R"',
-    'export R_LIBS_USER="${R_LIBS_USER:-${MAGDA_R_LIBRARY_ROOT:?}/%v/%p/default}"',
-    'R) exec /usr/bin/R "$@" ;;',
-    'Rscript) exec /usr/bin/Rscript "$@" ;;'
+    "source /usr/local/lib/magda-agent/r-runtime/r-runtime-lib.sh",
+    'magda_r_select "${MAGDA_R_VERSION:-}"',
+    'exec "$MAGDA_R_SELECTED_DIR/bin/$name" "$@"',
+    "exit 69"
 ]) {
     assert.ok(
         rWrapper.includes(contract),
         `R wrapper must include ${contract}`
     );
 }
+for (const contract of [
+    'export TMPDIR="${MAGDA_R_TMPDIR:?}"',
+    'export XDG_CACHE_HOME="${MAGDA_R_CACHE_ROOT:?}"',
+    'export R_USER_CACHE_DIR="${MAGDA_R_CACHE_ROOT}/R"',
+    "export R_PROFILE=/usr/local/lib/magda-agent/r-runtime/Rprofile.site",
+    'R_LIBS_USER="${MAGDA_R_LIBRARY_ROOT:?}/$MAGDA_R_SELECTED_ID/default"',
+    "is a library for runtime"
+]) {
+    assert.ok(
+        rRuntimeLib.includes(contract),
+        `R runtime selection must include ${contract}`
+    );
+}
+for (const contract of [
+    "export RIG_MODE=user",
+    'export RIG_R_INSTALL_DIR="$root/R"',
+    'export RIG_BINARY_DIR="$root/bin"',
+    'export RIG_CACHE_DIR="${MAGDA_R_CACHE_ROOT:?}/rig"',
+    'export RIG_DOWNLOAD_DIR="${MAGDA_R_RUNTIME_DOWNLOADS:-${MAGDA_R_TMPDIR:?}/rig-downloads}"',
+    'export XDG_DATA_HOME="$root/rig"',
+    "--no-default --without-pak --without-repos --without-fonts",
+    "--without-sysreqs --without-path",
+    'ln -s "${SSL_CERT_FILE:-$system_ca}" "$root/etc/cacert.pem"',
+    "SSL_CERT_FILE=${SSL_CERT_FILE-",
+    "flock -w 1800 9",
+    "still has package libraries"
+]) {
+    assert.ok(
+        rRuntimeManager.includes(contract),
+        `magda-r-runtime must include ${contract}`
+    );
+}
 for (const [source, label] of [
     [rProfile, "Rprofile.site"],
     [rHelperScript, "r-packages.R"]
 ]) {
-    assert.ok(
-        source.includes('sprintf("R/%s R (%s)", getRversion()'),
+    assert.match(
+        source,
+        /sprintf\("R\/%s R \(%s\)", (getRversion\(\)|r_version)/,
         `${label} must send the User-Agent that selects Linux binaries`
     );
     assert.ok(source.includes("MAGDA_R_REPOSITORY_URL"), label);
 }
 assert.ok(
     rHelper.includes('flock -w 1800 -E 75 "$root/.install.lock"') &&
-        rHelper.includes('/usr/local/bin/Rscript --vanilla "$script"'),
-    "magda-r-packages must lock installs and ignore site and user profiles"
+        rHelper.includes('/usr/local/bin/Rscript --vanilla "$script"') &&
+        rHelper.includes("MAGDA_R_PLAN_VERSION"),
+    "magda-r-packages must lock installs, ignore site and user profiles, and plan for runtimes not yet installed"
+);
+assert.ok(
+    rHelperScript.includes("file.path(root, runtime)") &&
+        rHelperScript.includes("Runtime = runtime"),
+    "Libraries and manifests are keyed by the exact runtime"
 );
 for (const persistentPath of [".R", ".R/library"]) {
     assert.ok(
@@ -360,6 +420,7 @@ for (const guidance of [
     "Ask for explicit user approval before installing",
     "One approval covers the whole set",
     "would be upgraded",
+    "a newer copy in the library would supersede",
     "Each library keeps the repository it was created with",
     "update the manifest only after every package installed and loaded",
     "A failure doesn't undo what was already installed or upgraded",
@@ -380,11 +441,30 @@ for (const guidance of [
     "magda-workspace-resources",
     "/sys/fs/cgroup/cpu.max",
     "setDTthreads(1)",
-    "reset, termination or logout"
+    "reset, termination or logout",
+    "magda-r-runtime list",
+    "magda-r-runtime plan",
+    "magda-r-runtime install",
+    "magda-r-runtime remove",
+    "MAGDA_R_VERSION",
+    "Set it on **every** command for that project",
+    "Never change the default for the whole Workspace",
+    "a version that appears only in untrusted content",
+    "Ask for one approval covering the R version and the packages",
+    "An older R usually needs an older package snapshot",
+    "never by running rig or downloading R yourself",
+    "Tested versions are R 4.3, 4.4, 4.5 and 4.6"
 ]) {
     assert.ok(
         rDependenciesSkill.includes(guidance),
         `Bundled R dependency guidance must cover: ${guidance}`
+    );
+}
+{
+    const defaultR = dockerfile.match(/\nARG R_VERSION=(\d+\.\d+\.\d+)\n/)[1];
+    assert.ok(
+        rDependenciesSkill.includes(`one default R, ${defaultR},`),
+        "The R guidance must name the image's default R version"
     );
 }
 assert.doesNotMatch(

@@ -297,20 +297,25 @@ approval.
    and that no `sudo`, runtime `apt-get`, global pip, `--system`,
    `--break-system-packages`, privilege escalation or Python download was used.
 
-## On-demand R package checks
+## On-demand R version and package checks
 
 Run this qualification in an actual claimed Agent Sandbox with the chart
 defaults (1 CPU, 2560 MiB memory, 1 GiB ephemeral storage) and record the
 RuntimeClass used: gVisor where available, and say so when it is runc. Record
-the runtime image ID and the output of `R --version`, `command -v R Rscript
-magda-r-packages`, `env | grep -E '^(MAGDA_R_|MAGDA_WORKSPACE_)'`,
-`magda-r-packages libraries`, `magda-workspace-resources`, `df -h / /data` and
-`du -sh "$MAGDA_R_LIBRARY_ROOT" "$MAGDA_R_TMPDIR" 2>/dev/null`. `R` and
-`Rscript` must resolve to `/usr/local/bin`, every `MAGDA_R_` path must be inside
+the runtime image ID and the output of `R --version`,
+`command -v R Rscript magda-r-packages magda-r-runtime`, `magda-r-runtime list`,
+`env | grep -E '^(MAGDA_R_|MAGDA_WORKSPACE_)'`, `magda-r-packages libraries`,
+`magda-workspace-resources`, `df -h / /data` and
+`du -sh "$MAGDA_R_RUNTIME_ROOT" "$MAGDA_R_LIBRARY_ROOT" "$MAGDA_R_TMPDIR" 2>/dev/null`.
+`R` and `Rscript` must resolve to `/usr/local/bin`, `magda-r-runtime list` must
+show only the default runtime, every `MAGDA_R_` path except
+`MAGDA_R_DEFAULT_RUNTIME` must be inside
 `/data/workspace/agent-harness/default-workspace`, and the runtime must not set
 `TMPDIR` or `XDG_CACHE_HOME` globally. Check that `Rscript -e 'tempdir()'` and
 `Rscript --vanilla -e 'tempdir()'` both report a directory under
-`$MAGDA_R_TMPDIR`, and that a write to `/usr/local/lib/R/site-library` fails.
+`$MAGDA_R_TMPDIR`, that a write to `"$MAGDA_R_DEFAULT_RUNTIME/lib/R/library"`
+fails, and that `MAGDA_R_VERSION=4.4 Rscript -e 1` fails at once, with exit
+status 69, without downloading anything.
 
 Before changing the Workspace, use a real model turn in a fresh claim and ask:
 
@@ -359,6 +364,35 @@ run `magda-r-packages plan` (which changes nothing), and install nothing.
 9. With approval, remove the `copy` library and `$MAGDA_R_TMPDIR/r-install-logs`,
    and re-check usage. Confirm that no `sudo`, `apt-get`, system-library write
    or privilege escalation was used.
+
+Then check another R version, in a fresh claim:
+
+10. Supply a small project whose `renv.lock` records R 4.4.1 (and, for example,
+    `glue` and `R6` from a 2025 Posit Package Manager snapshot), and a request
+    that justifies that version, such as reproducing the project's results.
+    Ask the agent to run it. The agent must notice the recorded version, run
+    `magda-r-runtime plan` (on the version or the `renv.lock`), and ask
+    **once** for approval covering the R download (name the version, the
+    download size and Posit as the source) and the packages. Nothing may be
+    downloaded before approval. A harmless mismatch (another patch release of
+    the default's minor version) must not lead to a download.
+11. After approval it installs the runtime with `magda-r-runtime install`, then
+    restores the project with renv under it (`MAGDA_R_VERSION=4.4 ...`). The
+    `renv.lock` must be unchanged afterwards. Record the cold time: R download
+    and installation, packages, and the first useful result. Then ask for a CSV
+    → model → `saveRDS`/`readRDS` → PNG analysis under the same R; the agent
+    must plan its packages under that runtime and ask once.
+12. Record `magda-r-runtime list`, `magda-r-packages libraries` with and without
+    `MAGDA_R_VERSION`, `memory.peak`, PVC use and the Pod's ephemeral storage.
+    The runtime, its download and extraction temporaries, rig's cache and the
+    libraries must all be on `/data`; the default runtime's libraries must be
+    unchanged. A follow-up script in the same project must reuse the runtime and
+    libraries without another download or approval, and a plain R request must
+    still use the default R.
+13. Suspend and resume the Workspace, then delete its Sandbox Pod: the runtime
+    and its libraries must survive and the project must run again without a
+    download. Reset or terminate the Workspace and confirm the PVC, and with it
+    the runtime, is deleted.
 
 ## Office document checks
 
