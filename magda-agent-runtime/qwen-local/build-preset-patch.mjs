@@ -31,12 +31,22 @@ export const QWEN_ENGINE_CONFIG = {
     headroomTokens: 0
 };
 
+// What to do when the pinned DSH's preset no longer has the expected shape:
+// usually after a DSH update.
+export const SHAPE_FIX =
+    "DSH's standard preset (@deepseek-ai/dsh-web-app/presets/standard.patch.yml) has changed shape. " +
+    "Update magda-agent-runtime/qwen-local/build-preset-patch.mjs (and its test in test-runtime.mjs) to the new shape, " +
+    "still replacing only the compaction-basic engine; see docs/docs/architecture/agent-workspace.md, " +
+    '"Qwen models served locally".';
+
+function shapeError(problem) {
+    return new Error(`build-preset-patch: ${problem}. ${SHAPE_FIX}`);
+}
+
 function only(items, predicate, what) {
     const found = items.filter(predicate);
     if (found.length !== 1) {
-        throw new Error(
-            `build-preset-patch: expected exactly one ${what}, found ${found.length}`
-        );
+        throw shapeError(`expected exactly one ${what}, found ${found.length}`);
     }
     return found[0];
 }
@@ -47,9 +57,7 @@ function only(items, predicate, what) {
  */
 export function buildQwenPreset(entries) {
     if (!Array.isArray(entries)) {
-        throw new Error(
-            "build-preset-patch: the stock preset patch is not a list"
-        );
+        throw shapeError("the stock preset patch is not a list");
     }
     const insert = only(
         entries,
@@ -66,9 +74,7 @@ export function buildQwenPreset(entries) {
         )
     );
     if (row.config?.id !== "standard" || !Array.isArray(row.config.plugins)) {
-        throw new Error(
-            "build-preset-patch: preset-standard is not the standard preset"
-        );
+        throw shapeError("preset-standard is not the standard preset");
     }
     const group = only(
         row.config.plugins,
@@ -76,9 +82,7 @@ export function buildQwenPreset(entries) {
         "compaction group"
     );
     if (group.group !== true || !Array.isArray(group.config)) {
-        throw new Error(
-            "build-preset-patch: the compaction row is not a group"
-        );
+        throw shapeError("the compaction row is not a group");
     }
     const engine = only(
         group.config,
@@ -86,8 +90,8 @@ export function buildQwenPreset(entries) {
         "compaction-basic row"
     );
     if (engine.name !== STOCK_ENGINE || engine.config !== undefined) {
-        throw new Error(
-            `build-preset-patch: compaction-basic is no longer the unconfigured ${STOCK_ENGINE}`
+        throw shapeError(
+            `compaction-basic is no longer the unconfigured ${STOCK_ENGINE}`
         );
     }
     engine.name = QWEN_ENGINE;

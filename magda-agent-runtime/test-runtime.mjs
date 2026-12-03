@@ -1308,6 +1308,7 @@ assert.doesNotMatch(
         jsExpr,
         QWEN_ENGINE,
         QWEN_ENGINE_CONFIG,
+        SHAPE_FIX,
         STOCK_ENGINE
     } = await import("./qwen-local/build-preset-patch.mjs");
     const compaction = (engine) => ({
@@ -1386,4 +1387,21 @@ assert.doesNotMatch(
         () => buildQwenPreset([]),
         /exactly one insert of preset-standard/
     );
+    // Each shape failure says what to do, not only what changed.
+    assert.match(
+        SHAPE_FIX,
+        /Update magda-agent-runtime\/qwen-local\/build-preset-patch\.mjs/
+    );
+    for (const broken of [
+        "not a list",
+        [],
+        stock({ id: "compaction-other", name: STOCK_ENGINE }),
+        stock({ id: "compaction-basic", name: STOCK_ENGINE, config: {} })
+    ]) {
+        assert.throws(
+            () => buildQwenPreset(broken),
+            (error) => error.message.endsWith(SHAPE_FIX),
+            "A preset shape failure must end with the fix"
+        );
+    }
 }
