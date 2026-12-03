@@ -34,4 +34,16 @@ for (const [name, expected, override] of [
     assert.equal(overrides[name], override, `${name} override`);
 }
 NODE
-printf 'LLM metering defaults, fractional factor and zero overrides passed\n'
+# The bundled LiteLLM idles at about 0.9-1 GB: its defaults must reserve that
+# and leave headroom (#4004).
+helm template qualification "$chart" --namespace qualification \
+    --set global.llmServices.enabled=true \
+    --show-only charts/llm-services/charts/litellm/templates/deployment.yaml >"$tmp/litellm.yaml"
+node - "$tmp/litellm.yaml" <<'NODE'
+const assert = require("assert/strict");
+const text = require("fs").readFileSync(process.argv[2], "utf8");
+const block = text.slice(text.indexOf("resources:"));
+assert.match(block, /limits:[\s\S]*?memory: 2Gi/, "LiteLLM memory limit");
+assert.match(block, /requests:[\s\S]*?memory: 1Gi/, "LiteLLM memory request");
+NODE
+printf 'LLM metering defaults, fractional factor and zero overrides and LiteLLM resource defaults passed\n'
