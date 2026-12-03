@@ -528,8 +528,13 @@ try {
             root,
             "workspace/agent-harness/default-workspace/.venvs"
         ),
-        UV_PYTHON_DOWNLOADS: "never",
-        UV_PYTHON_PREFERENCE: "only-system",
+        UV_PYTHON_INSTALL_DIR: path.join(
+            root,
+            "workspace/agent-harness/default-workspace/.python"
+        ),
+        UV_PYTHON_INSTALL_BIN: "0",
+        UV_PYTHON_DOWNLOADS: "manual",
+        UV_PYTHON_PREFERENCE: "system",
         PIP_REQUIRE_VIRTUALENV: "true",
         MAGDA_R_HOME: path.join(
             root,

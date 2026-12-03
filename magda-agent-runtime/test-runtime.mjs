@@ -188,8 +188,10 @@ for (const persistentEnvironment of [
     "PIP_CACHE_DIR=/data/workspace/agent-harness/default-workspace/.cache/pip",
     "MAGDA_PYTHON_TMPDIR=/data/workspace/agent-harness/default-workspace/.tmp",
     "MAGDA_PYTHON_VENV_ROOT=/data/workspace/agent-harness/default-workspace/.venvs",
-    "UV_PYTHON_DOWNLOADS=never",
-    "UV_PYTHON_PREFERENCE=only-system",
+    "UV_PYTHON_INSTALL_DIR=/data/workspace/agent-harness/default-workspace/.python",
+    "UV_PYTHON_INSTALL_BIN=0",
+    "UV_PYTHON_DOWNLOADS=manual",
+    "UV_PYTHON_PREFERENCE=system",
     "PIP_REQUIRE_VIRTUALENV=true"
 ]) {
     assert.ok(
@@ -202,6 +204,41 @@ assert.doesNotMatch(
     /--break-system-packages|(?<!uv )pip install(?! -g)|uv python install|uv pip install[^\n]*--system/,
     "The image build must not modify or replace Debian's system Python"
 );
+// On-demand interpreters (#3992): uv downloads one only when asked (manual),
+// prefers Debian's Python whenever it satisfies a request (system), and keeps
+// installs on the PVC without executable links. The Office payload still
+// installs with downloads disabled.
+assert.doesNotMatch(
+    dockerfile,
+    /UV_PYTHON_DOWNLOADS=automatic|UV_PYTHON_PREFERENCE=(?:managed|only-managed)|UV_PYTHON_INSTALL_MIRROR=/,
+    "Interpreters must never be downloaded implicitly or preferred over the system Python"
+);
+assert.match(
+    dockerfile,
+    /UV_PYTHON_DOWNLOADS=never UV_NO_CACHE=1 \/usr\/local\/lib\/magda-agent\/uv pip install/
+);
+assert.match(
+    dockerfile,
+    /COPY --chmod=0755 component\/python-runtime\/magda-python-runtime\.py \/usr\/local\/bin\/magda-python-runtime\n/
+);
+assert.match(
+    dockerfile,
+    /\nARG PYTHON_TEST_BUILD=\d{8}\nARG PYTHON_TEST_VERSION_A=3\.\d+\.\d+\nARG PYTHON_TEST_VERSION_B=3\.\d+\.\d+\n(?:ARG PYTHON_TEST_SHA256_[AB]_(?:AMD64|ARM64)=[0-9a-f]{64}\n){4}/,
+    "The test interpreters must be exact builds pinned by checksum"
+);
+for (const contract of [
+    "ADD --checksum=sha256:${PYTHON_TEST_SHA256_A_AMD64} https://github.com/astral-sh/python-build-standalone/releases/download/${PYTHON_TEST_BUILD}/cpython-${PYTHON_TEST_VERSION_A}%2B${PYTHON_TEST_BUILD}-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz",
+    "ADD --checksum=sha256:${PYTHON_TEST_SHA256_B_ARM64} https://github.com/astral-sh/python-build-standalone/releases/download/${PYTHON_TEST_BUILD}/cpython-${PYTHON_TEST_VERSION_B}%2B${PYTHON_TEST_BUILD}-aarch64-unknown-linux-gnu-install_only_stripped.tar.gz",
+    "RUN --mount=type=bind,from=python-test-download,source=/opt/python-mirror,target=/tmp/python-mirror",
+    "node /usr/local/lib/magda-agent/qualification/test-image-python.mjs"
+]) {
+    assert.ok(
+        dockerfile.includes(contract),
+        `Dockerfile must include ${contract}`
+    );
+}
+// The test interpreters are bind-mounted into the test step only, never copied.
+assert.doesNotMatch(dockerfile, /COPY --from=python-test/);
 // The only build-time Python install targets the Office payload venv.
 assert.deepEqual(
     [...dockerfile.matchAll(/uv pip install \\\n\s+--python "([^"]+)"/g)].map(
@@ -236,11 +273,31 @@ for (const persistentPath of [".cache/uv", ".cache/pip", ".tmp", ".venvs"]) {
         `Runtime startup must initialise ${persistentPath}`
     );
 }
+assert.ok(
+    entrypoint.includes('"${UV_PYTHON_INSTALL_DIR}"') &&
+        bootstrap.includes('path.join(managedWorkspace, ".python")'),
+    "Fresh and existing Workspaces must both get the interpreter directory"
+);
 for (const guidance of [
     "Ask for explicit user approval",
     "does not create or claim a technical enforcement boundary",
     "uv venv --python /usr/bin/python3",
     "uv sync --locked",
+    "magda-python-runtime list",
+    "magda-python-runtime plan",
+    "magda-python-runtime install <exact version>",
+    "magda-python-runtime remove <exact version>",
+    "One approval covers the interpreter and the packages",
+    "uv pip compile --python-version <exact version>",
+    "both its `.python-version` and its `requires-python`",
+    "can't be read",
+    "UV_PYTHON_DOWNLOADS=manual",
+    "UV_PYTHON_PREFERENCE=system",
+    "$UV_PYTHON_INSTALL_DIR",
+    "refuses pre-releases",
+    "Don't run `uv python install`",
+    "Don't silently relax or rewrite a project's requirements",
+    "Record the interpreter with the work",
     "/usr/bin/python3 -m venv",
     'XDG_CACHE_HOME="$MAGDA_PYTHON_CACHE_ROOT"',
     "MAGDA_WORKSPACE_CPU_LIMIT",
@@ -270,6 +327,13 @@ for (const guidance of [
         `Bundled Python dependency guidance must cover: ${guidance}`
     );
 }
+// The old blanket prohibition is gone: interpreters are installed only through
+// the helper, never implicitly.
+assert.doesNotMatch(
+    pythonDependenciesSkill,
+    /Do not override them or run `uv python install`|UV_PYTHON_DOWNLOADS=never|only-system/,
+    "The Python guidance must describe the interpreter workflow, not forbid it"
+);
 // On-demand R (#3990, #3993): rig and one default R build pinned by checksum,
 // no CRAN APT interpreter, an explicitly chosen toolchain, the package
 // repository as a dated snapshot, and every R write on the PVC.

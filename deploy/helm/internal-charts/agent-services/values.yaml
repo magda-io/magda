@@ -50,6 +50,15 @@ runtime:
     # fast, while a source-only mirror compiles each package and is much slower.
     # Existing R libraries keep the repository they were created with.
     repositoryUrl: ""
+  python:
+    # -- Mirror of python-build-standalone releases for on-demand Python
+    # interpreters in Workspaces (uv's UV_PYTHON_INSTALL_MIRROR): a base URL
+    # under which `<build>/<file>` are the release assets, as on
+    # https://github.com/astral-sh/python-build-standalone/releases/download.
+    # Empty downloads from releases.astral.sh, falling back to github.com. For
+    # restricted egress, mirror the builds of the runtime image's uv version;
+    # uv still verifies each download's SHA-256.
+    interpreterMirrorUrl: ""
 
 # runc is intended for trusted local development. Use gvisor or kata for
 # production after qualifying the selected RuntimeClass on the target cluster.

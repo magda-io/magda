@@ -300,6 +300,8 @@ for runtime in runc gvisor kata; do
     done
     # By default the runtime image's dated R package snapshot applies.
     if grep -q 'MAGDA_R_REPOSITORY_URL' <<<"$sandbox_template"; then refuted $LINENO; fi
+    # ...and uv's default interpreter download source.
+    if grep -q 'UV_PYTHON_INSTALL_MIRROR' <<<"$sandbox_template"; then refuted $LINENO; fi
     grep -q 'Kubernetes Agent Sandbox v1beta1 extension APIs are unavailable' "$tmp/$runtime.yaml"
     grep -q '^    type: Recreate$' "$tmp/$runtime.yaml"
     if [[ "$runtime" == runc ]]; then
@@ -338,6 +340,14 @@ render "$tmp/r-repository.yaml" magda test \
     --set agent-services.runtime.r.repositoryUrl=https://cran-mirror.example.test/bin/linux
 r_sandbox="$(resources_of_kind SandboxTemplate "$tmp/r-repository.yaml")"
 grep -q '{name: MAGDA_R_REPOSITORY_URL, value: "https://cran-mirror.example.test/bin/linux"}' <<<"$r_sandbox"
+
+# An operator's python-build-standalone mirror reaches the Workspace container.
+render "$tmp/python-mirror.yaml" magda test \
+    --set global.agentWorkspace.enabled=true \
+    --set global.llmServices.enabled=true \
+    --set agent-services.runtime.python.interpreterMirrorUrl=https://python-mirror.example.test/pbs
+python_sandbox="$(resources_of_kind SandboxTemplate "$tmp/python-mirror.yaml")"
+grep -q '{name: UV_PYTHON_INSTALL_MIRROR, value: "https://python-mirror.example.test/pbs"}' <<<"$python_sandbox"
 
 # The Sandbox uses the same internal/model gateway override as Agent Manager.
 # This allows browser-facing DSH_PUBLIC_URL to retain a host-mapped local port
