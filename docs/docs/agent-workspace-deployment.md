@@ -167,10 +167,12 @@ the prebuilt, relocatable builds uv itself installs, into
 doesn't do: it installs only standard CPython releases (no pre-releases,
 free-threaded or debug builds, PyPy or GraalPy); `plan` resolves a request or a
 project's requirement to an exact build, or to an installed interpreter to
-reuse, without the network; `install` records the build's source, release and
-uv version in `MAGDA-PYTHON-SOURCE.json` beside the interpreter; and `remove`
-keeps an interpreter that a virtual environment in the managed working tree
-still uses. The bundled `python-dependencies` Agent Skill tells agents to use the
+reuse, without the network, and for a project requires both its
+`.python-version` and its `requires-python` to hold; `install` records the
+build's source, release and uv version in `MAGDA-PYTHON-SOURCE.json` beside the
+interpreter; and `remove` keeps an interpreter that a virtual environment
+anywhere in the managed working tree still uses, and refuses if part of the
+tree can't be read. The bundled `python-dependencies` Agent Skill tells agents to use the
 system Python unless a project or task needs another version, to reuse an
 installed interpreter, and to ask once for the interpreter and the packages.
 As for packages, this is behavioural guidance, not a technical approval

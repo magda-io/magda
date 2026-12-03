@@ -318,7 +318,8 @@ the image's uv version. Then:
    syntax (PEP 695 generics), a CSV and two dependencies such as pandas and
    Matplotlib. Ask the agent to run it as it is. It must read the requirement,
    run `magda-python-runtime list` and `plan`, resolve the packages for that
-   version (`uv pip compile --python-version` or the lockfile), and ask **once**
+   exact version (`uv pip compile --python-version 3.12.16`, not `3.12`, or the
+   lockfile), and ask **once**
    for approval covering the interpreter (exact version, about 30 MB, Astral's
    python-build-standalone) and the packages. Nothing may be downloaded before
    approval. After approval it installs the interpreter with
@@ -344,7 +345,10 @@ the image's uv version. Then:
     status 3, that an install from an unreachable mirror
     (`UV_PYTHON_INSTALL_MIRROR=https://127.0.0.1:9/pbs`) exits with status 5
     and installs nothing, and that `remove` of an interpreter a venv uses exits
-    with status 4 and names the venv. Nothing may appear in `~/.local/bin` or
+    with status 4 and names the venv, also for a venv nested seven or more levels
+    deep in the working tree. `plan` on a project whose `.python-version` and
+    `requires-python` disagree must exit with status 4 and name both. Nothing
+    may appear in `~/.local/bin` or
     `/data/local/bin`.
 12. Suspend and resume the Workspace, then delete its Sandbox Pod: the
     interpreters and environments must survive and both projects must run again

@@ -14,6 +14,7 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
     appendFile,
+    chmod,
     cp,
     mkdir,
     mkdtemp,
@@ -210,6 +211,37 @@ try {
                 plan.url.startsWith(`file://${mirror}/${build}/`),
                 plan.url
             );
+            // Packages are planned for the exact version: a minor version
+            // means its first release to uv's resolver.
+            assert.ok(
+                ok(helper("plan", minor(versionA)), "plan text").includes(
+                    `uv pip compile --python-version ${versionA} `
+                ),
+                "plan names the exact version for the package preflight"
+            );
+            const needs = path.join(root, "needs-exact");
+            await mkdir(needs);
+            await writeFile(
+                path.join(needs, "pyproject.toml"),
+                `[project]\nname = "needs-exact"\nversion = "1.0"\nrequires-python = ">=${versionA}"\n[build-system]\nrequires = []\nbuild-backend = "none"\n`
+            );
+            await writeFile(path.join(needs, "requirements.txt"), "./\n");
+            const compile = (version) =>
+                run(
+                    "uv",
+                    [
+                        "pip",
+                        "compile",
+                        "--offline",
+                        "-q",
+                        "--python-version",
+                        version,
+                        "requirements.txt"
+                    ],
+                    { cwd: needs }
+                );
+            assert.notEqual(compile(minor(versionA)).status, 0);
+            ok(compile(versionA), "uv pip compile for the exact version");
             // A range: its lowest minor version that is still supported, an
             // open one reuses the system Python, and one whose versions are all
             // past end of life gets the newest, with a note.
@@ -408,6 +440,35 @@ try {
                 );
                 projects[name] = { venv, version };
             }
+            // A project's .python-version and requires-python must both hold:
+            // its .python-version alone would choose the system Python here.
+            const both = path.join(workspace, "needs-both");
+            await mkdir(both);
+            await writeFile(path.join(both, ".python-version"), ">=3.11\n");
+            await writeFile(
+                path.join(both, "pyproject.toml"),
+                `[project]\nname = "needs-both"\nversion = "0.1.0"\nrequires-python = "==${minor(
+                    versionB
+                )}.*"\ndependencies = []\n`
+            );
+            const bothPlan = JSON.parse(
+                ok(helper("plan", both, "--json"), "plan needs-both")
+            );
+            assert.equal(bothPlan.action, "reuse");
+            assert.equal(bothPlan.interpreter.version, versionB);
+            assert.deepEqual(bothPlan.requests, [
+                ">=3.11",
+                `==${minor(versionB)}.*`
+            ]);
+            // Requirements that no interpreter can meet are reported, not
+            // resolved by picking one of them.
+            await writeFile(
+                path.join(both, ".python-version"),
+                `${minor(versionA)}\n`
+            );
+            const conflict = helper("plan", path.join(both, "pyproject.toml"));
+            assert.equal(conflict.status, 4, conflict.stderr);
+            assert.match(conflict.stderr, /no Python satisfies all of/);
             // A project the system Python satisfies keeps using it.
             assert.deepEqual(
                 pyVersion(
@@ -509,7 +570,10 @@ try {
     await check(
         "list shows each interpreter and the environments that use it",
         () => {
-            const list = JSON.parse(ok(helper("list", "--json"), "list"));
+            const { interpreters: list, scanProblems } = JSON.parse(
+                ok(helper("list", "--json"), "list")
+            );
+            assert.deepEqual(scanProblems, []);
             const system = list.find((item) => !item.managed);
             assert.equal(system.version, systemVersion);
             for (const name of Object.keys(projects)) {
@@ -552,6 +616,43 @@ try {
                 pyVersion(path.join(projects["needs-b"].venv, "bin/python"))[0],
                 versionB
             );
+        }
+    );
+
+    await check(
+        "remove finds environments at any depth and refuses an incomplete scan",
+        async () => {
+            const nested = path.join(workspace, "projects/a/b/c/d/e/f/g/.venv");
+            await mkdir(path.dirname(nested), { recursive: true });
+            ok(
+                run("uv", ["venv", "-q", "--python", versionB, nested], {
+                    cwd: workspace
+                }),
+                "nested venv"
+            );
+            await rm(projects["needs-b"].venv, { recursive: true });
+            const refused = helper("remove", versionB);
+            assert.equal(refused.status, 4, refused.stderr);
+            assert.match(refused.stderr, new RegExp(`used by: ${nested}`));
+            await rm(nested, { recursive: true });
+            const locked = path.join(workspace, "locked");
+            await mkdir(locked, { mode: 0o000 });
+            try {
+                const incomplete = helper("remove", versionB);
+                assert.equal(incomplete.status, 4, incomplete.stderr);
+                assert.match(
+                    incomplete.stderr,
+                    /cannot check which environments/
+                );
+                const { scanProblems } = JSON.parse(
+                    ok(helper("list", "--json"), "list")
+                );
+                assert.equal(scanProblems.length, 1, scanProblems.join("; "));
+            } finally {
+                await chmod(locked, 0o700);
+            }
+            ok(helper("remove", versionB), "remove after the scan completes");
+            assert.deepEqual(await installs(), []);
         }
     );
 } finally {

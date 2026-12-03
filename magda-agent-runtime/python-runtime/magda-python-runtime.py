@@ -29,13 +29,16 @@ Commands:
   install VERSION        Download and install an exact CPython release (as shown
                          by plan) into this Workspace's storage. Ask the user
                          first: it downloads about 30 MB.
-  remove VERSION         Remove a downloaded interpreter that no environment uses.
+  remove VERSION         Remove a downloaded interpreter that no environment in
+                         the managed working tree uses. Refuses if any part of
+                         the tree can't be checked.
 
 REQUEST is a version (3.12), an exact version (3.12.16), a range (">=3.12" or
 ">=3.10,<3.13"), or a project: a directory, pyproject.toml or .python-version
-file (its .python-version, else its requires-python). An installed interpreter
-that satisfies it is reused; otherwise a range resolves to the newest release of
-its lowest minor version that is still supported (">=3.12" gives 3.12.x).
+file. A project's .python-version and requires-python must both be satisfied.
+An installed interpreter that satisfies the request is reused; otherwise a range
+resolves to the newest release of its lowest minor version that is still
+supported (">=3.12" gives 3.12.x). Plan packages for the exact version shown.
 
 Select an interpreter with uv itself, for example
   uv venv --python 3.12 "$MAGDA_PYTHON_VENV_ROOT/<purpose>"
@@ -131,35 +134,40 @@ def hosts():
     return DOWNLOAD_HOSTS
 
 
-def read_request(spec):
-    """A uv version request, and where it came from."""
-    path = spec
-    if os.path.isdir(path):
-        for name in (".python-version", "pyproject.toml"):
-            if os.path.isfile(os.path.join(path, name)):
-                path = os.path.join(path, name)
-                break
-        else:
-            raise Failure(4, f"{spec} has no .python-version or pyproject.toml")
-    if os.path.isfile(path):
-        if os.path.basename(path) == "pyproject.toml":
-            import tomllib
+def read_requests(spec):
+    """The version requests that SPEC makes: [(request, origin)].
 
-            try:
-                with open(path, "rb") as file:
-                    project = tomllib.load(file).get("project", {})
-            except (OSError, tomllib.TOMLDecodeError) as cause:
-                raise Failure(4, f"cannot read {path}: {cause}")
-            request = project.get("requires-python")
-            if not request:
-                raise Failure(4, f"{path} declares no requires-python")
-            return request.strip(), f"{path} requires Python {request.strip()}"
-        with open(path, encoding="utf-8") as file:
+    A project (a directory, or its pyproject.toml or .python-version) makes up
+    to two: uv picks the interpreter its .python-version names, and refuses one
+    that doesn't also satisfy its requires-python, so both must hold."""
+    if not (os.path.isdir(spec) or os.path.isfile(spec)):
+        return [(spec.strip(), None)]
+    directory = spec if os.path.isdir(spec) else os.path.dirname(spec) or "."
+    if os.path.isfile(spec) and os.path.basename(spec) not in (".python-version", "pyproject.toml"):
+        raise Failure(4, f"{spec} is not a project directory, pyproject.toml or .python-version file")
+    requests = []
+    version_file = os.path.join(directory, ".python-version")
+    if os.path.isfile(version_file):
+        with open(version_file, encoding="utf-8") as file:
             lines = [line.strip() for line in file if line.strip() and not line.startswith("#")]
         if not lines:
-            raise Failure(4, f"{path} names no Python version")
-        return lines[0], f"{path} names Python {lines[0]}"
-    return spec.strip(), None
+            raise Failure(4, f"{version_file} names no Python version")
+        requests.append((lines[0], f"{version_file} names Python {lines[0]}"))
+    pyproject = os.path.join(directory, "pyproject.toml")
+    if os.path.isfile(pyproject):
+        import tomllib
+
+        try:
+            with open(pyproject, "rb") as file:
+                project = tomllib.load(file).get("project", {})
+        except (OSError, tomllib.TOMLDecodeError) as cause:
+            raise Failure(4, f"cannot read {pyproject}: {cause}")
+        request = (project.get("requires-python") or "").strip()
+        if request:
+            requests.append((request, f"{pyproject} requires Python {request}"))
+    if not requests:
+        raise Failure(4, f"{directory} has no .python-version and its pyproject.toml declares no requires-python")
+    return requests
 
 
 def check_request(request):
@@ -174,33 +182,49 @@ def check_request(request):
     return plain
 
 
+# Directories of the managed working tree that hold the helper's and uv's own
+# files, never a user's environment.
+OWN_DIRECTORIES = {".python", ".cache", ".tmp", ".R"}
+
+
 def environments():
-    """Virtual environments in the managed working tree: (path, interpreter home)."""
+    """Virtual environments in the managed working tree, and what the scan
+    couldn't read: ([(path, interpreter home)], [problem]).
+
+    Agent commands can create environments only in the managed working tree,
+    so the scan covers all of it, at any depth. An unreadable directory or
+    pyvenv.cfg is reported, never skipped: remove must not treat an interpreter
+    as unused when the scan is incomplete."""
     venv_root = os.environ.get("MAGDA_PYTHON_VENV_ROOT")
-    roots = [r for r in (venv_root, os.path.dirname(venv_root) if venv_root else None) if r]
-    skip = {".python", ".cache", ".tmp", ".R", ".git", "node_modules", "__pycache__"}
-    found = {}
-    for root in roots:
-        base_depth = root.rstrip("/").count("/")
-        for directory, subdirs, files in os.walk(root):
+    if not venv_root:
+        raise Failure(78, "MAGDA_PYTHON_VENV_ROOT is not set")
+    found, problems = {}, []
+
+    def unreadable(error):
+        problems.append(f"{error.filename}: {error.strerror}")
+
+    for root in dict.fromkeys((venv_root, os.path.dirname(venv_root))):
+        for directory, subdirs, files in os.walk(root, onerror=unreadable):
             if "pyvenv.cfg" in files:
+                config = os.path.join(directory, "pyvenv.cfg")
                 home = None
                 try:
-                    with open(os.path.join(directory, "pyvenv.cfg"), encoding="utf-8") as file:
+                    with open(config, encoding="utf-8") as file:
                         for line in file:
                             key, _, value = line.partition("=")
                             if key.strip() == "home":
                                 home = value.strip()
-                except OSError:
-                    pass
+                except OSError as error:
+                    problems.append(f"{config}: {error.strerror}")
                 if home:
                     found[os.path.realpath(directory)] = os.path.realpath(home)
+                elif not problems or not problems[-1].startswith(config):
+                    problems.append(f"{config}: names no interpreter (home)")
                 subdirs[:] = []
                 continue
-            subdirs[:] = [d for d in subdirs if d not in skip]
-            if directory.count("/") - base_depth >= 6:
-                subdirs[:] = []
-    return sorted(found.items())
+            if directory == root:
+                subdirs[:] = [d for d in subdirs if d not in OWN_DIRECTORIES]
+    return sorted(found.items()), problems
 
 
 def installed():
@@ -235,14 +259,14 @@ def installed():
         else:
             item["source"] = "the runtime image (Debian package python3)"
         result.append(item)
-    envs = environments()
+    envs, problems = environments()
     for item in result:
         item["environments"] = [
             path for path, home in envs
             if home == os.path.dirname(item["executable"])
             or (item["managed"] and home.startswith(item["prefix"] + os.sep))
         ]
-    return sorted(result, key=lambda i: (i["managed"], version_key(i["version"])))
+    return sorted(result, key=lambda i: (i["managed"], version_key(i["version"]))), problems
 
 
 def read_text(path):
@@ -275,9 +299,9 @@ def end_of_life(version):
 
 
 def cmd_list(args):
-    items = installed()
+    items, problems = installed()
     if "--json" in args:
-        print(json.dumps(items, indent=2))
+        print(json.dumps({"interpreters": items, "scanProblems": problems}, indent=2))
         return 0
     print(f"{'VERSION':<9} {'SOURCE':<11} {'BUILD':<9} ENVIRONMENTS")
     for item in items:
@@ -285,6 +309,8 @@ def cmd_list(args):
         envs = ", ".join(item["environments"]) or "none"
         print(f"{item['version']:<9} {kind:<11} {item.get('build') or '-':<9} {envs}")
         print(f"          {item['executable']}")
+    for problem in problems:
+        print(f"warning: environments not checked: {problem}")
     print()
     print("Select one with uv's --python, e.g. uv venv --python 3.12 \"$MAGDA_PYTHON_VENV_ROOT/<purpose>\"")
     return 0
@@ -306,34 +332,59 @@ def choose(matches):
     )
 
 
-def plan(spec):
-    request, origin = read_request(spec)
-    request = check_request(request)
+def installed_keys(request):
     try:
-        found = uv_json("python", "list", "--only-installed", request)
+        return {e["key"] for e in uv_json("python", "list", "--only-installed", request)}
     except Failure as failure:
         if "Invalid version request" in str(failure):
             raise Failure(3, f"Python {request} is not offered: {str(failure).splitlines()[-1].removeprefix('error: ')}")
         raise
-    candidates = [i for i in installed() if i["key"] in {e["key"] for e in found}]
-    result = {"request": request, "origin": origin}
+
+
+def no_download(request, everything):
+    """Why no supported build satisfies one request."""
+    if any(not is_final(e["version"]) for e in everything):
+        return Failure(3, f"Python {request} exists only as a pre-release; this Workspace downloads only {SUPPORTED}")
+    if everything:
+        return Failure(3, f"Python {request} is available only as builds this Workspace does not support; it downloads {SUPPORTED}")
+    newest = downloads(">=3")[0]
+    latest = max((e["version"] for e in newest), key=version_key, default="none")
+    return Failure(
+        3,
+        f"uv {uv_version()} has no CPython build matching '{request}' for {arch()} Linux "
+        f"(its newest is {latest}). A Python release newer than uv's catalogue needs a newer uv in the runtime image.",
+    )
+
+
+def plan(spec):
+    requests = [(check_request(request), origin) for request, origin in read_requests(spec)]
+    names = [request for request, _ in requests]
+    result = {
+        "request": " and ".join(names),
+        "requests": names,
+        "origin": "; ".join(origin for _, origin in requests if origin) or None,
+    }
+    # An interpreter must satisfy every request (a project's .python-version
+    # and its requires-python).
+    keys = [installed_keys(request) for request in names]
+    common = set.intersection(*keys)
+    candidates = [i for i in installed()[0] if i["key"] in common]
     if candidates:
         system = [c for c in candidates if not c["managed"]]
         chosen = system[0] if system else max(candidates, key=lambda c: version_key(c["version"]))
         result.update(action="reuse", interpreter=chosen)
         return result
-    matches, everything = downloads(request)
+    found = [downloads(request) for request in names]
+    matching = set.intersection(*({e["key"] for e in standard} for standard, _ in found))
+    matches = [e for e in found[0][0] if e["key"] in matching]
     if not matches:
-        if any(not is_final(e["version"]) for e in everything):
-            raise Failure(3, f"Python {request} exists only as a pre-release; this Workspace downloads only {SUPPORTED}")
-        if everything:
-            raise Failure(3, f"Python {request} is available only as builds this Workspace does not support; it downloads {SUPPORTED}")
-        newest = downloads(">=3")[0]
-        latest = max((e["version"] for e in newest), key=version_key, default="none")
+        for request, request_keys, (standard, everything) in zip(names, keys, found):
+            if not standard and not request_keys:
+                raise no_download(request, everything)
         raise Failure(
-            3,
-            f"uv {uv_version()} has no CPython build matching '{request}' for {arch()} Linux "
-            f"(its newest is {latest}). A Python release newer than uv's catalogue needs a newer uv in the runtime image.",
+            4,
+            "no Python satisfies all of: " + "; ".join(origin or request for request, origin in requests)
+            + ". The project's requirements conflict; tell the user rather than choosing one.",
         )
     chosen = choose(matches)
     result.update(
@@ -376,12 +427,12 @@ def cmd_plan(args):
     print()
     print(f"Installing it needs the user's approval. Then: magda-python-runtime install {result['version']}")
     print("Plan the packages for it before asking, so one approval covers both: read the project's uv.lock, or resolve")
-    print(f"its requirements with uv pip compile --python-version {minor_of(result['version'])} <requirements> (installs nothing).")
+    print(f"its requirements for this exact version with uv pip compile --python-version {result['version']} <requirements> (installs nothing).")
     return 0
 
 
 def find_managed(version):
-    for item in installed():
+    for item in installed()[0]:
         if item["managed"] and (item["version"] == version or item["key"] == version):
             return item
     return None
@@ -446,11 +497,18 @@ def cmd_install(args):
 def cmd_remove(args):
     if len(args) != 1:
         raise Failure(64, "remove needs one exact VERSION, such as 3.12.16")
-    item = find_managed(args[0])
+    items, problems = installed()
+    item = next((i for i in items if i["managed"] and args[0] in (i["version"], i["key"])), None)
     if not item:
-        if any(i["version"] == args[0] for i in installed()):
+        if any(i["version"] == args[0] for i in items):
             raise Failure(4, f"Python {args[0]} is the image's system Python and cannot be removed")
         raise Failure(4, f"no downloaded Python {args[0]} is installed (see magda-python-runtime list)")
+    if problems:
+        raise Failure(
+            4,
+            f"cannot check which environments use Python {item['version']}, so it was not removed: "
+            + "; ".join(problems),
+        )
     if item["environments"]:
         raise Failure(
             4,
