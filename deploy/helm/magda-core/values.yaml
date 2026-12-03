@@ -79,8 +79,12 @@ global:
       # and compaction, and the plugin's context compaction. `{}` takes the
       # plugin's defaults: `{dialect: omlx, thinkingBudgets: {low: 2048,
       # medium: 4096, xhigh: 8192}, compactThresholdPct: 80, summaryMaxTokens:
-      # 24576}`. `reasoningEfforts` may then declare only `off`, `low`,
-      # `medium` and `xhigh`. See the Agent Workspace deployment guide.
+      # 24576, summarize: {images: strip, keepTurns: 5, toolChars: 2000,
+      # capRatio: 0.75}}`. `reasoningEfforts` may then declare only `off`,
+      # `low`, `medium` and `xhigh`, and `maxTokens` plus a quarter of it must
+      # fit in the window above `compactThresholdPct`. Give a local model's
+      # route `providerParams.keepalive_seconds` so long prompt reads don't
+      # time out. See the Agent Workspace deployment guide.
       # @default -- `null` (off)
       qwenLocal: null
     # -- More models LLM Services serves, each an entry with the same fields

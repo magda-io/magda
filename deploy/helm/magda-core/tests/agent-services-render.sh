@@ -216,15 +216,19 @@ expect_model "$tmp/capabilities.yaml" 'm.contextWindow === 200000 && m.maxTokens
 qwen_args=("${model_args[@]}"
     --set global.llmServices.defaultModel.providerModel=openai/Qwen3.8-27B-oQ8e-mtp
     --set global.llmServices.defaultModel.contextWindow=131072
-    --set global.llmServices.defaultModel.maxTokens=32768
+    --set global.llmServices.defaultModel.maxTokens=20480
     --set-json 'global.llmServices.defaultModel.reasoningEfforts={"off":"none","low":"low","medium":"medium","xhigh":"xhigh"}')
 render "$tmp/qwen-defaults.yaml" magda test "${qwen_args[@]}" \
+    --set-json 'global.llmServices.defaultModel.providerParams={"api_base":"http://omlx.test:8000/v1","keepalive_seconds":15}' \
     --set-json 'global.llmServices.defaultModel.qwenLocal={}'
-expect_model "$tmp/qwen-defaults.yaml" 'eq(m.qwenLocal, {dialect: "omlx", thinkingBudgets: {low: 2048, medium: 4096, xhigh: 8192}, compactThresholdPct: 80, summaryMaxTokens: 24576})'
+expect_model "$tmp/qwen-defaults.yaml" 'eq(m.qwenLocal, {dialect: "omlx", thinkingBudgets: {low: 2048, medium: 4096, xhigh: 8192}, compactThresholdPct: 80, summaryMaxTokens: 24576, summarize: {images: "strip", keepTurns: 5, toolChars: 2000, capRatio: 0.75}})'
 if resource_document ConfigMap litellm-config "$tmp/qwen-defaults.yaml" | grep -qi 'qwenLocal\|thinking'; then refuted $LINENO; fi
+# LiteLLM's keepalive while a local model reads a long prompt is a route parameter.
+resource_document ConfigMap litellm-config "$tmp/qwen-defaults.yaml" | grep -Fq '"keepalive_seconds": 15'
 render "$tmp/qwen-custom.yaml" magda test "${qwen_args[@]}" \
-    --set-json 'global.llmServices.defaultModel.qwenLocal={"dialect":"llamacpp","thinkingBudgets":{"xhigh":16384},"compactThresholdPct":70,"summaryMaxTokens":16384}'
-expect_model "$tmp/qwen-custom.yaml" 'eq(m.qwenLocal, {dialect: "llamacpp", thinkingBudgets: {low: 2048, medium: 4096, xhigh: 16384}, compactThresholdPct: 70, summaryMaxTokens: 16384})'
+    --set global.llmServices.defaultModel.maxTokens=32768 \
+    --set-json 'global.llmServices.defaultModel.qwenLocal={"dialect":"llamacpp","thinkingBudgets":{"xhigh":16384},"compactThresholdPct":65,"summaryMaxTokens":16384,"summarize":{"images":"keep","keepTurns":1000,"toolChars":0,"capRatio":1.5}}'
+expect_model "$tmp/qwen-custom.yaml" 'eq(m.qwenLocal, {dialect: "llamacpp", thinkingBudgets: {low: 2048, medium: 4096, xhigh: 16384}, compactThresholdPct: 65, summaryMaxTokens: 16384, summarize: {images: "keep", keepTurns: 1000, toolChars: 0, capRatio: 1.5}})'
 # Unset, the model config has no qwenLocal at all.
 expect_model "$tmp/capabilities.yaml" '!("qwenLocal" in m)'
 render "$tmp/display-name.yaml" magda test "${model_args[@]}" \
@@ -550,10 +554,21 @@ expect_model_failure 'global.llmServices.defaultModel.qwenLocal.thinkingBudgets.
     "${qwen_failure_args[@]}" --set global.llmServices.defaultModel.qwenLocal.thinkingBudgets.xhigh=30000
 expect_model_failure 'global.llmServices.defaultModel.qwenLocal.compactThresholdPct must be from 50 to 99; got 40' \
     "${qwen_failure_args[@]}" --set global.llmServices.defaultModel.qwenLocal.compactThresholdPct=40
-expect_model_failure 'global.llmServices.defaultModel.qwenLocal: a summary needs at least 32768 output tokens' \
-    --set global.llmServices.defaultModel.contextWindow=32768 --set global.llmServices.defaultModel.maxTokens=16384 \
+expect_model_failure 'global.llmServices.defaultModel.qwenLocal: a summary needs at least 64000 output tokens' \
+    --set global.llmServices.defaultModel.contextWindow=65536 --set global.llmServices.defaultModel.maxTokens=16384 \
     --set-json 'global.llmServices.defaultModel.reasoningEfforts={"off":"none","low":"low","medium":"medium","xhigh":"xhigh"}' \
-    --set global.llmServices.defaultModel.qwenLocal.summaryMaxTokens=32768
+    --set-json 'global.llmServices.defaultModel.qwenLocal={"compactThresholdPct":50,"summaryMaxTokens":64000}'
+# The plugin's settings-page rule: maxTokens and its guard fit above the trigger.
+expect_model_failure 'global.llmServices.defaultModel.qwenLocal: maxTokens (32768) plus the plugin'"'"'s guard (8192) must fit in the 26214 tokens of contextWindow (131072) above compactThresholdPct (80%), or compaction starts at 90112 tokens instead of 104858. Lower maxTokens to at most 20971' \
+    "${qwen_failure_args[@]}" --set-json 'global.llmServices.defaultModel.qwenLocal={}'
+render "$tmp/qwen-largest-cap.yaml" magda test "${model_args[@]}" "${qwen_failure_args[@]}" \
+    --set global.llmServices.defaultModel.maxTokens=20971 --set-json 'global.llmServices.defaultModel.qwenLocal={}'
+expect_model "$tmp/qwen-largest-cap.yaml" 'm.maxTokens === 20971'
+for invalid_summarize in '{"images":"drop"}' '{"keepTurns":-1}' '{"toolChars":1.5}' '{"capRatio":3}' '{"turns":5}' '"strip"'; do
+    expect_model_failure 'global.llmServices.defaultModel.qwenLocal.summarize' \
+        "${qwen_failure_args[@]}" --set global.llmServices.defaultModel.maxTokens=20480 \
+        --set-json "global.llmServices.defaultModel.qwenLocal={\"summarize\":$invalid_summarize}"
+done
 # An effort on a model that doesn't reason.
 expect_model_failure 'global.llmServices.defaultModel.reasoningEffort must be "" or unset when reasoningEfforts is false (a model that doesn'"'"'t reason); got "medium"' \
     --set global.llmServices.defaultModel.reasoningEfforts=false

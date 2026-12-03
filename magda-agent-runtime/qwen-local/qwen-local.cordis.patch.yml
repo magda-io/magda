@@ -40,3 +40,6 @@
         # default (medium) when the model has none.
         defaultEffort: !!js JSON.parse(process.env.MAGDA_LLM_MODEL_CONFIG).reasoningEffort || 'medium'
         compactThresholdPct: !!js JSON.parse(process.env.MAGDA_LLM_MODEL_CONFIG).qwenLocal.compactThresholdPct
+        # What a compaction summary request leaves out (upstream's defaults
+        # unless the model entry sets qwenLocal.summarize).
+        summarize: !!js JSON.parse(process.env.MAGDA_LLM_MODEL_CONFIG).qwenLocal.summarize

@@ -773,9 +773,10 @@ models:
 providerModel: openai/Qwen3.8-27B-oQ8e-mtp   # LiteLLM's OpenAI-compatible route
 providerParams:
   api_base: http://<omlx-host>:8000/v1
+  keepalive_seconds: 15            # LiteLLM keepalive while the model reads: see below
 displayName: Qwen3.8 27B
 contextWindow: 131072
-maxTokens: 32768
+maxTokens: 20480                   # at most 20971 at 80% of 131072: see below
 imageInput: false
 reasoningEfforts: {"off": none, low: low, medium: medium, xhigh: xhigh}   # quoted: YAML reads a bare off as false
 reasoningEffort: medium
@@ -784,6 +785,11 @@ qwenLocal:
   thinkingBudgets: {low: 2048, medium: 4096, xhigh: 8192}   # the defaults
   compactThresholdPct: 80          # default; 50 to 99
   summaryMaxTokens: 24576          # default: the summary's minimum output cap
+  summarize:                       # what a summary request leaves out; the defaults:
+    images: strip                  # strip (images as text) or keep
+    keepTurns: 5                   # the last turns whose reasoning is kept; 0 keeps none
+    toolChars: 2000                # longer tool results are cut; 0 cuts none
+    capRatio: 0.75                 # the summary's output cap, relative to its input (0.1 to 2)
 ```
 
 `qwenLocal: {}` takes every default, which are the plugin's own. The plugin's
@@ -794,6 +800,31 @@ budget must leave 8,192 tokens of `maxTokens` for the answer, and the larger of
 `contextWindow`. Set `contextWindow` and `maxTokens` to what the server is
 started with (oMLX's model settings), not the model's maximum: the plugin
 works out when to compact and how long a summary may be from them.
+
+The plugin compacts at whichever comes first: `compactThresholdPct` of the
+window, or the point that still leaves room for `maxTokens` plus a guard of a
+quarter of it. Its settings page keeps `maxTokens` small enough for the
+percentage to apply; without that page, the chart refuses a `maxTokens` whose
+guarded room doesn't fit above the percentage, and names the largest that
+does. With a 131,072-token window at 80%, that's 20,971; `maxTokens: 32768`
+would move compaction to 90,112 tokens (69%), so use a lower percentage or a
+larger window to keep it.
+
+**Keep the stream alive while the model reads.** A local model sends nothing
+until it has read the prompt, and a long session's prompt sometimes has to be
+read again from the start: after compaction, after DSH trims old tool results,
+and for the summary request itself, whose shortened copy of the conversation
+isn't in the server's prompt cache. oMLX 0.7.0rc1 on Apple silicon read about
+120 to 150 tokens a second for Qwen3.8 27B (8-bit), so reading 80,000 tokens
+again took about 11 minutes. With no data for that long, the request fails:
+DSH's HTTP client ends a response after 300 seconds without data, and LLM
+Services after 120 seconds. oMLX sends keepalive chunks while it reads, but
+LiteLLM doesn't pass them on, so turn on LiteLLM's own keepalive for the route
+with `keepalive_seconds` in `providerParams`, as in the example above: LiteLLM
+then sends an SSE comment every 15 seconds until the model answers. LLM
+Services marks model responses `Cache-Control: no-transform` and streams
+`X-Accel-Buffering: no`, so the Gateway's compression and nginx pass each
+keepalive on at once instead of holding it in a buffer.
 
 The requests still go through LLM Services and its access checks and
 metering, as Chat Completions (`/api/v0/llm/v1/chat/completions`), with the

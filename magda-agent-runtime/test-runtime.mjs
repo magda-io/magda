@@ -1229,6 +1229,10 @@ assert.match(
 );
 assert.match(qwenPatch, /provider:\n\s+- magda\n/);
 assert.match(qwenPatch, /baseURL: !!js process\.env\.MAGDA_LLM_BASE_URL\n/);
+assert.match(
+    qwenPatch,
+    /summarize: !!js JSON\.parse\(process\.env\.MAGDA_LLM_MODEL_CONFIG\)\.qwenLocal\.summarize\n/
+);
 assert.doesNotMatch(
     qwenPatch,
     /apiKey|MAGDA_LLM_API_KEY/,

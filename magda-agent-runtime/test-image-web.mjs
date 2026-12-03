@@ -1283,7 +1283,13 @@ try {
             dialect: "omlx",
             thinkingBudgets: { low: 2048, medium: 4096, xhigh: 8192 },
             compactThresholdPct: 80,
-            summaryMaxTokens: 24576
+            summaryMaxTokens: 24576,
+            summarize: {
+                images: "strip",
+                keepTurns: 5,
+                toolChars: 2000,
+                capRatio: 0.75
+            }
         }
     });
     const beforeQwen = llmRequests.length;

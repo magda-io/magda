@@ -194,12 +194,18 @@
     "dialect": "omlx",                       (llamacpp, ninfer, tabbyapi, omlx)
     "thinkingBudgets": {"low": 2048, "medium": 4096, "xhigh": 8192},
     "compactThresholdPct": 80,               (50 to 99)
-    "summaryMaxTokens": 24576                (the summary's minimum output cap)
+    "summaryMaxTokens": 24576,               (the summary's minimum output cap)
+    "summarize": {                           (what a summary request leaves out)
+      "images": "strip", "keepTurns": 5, "toolChars": 2000, "capRatio": 0.75
+    }
   }
 
   The plugin's efforts are off, low, medium and xhigh, so reasoningEfforts may
   declare only those; their values are sent as the effort. A thinking budget
   must leave 8192 tokens of maxTokens for the answer, as the plugin requires.
+  maxTokens plus the plugin's guard (a quarter of it, at least 1024) must fit
+  in the part of the window above compactThresholdPct, the rule the plugin's
+  settings page applies: otherwise compaction would start earlier than set.
 
   Usage: include "magda.llmModel.qwenLocal" (dict "value" $v "path" "x.qwenLocal" "efforts" $efforts "contextWindow" $w "maxTokens" $o) | fromJson
 */}}
@@ -213,8 +219,8 @@
 {{- fail (printf "%s must be a map (it may be empty, to use the defaults); got %s" $p (kindOf $q)) -}}
 {{- end -}}
 {{- range $key := keys $q | sortAlpha -}}
-{{- if not (has $key (list "dialect" "thinkingBudgets" "compactThresholdPct" "summaryMaxTokens")) -}}
-{{- fail (printf "%s has an unknown field %q; the fields are dialect, thinkingBudgets, compactThresholdPct, summaryMaxTokens" $p $key) -}}
+{{- if not (has $key (list "dialect" "thinkingBudgets" "compactThresholdPct" "summaryMaxTokens" "summarize")) -}}
+{{- fail (printf "%s has an unknown field %q; the fields are dialect, thinkingBudgets, compactThresholdPct, summaryMaxTokens, summarize" $p $key) -}}
 {{- end -}}
 {{- end -}}
 {{- $dialects := list "omlx" "llamacpp" "ninfer" "tabbyapi" -}}
@@ -266,11 +272,54 @@
 {{- if or (lt (int64 $pct) 50) (gt (int64 $pct) 99) -}}
 {{- fail (printf "%s.compactThresholdPct must be from 50 to 99; got %v" $p $pct) -}}
 {{- end -}}
+{{- /* The plugin compacts at the lower of pct x window and window - maxTokens -
+  guard, where guard is a quarter of maxTokens (at least 1024, at most a
+  quarter of the rest of the window). Its settings page keeps maxTokens low
+  enough for pct to apply; without that page, Helm refuses a maxTokens that
+  would make the trigger earlier than compactThresholdPct. */ -}}
+{{- $maxTokens := int64 .maxTokens -}}
+{{- $window := int64 .contextWindow -}}
+{{- $guard := max 1024 (min (div $maxTokens 4) (div (sub $window $maxTokens) 4)) -}}
+{{- $room := div (mul $window (sub 100 (int64 $pct))) 100 -}}
+{{- if gt (add $maxTokens $guard) $room -}}
+{{- $largest := div (mul $room 4) 5 -}}
+{{- if lt $largest 4096 -}}
+{{- $largest = sub $room 1024 -}}
+{{- end -}}
+{{- fail (printf "%s: maxTokens (%v) plus the plugin's guard (%v) must fit in the %v tokens of contextWindow (%v) above compactThresholdPct (%v%%), or compaction starts at %v tokens instead of %v. Lower maxTokens to at most %v, or lower compactThresholdPct, or raise contextWindow" $p $maxTokens $guard $room $window $pct (sub (sub $window $maxTokens) $guard) (sub $window $room) $largest) -}}
+{{- end -}}
+{{- $summarize := dict "images" "strip" "keepTurns" 5 "toolChars" 2000 "capRatio" 0.75 -}}
+{{- $givenSummarize := index $q "summarize" -}}
+{{- if ne (kindOf $givenSummarize) "invalid" -}}
+{{- if not (kindIs "map" $givenSummarize) -}}
+{{- fail (printf "%s.summarize must be a map; got %s" $p (kindOf $givenSummarize)) -}}
+{{- end -}}
+{{- range $key, $value := $givenSummarize -}}
+{{- if eq $key "images" -}}
+{{- if not (has $value (list "strip" "keep")) -}}
+{{- fail (printf "%s.summarize.images must be strip or keep; got %v" $p $value) -}}
+{{- end -}}
+{{- $_ := set $summarize $key $value -}}
+{{- else if has $key (list "keepTurns" "toolChars") -}}
+{{- if or (not (has (kindOf $value) (list "int" "int64" "float64"))) (lt (float64 $value) 0.0) (ne (float64 $value) (floor (float64 $value))) -}}
+{{- fail (printf "%s.summarize.%s must be a whole number, 0 or more (0 is off); got %v" $p $key $value) -}}
+{{- end -}}
+{{- $_ := set $summarize $key (int64 $value) -}}
+{{- else if eq $key "capRatio" -}}
+{{- if or (not (has (kindOf $value) (list "int" "int64" "float64"))) (lt (float64 $value) 0.1) (gt (float64 $value) 2.0) -}}
+{{- fail (printf "%s.summarize.capRatio must be a number from 0.1 to 2; got %v" $p $value) -}}
+{{- end -}}
+{{- $_ := set $summarize $key (float64 $value) -}}
+{{- else -}}
+{{- fail (printf "%s.summarize has an unknown field %q; the fields are images, keepTurns, toolChars, capRatio" $p $key) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
 {{- $summaryFloor := max (get $numbers "summaryMaxTokens") .maxTokens -}}
 {{- if ge (add $summaryFloor 2048) (int64 .contextWindow) -}}
 {{- fail (printf "%s: a summary needs at least %v output tokens (the larger of summaryMaxTokens and maxTokens) plus 2048, which leaves no room in contextWindow (%v) for the conversation it summarises" $p $summaryFloor .contextWindow) -}}
 {{- end -}}
-{{- dict "value" (dict "dialect" $dialect "thinkingBudgets" $budgets "compactThresholdPct" $pct "summaryMaxTokens" (get $numbers "summaryMaxTokens")) | toJson -}}
+{{- dict "value" (dict "dialect" $dialect "thinkingBudgets" $budgets "compactThresholdPct" $pct "summaryMaxTokens" (get $numbers "summaryMaxTokens") "summarize" $summarize) | toJson -}}
 {{- end -}}
 {{- end -}}
 

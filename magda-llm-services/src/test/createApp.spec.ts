@@ -335,10 +335,13 @@ describe("LLM Services", () => {
                     }
                 );
                 assert.equal(response.status, 200);
+                // no-transform: a compressing proxy (the Gateway) must not
+                // buffer model output (#3998).
                 assert.equal(
                     response.headers.get("cache-control"),
-                    "private, no-store"
+                    "private, no-store, no-transform"
                 );
+                assert.equal(response.headers.get("x-accel-buffering"), null);
                 assert.equal(
                     response.headers.get("x-request-id"),
                     "upstream-request-1"
@@ -355,4 +358,42 @@ describe("LLM Services", () => {
             }
         });
     }
+
+    it("delivers a model stream unbuffered: no-transform and X-Accel-Buffering: no (#3998)", async () => {
+        const upstream = await listen((req, res) => {
+            req.resume();
+            req.on("end", () => {
+                res.writeHead(200, { "content-type": "text/event-stream" });
+                // A keepalive comment, as LiteLLM sends while a model reads.
+                res.write(": ping\n\n");
+                setTimeout(() => res.end("data: [DONE]\n\n"), 50);
+            });
+        });
+        const running = await listen(
+            createApp(config({ liteLlmUrl: upstream.url }))
+        );
+        try {
+            const response = await originalFetch(
+                new URL("/v0/v1/chat/completions", running.url),
+                {
+                    method: "POST",
+                    headers: {
+                        "content-type": "application/json",
+                        "X-Magda-Session": session
+                    },
+                    body: JSON.stringify({ model: "gpt-5.6-sol", stream: true })
+                }
+            );
+            assert.equal(response.status, 200);
+            assert.equal(
+                response.headers.get("cache-control"),
+                "private, no-store, no-transform"
+            );
+            assert.equal(response.headers.get("x-accel-buffering"), "no");
+            assert.equal(await response.text(), ": ping\n\ndata: [DONE]\n\n");
+        } finally {
+            await close(running.server);
+            await close(upstream.server);
+        }
+    });
 });
