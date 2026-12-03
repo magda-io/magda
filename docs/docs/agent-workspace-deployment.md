@@ -826,6 +826,24 @@ Services marks model responses `Cache-Control: no-transform` and streams
 `X-Accel-Buffering: no`, so the Gateway's compression and nginx pass each
 keepalive on at once instead of holding it in a buffer.
 
+**Summaries and the prompt cache.** By default the plugin shortens the copy
+of the conversation that a summary request sends (`summarize` above, upstream's
+defaults). The server hasn't seen that copy, so it reads all of it. With
+`summarize: {keepTurns: 1000, toolChars: 0}` the request repeats the
+conversation as it was sent, and a server with a prompt cache, such as oMLX,
+reads most of it from the cache. With oMLX 0.7.0rc1 and Qwen3.8 27B (8-bit),
+a shortened summary request of 46,789 tokens took 6 minutes 42 seconds. A
+full one of 56,702 tokens took 4 minutes 17 seconds, most of it spent
+writing the 4,000-token summary, and its summary kept more of the detail
+(every model result, not only the headline figures). The cost is a larger
+request: the plugin refuses a summary whose request leaves less of the window
+than the summary's output cap, so leave `summarize` at its defaults for a
+small window or a high `compactThresholdPct`. The Workspace's Compact command
+(`/compact`) doesn't work yet with a model this slow: Agent Manager ends the
+command's request after 120 seconds, before the summary is written
+([#4002](https://github.com/magda-io/magda/issues/4002)). Automatic
+compaction isn't affected.
+
 The requests still go through LLM Services and its access checks and
 metering, as Chat Completions (`/api/v0/llm/v1/chat/completions`), with the
 user's Workspace credential. Through bundled LiteLLM's OpenAI-compatible route
