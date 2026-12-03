@@ -150,6 +150,17 @@ No R add-on packages beyond R's recommended packages are preinstalled. Packages
 that users install at runtime come from the configured package repository and
 keep their own licenses in their installed directories.
 
+## Python and uv
+
+The image's Python is Debian's `python3` package. uv 0.13.6 (Apache-2.0 or MIT)
+is copied from Astral's `ghcr.io/astral-sh/uv` image, pinned by digest; its
+source is at [astral-sh/uv](https://github.com/astral-sh/uv/tree/0.13.6). Other
+Python versions are downloaded at runtime by uv, into the user's PVC: CPython
+builds from [python-build-standalone](https://github.com/astral-sh/python-build-standalone)
+(build recipes MPL-2.0; CPython under the PSF License, in each installation's
+`lib/python3.<minor>/LICENSE.txt`). They are not part of the image. The image build
+downloads two such builds for its checks only and doesn't ship them.
+
 ## Other notices and maintenance
 
 Upstream DSH's license and third-party notices are retained at

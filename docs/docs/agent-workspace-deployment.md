@@ -82,10 +82,10 @@ The runtime contains Debian's system Python and pandas plus `python3-pip`,
 `python3-venv`, and `uv` 0.13.6. The uv binary is copied from Astral's official
 amd64/arm64 multi-architecture image pinned to immutable OCI index digest
 `sha256:af22a52f5eafef3d78e551599d405c02df61919d18028f0cea8eda93bc9986d0`;
-no second Python interpreter is bundled. `UV_PYTHON_DOWNLOADS=never` and
-`UV_PYTHON_PREFERENCE=only-system` keep uv on `/usr/bin/python3` rather than
-downloading a managed interpreter. Debian's externally managed system Python is
-not modified.
+no second Python interpreter is bundled. Other Python versions are downloaded
+on demand into the user's PVC (see
+[Python interpreters on demand](#python-interpreters-on-demand)). Debian's
+externally managed system Python 3.11 is not modified.
 
 The non-root runtime initialises all package-installation writes on the per-user
 PVC:
@@ -96,6 +96,7 @@ PVC:
 | uv cache                                 | `/data/workspace/agent-harness/default-workspace/.cache/uv` (`$UV_CACHE_DIR`)                         |
 | pip/package cache root                   | `.cache/pip` (`$PIP_CACHE_DIR`) and `.cache` (`$MAGDA_PYTHON_CACHE_ROOT`) in the managed working tree |
 | uv/pip build and install temporary files | `/data/workspace/agent-harness/default-workspace/.tmp` (`$MAGDA_PYTHON_TMPDIR`)                       |
+| Downloaded Python interpreters           | `/data/workspace/agent-harness/default-workspace/.python` (`$UV_PYTHON_INSTALL_DIR`)                  |
 
 DSH's `workspace-write` sandbox makes only the managed working tree writable to
 agent Bash commands. Keeping these paths inside that tree both persists the
@@ -129,9 +130,10 @@ hostpath may not enforce the request, so `df -h /data` can show the node disk;
 do not present that larger filesystem capacity as the Workspace quota.
 
 Operators should monitor capacity with `df -h /data` and usage with
-`du -sh "$MAGDA_PYTHON_VENV_ROOT" "$MAGDA_PYTHON_CACHE_ROOT" "$MAGDA_PYTHON_TMPDIR"`. Users can
-remove an unneeded environment and run `uv cache prune` after confirming what
-can be deleted.
+`du -sh "$MAGDA_PYTHON_VENV_ROOT" "$UV_PYTHON_INSTALL_DIR" "$MAGDA_PYTHON_CACHE_ROOT" "$MAGDA_PYTHON_TMPDIR"`
+and `magda-python-runtime list`. Users can remove an unneeded environment, run
+`uv cache prune`, and remove an interpreter no environment uses with
+`magda-python-runtime remove`, after confirming what can be deleted.
 
 Changing the Helm value affects newly provisioned PVCs only. Kubernetes does not
 resize existing claims merely because the SandboxTemplate changed, and existing
@@ -145,6 +147,84 @@ Otherwise publish durable outputs and reset/terminate the Workspace so its
 replacement receives the new size. Reset, termination and logout delete the PVC,
 including every environment and cache; suspend/resume and Pod replacement retain
 it.
+
+#### Python interpreters on demand
+
+A project can require a Python the image doesn't have, for example
+`requires-python = ">=3.12"`. uv downloads such interpreters on demand: CPython
+builds from [python-build-standalone](https://github.com/astral-sh/python-build-standalone),
+the prebuilt, relocatable builds uv itself installs, into
+`$UV_PYTHON_INSTALL_DIR` on the PVC, as the runtime user. The image sets:
+
+| Variable                  | Value     | Effect                                                                                                                                               |
+| ------------------------- | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `UV_PYTHON_DOWNLOADS`     | `manual`  | uv downloads an interpreter only through an explicit install; a `uv venv`, `uv sync` or `uv run` that needs a missing version stops with an error.    |
+| `UV_PYTHON_PREFERENCE`    | `system`  | Debian's Python is used whenever it satisfies the request, `.python-version` or `requires-python`; a downloaded one only when it doesn't.             |
+| `UV_PYTHON_INSTALL_DIR`   | `.python` | Interpreters, and uv's download and extraction temporaries (`.python/.temp`), stay in the managed working tree.                                       |
+| `UV_PYTHON_INSTALL_BIN`   | `0`       | uv links no executables into `~/.local/bin`, which is outside the writable tree.                                                                     |
+
+`magda-python-runtime` (`list`, `plan`, `install`, `remove`) adds what uv
+doesn't do: it installs only standard CPython releases (no pre-releases,
+free-threaded or debug builds, PyPy or GraalPy); `plan` resolves a request or a
+project's requirement to an exact build, or to an installed interpreter to
+reuse, without the network; `install` records the build's source, release and
+uv version in `MAGDA-PYTHON-SOURCE.json` beside the interpreter; and `remove`
+keeps an interpreter that a virtual environment in the managed working tree
+still uses. The bundled `python-dependencies` Agent Skill tells agents to use the
+system Python unless a project or task needs another version, to reuse an
+installed interpreter, and to ask once for the interpreter and the packages.
+As for packages, this is behavioural guidance, not a technical approval
+boundary. The image-owned Office payload keeps using Debian's Python.
+
+The catalogue of builds belongs to the uv release: uv 0.13.6 offers CPython
+3.8 to 3.15 (python-build-standalone release 20261026) for amd64 and arm64
+(glibc). A newer Python, or a newer patch release, needs a runtime image with a
+newer uv. Tested versions are 3.12 and 3.13: the image build installs both from a
+local mirror as the runtime user, on each architecture, and builds a C extension
+against each one's headers. Python 3.10 and older are past their end of life.
+Each download is about 30 MB, and an installed interpreter takes about 90 MB of
+the PVC.
+
+Interpreters persist with the PVC: they survive suspend/resume and Pod
+replacement, and are deleted with it by reset, termination or logout. uv's
+virtual environments refer to an interpreter through its minor-version link
+(`.python/cpython-3.12-linux-<arch>-gnu`); a later patch install of the same minor
+version moves that link and the environments with it.
+
+##### Download hosts, egress, mirrors and TLS
+
+Interpreter downloads are separate from package downloads (PyPI). uv downloads
+interpreters from `releases.astral.sh` (Astral's copy of the python-build-standalone
+releases) and, if that fails, from `github.com`, which redirects to
+`release-assets.githubusercontent.com`. Every build is verified against the
+SHA-256 recorded in uv's catalogue; a mismatch is reported and nothing is
+installed. The default Workspace egress allows these HTTPS hosts. The image
+build downloads its two test builds from `github.com`; they are used by the build
+checks only and not included in the image.
+
+- **Restricted egress:** mirror the python-build-standalone release assets for
+  the image's uv version (the release named above), keeping the
+  `<release>/<file>` layout, and set
+  `agent-services.runtime.python.interpreterMirrorUrl`. uv then downloads only
+  from the mirror, without falling back to GitHub, and still verifies each
+  file's SHA-256. A mirror on a private address must be listed in
+  `runtime.externalPrivateCidrs` (and its port in `runtime.externalPrivatePorts`).
+  Without either the hosts or a mirror, only the system Python is available, and
+  `magda-python-runtime install` reports the failed download.
+- **Proxies:** uv honours `HTTPS_PROXY`, `ALL_PROXY` and `NO_PROXY`.
+- **TLS:** uv verifies servers against its bundled Mozilla root certificates. It
+  uses another bundle if `SSL_CERT_FILE` names one, or the system store if
+  `UV_SYSTEM_CERTS=true`. A downloaded interpreter's own TLS (OpenSSL) uses the
+  image's `/etc/ssl/certs` and honours `SSL_CERT_FILE` and `SSL_CERT_DIR`.
+  `runtime.trustedCaSecret` is passed to Node only, so a mirror whose
+  certificate is signed by a private CA is not yet trusted by uv.
+
+```yaml
+agent-services:
+  runtime:
+    python:
+      interpreterMirrorUrl: https://mirror.example.internal/python-build-standalone
+```
 
 ### On-demand R versions, packages and the build toolchain
 

@@ -53,7 +53,7 @@ The permission to view a skill, the permission to install it and the permission 
 
 Skills can refer to independently versioned MAGDA **dataset distributions** containing trained models, preprocessing, requirements, schemas, evaluation and model cards. The current user needs separate access to those resources. Before running inference, verify approved model version, compatibility, input units and intended use. A scientific scenario prediction is conditional on specified assumptions, not a validated causal forecast.
 
-Python environments can be created on demand inside a purpose-specific, PVC-backed working-tree location. The bundled guidance instructs the agent to check available packages and ask before installing anything; this is guidance and **not** an enforced execution-control mechanism. Installing third-party code has supply-chain risk; keep versions and trusted sources recorded. `magda-workspace-resources` helps distinguish the configured resources from cgroup CPU/memory and observed filesystem capacity. The default new Workspace PVC request (10 GiB on `next`) is not an assurance that every StorageClass enforces that limit.
+Python environments can be created on demand inside a purpose-specific, PVC-backed working-tree location. The Workspace has Python 3.11; when a project needs another version (its `requires-python` or `.python-version`), the agent can download a standard CPython release for it, which then stays available in your Workspace for later work until it is reset or terminated. The bundled guidance instructs the agent to check available packages and Python versions and to ask once before installing anything; this is guidance and **not** an enforced execution-control mechanism. Installing third-party code has supply-chain risk; keep versions and trusted sources recorded. `magda-workspace-resources` helps distinguish the configured resources from cgroup CPU/memory and observed filesystem capacity. The default new Workspace PVC request (10 GiB on `next`) is not an assurance that every StorageClass enforces that limit.
 
 ## Troubleshooting
 
@@ -65,6 +65,7 @@ Python environments can be created on demand inside a purpose-specific, PVC-back
 | Partial sync / local modification | Compare local edits with published source; avoid force until happy to discard differences |
 | Skill or data read denied after sharing | Source permission and **independent dataset/distribution authorization** |
 | Python package missing | Check the per-purpose environment and dependency manifest; request a reviewed installation |
+| Project needs another Python version | Ask the agent to run it as declared; it plans the interpreter and packages and asks once. Pre-releases, free-threaded builds and PyPy are not offered, and versions newer than the runtime image's uv need an image upgrade |
 | Old session or draft disappeared | Reset/termination/logout intentionally removed the user's PVC-backed local state |
 | GKE deployment security uncertain | Do not run untrusted workloads until effective NetworkPolicy and Workload Identity/IAM checks pass |
 
