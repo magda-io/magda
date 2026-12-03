@@ -274,7 +274,12 @@ Local Qwen models are less reliable agents than hosted frontier models under DSH
 - [`qwen-local.cordis.patch.yml`](../../../magda-agent-runtime/qwen-local/qwen-local.cordis.patch.yml) disables `llm-pi-ai` and mounts the plugin's adapter on the same `magda` provider route, configured from the model entry. The credential is the same lifecycle-bound key, passed as `DSH_QWEN38_API_KEY` (the plugin's own fallback) so it's not part of a plugin config.
 - `qwen-local-preset.cordis.patch.yml` is generated at image build time by [`build-preset-patch.mjs`](../../../magda-agent-runtime/qwen-local/build-preset-patch.mjs) from the installed DSH release's `standard` preset, with only its `compaction-basic` row changed to the plugin's backend. The build fails if that row's shape changes.
 
-Without `qwenLocal`, neither layer loads, and the Workspace is DSH's as before.
+Without `qwenLocal`, neither layer loads, and the Workspace is DSH's as before. Three things are in every image and Workspace, but stay inert:
+- The plugin package, beside DSH's packages, and the generated preset patch. The image build regenerates the patch for every build, so a DSH update whose `standard` preset changes the `compaction-basic` row fails the build until `build-preset-patch.mjs` is updated.
+- The entrypoint's link to the package in the web profile's `node_modules`. DSH applies only the bundles that the profile's `package.json` lists (`dsh.profile.bundles`: `dsh-base` and `dsh-web-app`), so the package's own bundle patches (upstream's provider and `qwen38` preset) never load.
+- The Helm validation (`magda.llmModel.qwenLocal`), which returns nothing when `qwenLocal` is unset: the rendered model config then has no `qwenLocal` key, as before.
+
+`test-runtime.mjs` checks the entrypoint's switch. `test-image-web.mjs` checks that the Workspaces started without `qwenLocal` don't enable the layer and send every model request to the Responses API, and that the Qwen one sends every request to Chat Completions.
 
 **Request path.** The adapter posts to `<MAGDA_LLM_BASE_URL>/chat/completions`, that is the Gateway, LLM Services (access checks, quotas and metering on Chat Completions usage) and LiteLLM, which holds the server's address and key. The Workspace never reaches the model server directly. Keeping the Responses API would have needed a translation of each thinking control in both directions and lost `thinking_budget`, which oMLX 0.7.0rc1 accepts only on Chat Completions. Checked in December 2026 with oMLX 0.7.0rc1 (Qwen3.8-27B-oQ8e-mtp) and LiteLLM 1.111.1 (`openai/` route, `drop_params: true`):
 - oMLX enforces `thinking_budget` (a 64-token budget gave 131 characters of reasoning, against 3,210 without one), and `enable_thinking: false` turns thinking off even when a `reasoning_effort` is also sent;
@@ -296,6 +301,10 @@ Without `qwenLocal`, neither layer loads, and the Workspace is DSH's as before.
 | Bundle patch (provider on `localhost:8080`) | Replaced by MAGDA's patch | The model is reached only through LLM Services |
 
 The other agent presets (`ptc`, `minimal`, `cordis`) keep DSH's compaction, as upstream leaves them. Upstream's summary trim keeps only the beginning of a long tool result, while data-analysis output often ends with the result that matters. MAGDA keeps upstream's behaviour; keeping the end as well would be a fork change to propose upstream if long sessions show summaries losing results.
+
+**Changes that serve every model.** The Qwen work found problems on the request path that every streaming model has. Keep these when changing or removing the Qwen support:
+- **LLM Services streams without buffering** ([`createApp.ts`](../../../magda-llm-services/src/createApp.ts), tested in `createApp.spec.ts`). Proxied model responses are `Cache-Control: private, no-store, no-transform`, and streams also get `X-Accel-Buffering: no`. Without them, the Gateway's `compression()` (which compresses `text/event-stream`) and nginx hold small writes back: streamed tokens arrive in bursts, and keepalive comments don't arrive at all, so a long silence ends the request.
+- **LiteLLM keepalives** (`providerParams.keepalive_seconds` on the model entry). There is no MAGDA code for this: `providerParams` passes it to the route. It helps any model that is slow to send its first token, such as a self-hosted model or a long prompt: DSH's HTTP client ends a response after 300 s without data, and LLM Services after 120 s.
 
 **Updating.** Adopt a new upstream release in the fork (its `MAGDA.md`), release it, then update `QWEN_QOL_RELEASE_TAG`, `QWEN_QOL_VERSION` and `QWEN_QOL_SHA256` and check upstream's release notes against the table above. A DSH update regenerates the preset patch from the new release's `standard` preset.
 

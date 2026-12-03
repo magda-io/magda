@@ -747,7 +747,10 @@ provider credentials come only from `llm-services.litellm.providerSecret`.
 `providerParams` needs a `providerModel`: with an external backend, configure
 the route there. Like `providerModel`, it is the operator's responsibility
 that LiteLLM accepts the parameters: they aren't checked against the
-provider.
+provider. For any model that can take minutes to send its first token (a
+self-hosted model, or a very long prompt), add `keepalive_seconds: 15`: the
+Workspace's requests otherwise fail after 120 to 300 seconds without data
+(see "Keep the stream alive while the model reads", below).
 
 **A Qwen model served locally (`qwenLocal`).** For a Qwen model that you
 serve yourself, with [oMLX](https://github.com/jundot/omlx), llama.cpp's

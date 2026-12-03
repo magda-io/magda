@@ -1262,6 +1262,22 @@ try {
             !fourth.running.output.includes(token),
             "child output leaked an authentication secret"
         );
+    // Without qwenLocal the Qwen layer stays off (#3998): the standard adapter
+    // sends every model request to the Responses API.
+    check(
+        [first, second, third, fourth].every(
+            (started) =>
+                !started.running.output.includes(
+                    "Qwen local-model support enabled"
+                )
+        ),
+        "a Workspace without qwenLocal enabled the Qwen local-model layer"
+    );
+    check(
+        llmRequests.length > 0 &&
+            llmRequests.every((sent) => sent.url.endsWith("/v1/responses")),
+        "a model request without qwenLocal did not use the Responses API"
+    );
     await stop(fourth.running);
 
     stage("a Qwen model served locally: dsh-qwen38-local-qol (#3998)");
