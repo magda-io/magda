@@ -1,6 +1,6 @@
 # gateway
 
-![Version: 7.1.0](https://img.shields.io/badge/Version-7.1.0-informational?style=flat-square)
+![Version: 8.0.0-alpha.2](https://img.shields.io/badge/Version-8.0.0--alpha.2-informational?style=flat-square)
 
 The Gateway Component of Magda that routes incoming requets to other magda components.
 

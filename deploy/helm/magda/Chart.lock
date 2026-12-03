@@ -1,7 +1,7 @@
 dependencies:
 - name: magda-core
   repository: file://../magda-core
-  version: 7.1.0
+  version: 8.0.0-alpha.2
 - name: openfaas
   repository: oci://ghcr.io/magda-io/charts
   version: 5.5.5-magda.3
@@ -35,5 +35,5 @@ dependencies:
 - name: magda-csv-semantic-indexer
   repository: oci://ghcr.io/magda-io/charts
   version: 1.0.0-alpha.3
-digest: sha256:49284469baa9798bc5156d3fc628629e8c250edeccee87827e17a665d269ea93
-generated: "2026-11-04T10:08:38.400049+11:00"
+digest: sha256:5419badcabb27f0b6d7bd00975a5d5526663e06c65e9a5b119d4c19b94077b3a
+generated: "2026-12-03T12:13:42.874227366Z"

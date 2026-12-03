@@ -1,6 +1,6 @@
 # combined-db
 
-![Version: 7.1.0](https://img.shields.io/badge/Version-7.1.0-informational?style=flat-square)
+![Version: 8.0.0-alpha.2](https://img.shields.io/badge/Version-8.0.0--alpha.2-informational?style=flat-square)
 
 The combined database target module for Magda.
 Unless you attempt to run logical DBs over seperate physical DBs (via `global.useInK8sDbInstance.xxx`),
@@ -12,7 +12,7 @@ Kubernetes: `>= 1.14.0-0`
 
 | Repository | Name | Version |
 |------------|------|---------|
-| file://../magda-postgres | magda-postgres | 7.1.0 |
+| file://../magda-postgres | magda-postgres | 8.0.0-alpha.2 |
 
 ## Values
 
