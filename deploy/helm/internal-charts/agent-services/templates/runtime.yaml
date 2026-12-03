@@ -137,6 +137,10 @@ spec:
             # Replaces the image's default R package repository.
             - {name: MAGDA_R_REPOSITORY_URL, value: {{ . | quote }}}
             {{- end }}
+            {{- with .Values.runtime.python.interpreterMirrorUrl }}
+            # Replaces uv's download source for Python interpreters.
+            - {name: UV_PYTHON_INSTALL_MIRROR, value: {{ . | quote }}}
+            {{- end }}
             {{- if .Values.runtime.trustedCaSecret.name }}
             - {name: NODE_EXTRA_CA_CERTS, value: /etc/magda-agent/ca/ca.crt}
             {{- end }}

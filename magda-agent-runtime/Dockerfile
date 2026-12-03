@@ -47,9 +47,21 @@ ARG R_BUILD_SHA256_ARM64=7a628f92d78023dc75dfd76e7f7055e471a6f9a4f24e4ccbd762a87
 # portable (manylinux_2_28) binaries, for amd64 and arm64. Operators override
 # it with agent-services runtime.r.repositoryUrl.
 ARG R_REPOSITORY_URL=https://packagemanager.posit.co/cran/__linux__/manylinux_2_28/2026-11-27
+# Test fixtures only, never shipped: two CPython builds from uv's catalogue
+# (python-build-standalone release PYTHON_TEST_BUILD), which the image tests
+# install offline through a local mirror. They must be the builds that uv
+# UV_VERSION offers for these versions, so update them together with uv.
+ARG PYTHON_TEST_BUILD=20261026
+ARG PYTHON_TEST_VERSION_A=3.12.16
+ARG PYTHON_TEST_VERSION_B=3.13.18
+ARG PYTHON_TEST_SHA256_A_AMD64=ce4f6d0a6cfdb3bed6e44c2f9affd85943c76a42e25ad3a259002f31d6fb8a20
+ARG PYTHON_TEST_SHA256_B_AMD64=df15fe60d3ff55bf9dcf25824b5572756bb8816ff93865a273d3301d7066a8b7
+ARG PYTHON_TEST_SHA256_A_ARM64=bb4b6392670c5d3f93876996fcaa19858a4a413a0c7720144c18b0d6f1f0db2d
+ARG PYTHON_TEST_SHA256_B_ARM64=578d9da1983463ffb0c8c98ab0da2f18177f44069328eb0af847860c1eb05c3e
 
 # Official multi-architecture distroless image, pinned by version and immutable
-# index digest. Only its binaries are copied; the runtime keeps Debian's Python.
+# index digest. Only its binary is copied. The runtime keeps Debian's Python as
+# the default; uv downloads other interpreters on demand into the user's PVC.
 FROM ghcr.io/astral-sh/uv:${UV_VERSION}@${UV_IMAGE_DIGEST} AS uv
 
 # Each stage downloads one architecture's archive by exact URL and pinned
@@ -95,6 +107,29 @@ RUN mkdir /opt/dsh-qwen38-local-qol \
 
 FROM r-download-${TARGETARCH} AS r-download
 RUN mkdir /opt/rig && tar -xzf /opt/rig.tar.gz -C /opt/rig bin/rig && rm /opt/rig.tar.gz
+
+# The test interpreters by exact URL and pinned checksum, laid out as a
+# python-build-standalone mirror (<build>/<file>), per architecture.
+FROM node:${NODE_VERSION}-bookworm-slim AS python-test-amd64
+ARG PYTHON_TEST_BUILD
+ARG PYTHON_TEST_VERSION_A
+ARG PYTHON_TEST_VERSION_B
+ARG PYTHON_TEST_SHA256_A_AMD64
+ARG PYTHON_TEST_SHA256_B_AMD64
+ADD --checksum=sha256:${PYTHON_TEST_SHA256_A_AMD64} https://github.com/astral-sh/python-build-standalone/releases/download/${PYTHON_TEST_BUILD}/cpython-${PYTHON_TEST_VERSION_A}%2B${PYTHON_TEST_BUILD}-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz /opt/python-mirror/${PYTHON_TEST_BUILD}/cpython-${PYTHON_TEST_VERSION_A}+${PYTHON_TEST_BUILD}-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz
+ADD --checksum=sha256:${PYTHON_TEST_SHA256_B_AMD64} https://github.com/astral-sh/python-build-standalone/releases/download/${PYTHON_TEST_BUILD}/cpython-${PYTHON_TEST_VERSION_B}%2B${PYTHON_TEST_BUILD}-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz /opt/python-mirror/${PYTHON_TEST_BUILD}/cpython-${PYTHON_TEST_VERSION_B}+${PYTHON_TEST_BUILD}-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz
+
+FROM node:${NODE_VERSION}-bookworm-slim AS python-test-arm64
+ARG PYTHON_TEST_BUILD
+ARG PYTHON_TEST_VERSION_A
+ARG PYTHON_TEST_VERSION_B
+ARG PYTHON_TEST_SHA256_A_ARM64
+ARG PYTHON_TEST_SHA256_B_ARM64
+ADD --checksum=sha256:${PYTHON_TEST_SHA256_A_ARM64} https://github.com/astral-sh/python-build-standalone/releases/download/${PYTHON_TEST_BUILD}/cpython-${PYTHON_TEST_VERSION_A}%2B${PYTHON_TEST_BUILD}-aarch64-unknown-linux-gnu-install_only_stripped.tar.gz /opt/python-mirror/${PYTHON_TEST_BUILD}/cpython-${PYTHON_TEST_VERSION_A}+${PYTHON_TEST_BUILD}-aarch64-unknown-linux-gnu-install_only_stripped.tar.gz
+ADD --checksum=sha256:${PYTHON_TEST_SHA256_B_ARM64} https://github.com/astral-sh/python-build-standalone/releases/download/${PYTHON_TEST_BUILD}/cpython-${PYTHON_TEST_VERSION_B}%2B${PYTHON_TEST_BUILD}-aarch64-unknown-linux-gnu-install_only_stripped.tar.gz /opt/python-mirror/${PYTHON_TEST_BUILD}/cpython-${PYTHON_TEST_VERSION_B}+${PYTHON_TEST_BUILD}-aarch64-unknown-linux-gnu-install_only_stripped.tar.gz
+
+FROM python-test-${TARGETARCH} AS python-test-download
+RUN chmod -R a+rX /opt/python-mirror
 
 FROM dsh-runtime-${TARGETARCH} AS dsh-runtime
 ARG TARGETARCH
@@ -261,6 +296,8 @@ RUN --mount=type=bind,source=component/qwen-local/build-preset-patch.mjs,target=
 COPY --chmod=0755 component/entrypoint.sh /usr/local/bin/magda-agent-entrypoint
 COPY --chmod=0755 component/bootstrap.mjs /usr/local/bin/magda-agent-bootstrap
 COPY --chmod=0755 component/workspace-resources.sh /usr/local/bin/magda-workspace-resources
+# Downloads, lists and removes Python interpreters with uv (on the user's PVC).
+COPY --chmod=0755 component/python-runtime/magda-python-runtime.py /usr/local/bin/magda-python-runtime
 COPY --chmod=0644 component/dsh-launch.mjs /usr/local/lib/magda-agent/dsh-launch.mjs
 # skill-office's CLI entry: the installed LibreOffice Kit CLI, one command at a
 # time per Workspace (flock on a file in the agent-writable working tree).
@@ -280,6 +317,8 @@ ENV DSH_HOME=/data/agent-home \
   PIP_CACHE_DIR=/data/workspace/agent-harness/default-workspace/.cache/pip \
   MAGDA_PYTHON_TMPDIR=/data/workspace/agent-harness/default-workspace/.tmp \
   MAGDA_PYTHON_VENV_ROOT=/data/workspace/agent-harness/default-workspace/.venvs \
+  UV_PYTHON_INSTALL_DIR=/data/workspace/agent-harness/default-workspace/.python \
+  UV_PYTHON_INSTALL_BIN=0 \
   MAGDA_LIBREOFFICE_KIT_LOCK=/data/workspace/agent-harness/default-workspace/.tmp/libreoffice-kit.lock \
   MAGDA_R_HOME=/data/workspace/agent-harness/default-workspace/.R \
   MAGDA_R_DEFAULT_RUNTIME=/usr/local/lib/magda-agent/r/R/${R_VERSION} \
@@ -289,8 +328,8 @@ ENV DSH_HOME=/data/agent-home \
   MAGDA_R_TMPDIR=/data/workspace/agent-harness/default-workspace/.tmp \
   MAGDA_R_REPOSITORY_URL=${R_REPOSITORY_URL} \
   npm_config_nodedir=/usr/local \
-  UV_PYTHON_DOWNLOADS=never \
-  UV_PYTHON_PREFERENCE=only-system \
+  UV_PYTHON_DOWNLOADS=manual \
+  UV_PYTHON_PREFERENCE=system \
   PIP_REQUIRE_VIRTUALENV=true \
   DSH_TELEMETRY_MODE=DISABLED \
   DSH_TELEMETRY_DISABLED=1 \
@@ -314,6 +353,17 @@ RUN --mount=type=bind,from=r-download,source=/opt/r-build.sha256,target=/tmp/r-b
   R_VERSION="${R_VERSION}" R_REPOSITORY_URL="${R_REPOSITORY_URL}" RIG_VERSION="${RIG_VERSION}" \
     R_BUILD_SHA256="$(cat /tmp/r-build.sha256)" \
     node /usr/local/lib/magda-agent/qualification/test-image-r.mjs
+# Python interpreters on demand, offline: magda-python-runtime and uv install the
+# two test builds from a local mirror, select them per project, build a native
+# extension against each, and leave the system and Office Python unchanged.
+ARG PYTHON_TEST_BUILD
+ARG PYTHON_TEST_VERSION_A
+ARG PYTHON_TEST_VERSION_B
+COPY --chmod=0644 component/test-image-python.mjs /usr/local/lib/magda-agent/qualification/test-image-python.mjs
+RUN --mount=type=bind,from=python-test-download,source=/opt/python-mirror,target=/tmp/python-mirror \
+  PYTHON_TEST_MIRROR=/tmp/python-mirror PYTHON_TEST_BUILD="${PYTHON_TEST_BUILD}" \
+    PYTHON_TEST_VERSIONS="${PYTHON_TEST_VERSION_A} ${PYTHON_TEST_VERSION_B}" UV_VERSION="${UV_VERSION}" \
+    node /usr/local/lib/magda-agent/qualification/test-image-python.mjs
 RUN DSH_RELEASE_TAG="${DSH_RELEASE_TAG}" DSH_RELEASE_SHA="${DSH_RELEASE_SHA}" \
     DSH_UPSTREAM_REF="${DSH_UPSTREAM_REF}" DSH_UPSTREAM_SHA="${DSH_UPSTREAM_SHA}" \
     DSH_VERSION="${DSH_VERSION}" QWEN_QOL_VERSION="${QWEN_QOL_VERSION}" node /usr/local/lib/magda-agent/qualification/test-image.mjs \

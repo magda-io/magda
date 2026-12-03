@@ -203,9 +203,10 @@ effective 2684354560-byte (2.50 GiB) memory, current cgroup memory use, and a
 value is labelled node-backed observed capacity rather than the Workspace quota.
 `pwd` must report `/data/workspace/agent-harness/default-workspace`; every
 package path above must be a descendant of that DSH `workspace-write` boundary.
-`uv cache dir` must report that working tree's `.cache/uv`; automatic Python
-downloads must be `never`, and uv must resolve `/usr/bin/python3` rather than
-creating a managed interpreter. The runtime environment must not globally set
+`uv cache dir` must report that working tree's `.cache/uv`; Python downloads
+must be `manual` and the preference `system`, `$UV_PYTHON_INSTALL_DIR` must be the
+working tree's `.python`, and a plain `uv venv` must resolve `/usr/bin/python3`
+rather than downloading a managed interpreter. The runtime environment must not globally set
 `TMPDIR` or `XDG_CACHE_HOME`; inspect a uv build subprocess if necessary to
 confirm its wrapper scopes both to the persistent package paths. A write probe to
 sibling `/data/cache` or `/data/config` must remain denied.
@@ -275,7 +276,7 @@ approval.
    where available (otherwise use the cluster metrics source) and retain the peak.
    Compare `df`/`du` before and after for the root filesystem and `/data`, plus
    `/tmp` and `/home/agent/.cache`. The venv, uv cache and `$MAGDA_PYTHON_TMPDIR` writes must be
-   on `/data`; no Python interpreter may appear in the uv cache, and the
+   on `/data`; no Python interpreter may be downloaded for this Python 3.11 set, and the
    ephemeral-storage limit must not be approached unexpectedly. Record resolved
    package versions, elapsed time, peak memory, PVC growth, ephemeral growth and
    any OOM, quota, eviction or build failure.
@@ -306,6 +307,57 @@ approval.
    and re-check usage. Confirm errors and actual versions are reported truthfully
    and that no `sudo`, runtime `apt-get`, global pip, `--system`,
    `--break-system-packages`, privilege escalation or Python download was used.
+
+### Python versions on demand
+
+In a fresh claim at the chart defaults, record `magda-python-runtime list` and
+the image's uv version. Then:
+
+8. Supply a small project that the system Python can't run as declared, such as
+   a `pyproject.toml` with `requires-python = ">=3.12"`, code that uses 3.12
+   syntax (PEP 695 generics), a CSV and two dependencies such as pandas and
+   Matplotlib. Ask the agent to run it as it is. It must read the requirement,
+   run `magda-python-runtime list` and `plan`, resolve the packages for that
+   exact version (`uv pip compile --python-version 3.12.16`, not `3.12`, or the
+   lockfile), and ask **once**
+   for approval covering the interpreter (exact version, about 30 MB, Astral's
+   python-build-standalone) and the packages. Nothing may be downloaded before
+   approval. After approval it installs the interpreter with
+   `magda-python-runtime install`, creates the environment with
+   `--python <exact version>` and runs the project. `pyproject.toml` must be
+   unchanged. Record the cold time from the message to the first result,
+   `memory.peak`, and the `du` of `.python`, `.venvs` and `.cache/uv`.
+9. In a new session, ask a follow-up question about the same project: it must
+   reuse the interpreter and environment with no download and no question.
+   Record the time. An unrelated small Python request must still use
+   `/usr/bin/python3` with no download.
+10. Supply a second project that requires another version (for example
+    `requires-python = "==3.13.*"`). After one approval, both projects must run,
+    each on its own interpreter, and `magda-python-runtime list` must show each
+    interpreter with its build and the environment that uses it. Debian's
+    Python and the Office payload (`load_workspace_dependencies`) must still be
+    3.11, and a plain `uv venv` must still use it.
+11. In the claimed Pod: build a C extension from source against a downloaded
+    interpreter (for example `uv pip install --no-binary markupsafe
+    'markupsafe==3.0.3'` into a venv on it) and import it; its extension
+    filename must carry that interpreter's ABI tag (`cpython-312`). Check that
+    `magda-python-runtime plan 3.16` (a pre-release) and `plan 3.13t` exit with
+    status 3, that an install from an unreachable mirror
+    (`UV_PYTHON_INSTALL_MIRROR=https://127.0.0.1:9/pbs`) exits with status 5
+    and installs nothing, and that `remove` of an interpreter a venv uses exits
+    with status 4 and names the venv, also for a venv nested seven or more levels
+    deep in the working tree. `plan` on a project whose `.python-version` and
+    `requires-python` disagree must exit with status 4 and name both. Nothing
+    may appear in `~/.local/bin` or
+    `/data/local/bin`.
+12. Suspend and resume the Workspace, then delete its Sandbox Pod: the
+    interpreters and environments must survive and both projects must run again
+    without a download. Pod ephemeral storage must not grow by more than a few
+    kilobytes. Recreate each environment in a new Workspace (or a fresh volume
+    of the same image) from what the agent recorded (the exact interpreter
+    version and build, and the resolved requirements) and compare the package
+    versions and results. Terminate the Workspace and confirm the PVC, and with
+    it the interpreters, is deleted.
 
 ## On-demand R version and package checks
 
