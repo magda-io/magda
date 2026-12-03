@@ -305,6 +305,30 @@ function responseEvents(text, inputTokens = 10) {
         )
         .join("");
 }
+// A Chat Completions stream, as dsh-qwen38-local-qol's adapter reads it (#3998).
+function chatEvents(text, promptTokens = 10) {
+    const frame = (choices, extra = {}) =>
+        `data: ${JSON.stringify({
+            id: "chatcmpl-image-fixture",
+            object: "chat.completion.chunk",
+            created: 1,
+            model: "image-test-model",
+            choices,
+            ...extra
+        })}\n\n`;
+    return [
+        frame([{ index: 0, delta: { role: "assistant", content: text } }]),
+        frame([{ index: 0, delta: {}, finish_reason: "stop" }]),
+        frame([], {
+            usage: {
+                prompt_tokens: promptTokens,
+                completion_tokens: 2,
+                total_tokens: promptTokens + 2
+            }
+        }),
+        "data: [DONE]\n\n"
+    ].join("");
+}
 async function connect(WebSocket, origin, headers, rejectedStatus) {
     const socket = new WebSocket(
         `${origin.replace("http:", "ws:")}/api/remote.mux`,
@@ -552,10 +576,16 @@ try {
     const assistantMarker = `image-web-assistant-${randomUUID()}`;
     const inflateMarker = `image-web-overflow-${randomUUID()}`;
     let overflowed = false;
+    const qwenInflateMarker = `image-web-qwen-overflow-${randomUUID()}`;
+    let qwenOverflowed = false;
     const userMarker = `image-web-user-${randomUUID()}`;
     const llmRequests = [];
     const llm = await fixture(async (req, res) => {
-        if (req.method !== "POST" || !req.url.endsWith("/responses")) {
+        const chat = req.url.endsWith("/chat/completions");
+        if (
+            req.method !== "POST" ||
+            !(chat || req.url.endsWith("/responses"))
+        ) {
             res.writeHead(404);
             res.end();
             return;
@@ -568,7 +598,11 @@ try {
             chunks.push(chunk);
         }
         const body = JSON.parse(Buffer.concat(chunks).toString());
-        llmRequests.push({ body, authorization: req.headers.authorization });
+        llmRequests.push({
+            body,
+            authorization: req.headers.authorization,
+            url: req.url
+        });
         res.writeHead(200, {
             "content-type": "text/event-stream",
             "cache-control": "no-store"
@@ -579,6 +613,27 @@ try {
         const latestInput = JSON.stringify(body.input?.slice?.(-1) ?? "");
         const overflow = !overflowed && latestInput.includes(inflateMarker);
         if (overflow) overflowed = true;
+        if (chat) {
+            const latest = JSON.stringify(body.messages?.slice?.(-1) ?? "");
+            const qwenOverflow =
+                !qwenOverflowed && latest.includes(qwenInflateMarker);
+            if (qwenOverflow) qwenOverflowed = true;
+            // Usage above the plugin's compaction threshold (80% of 131,072),
+            // below the window, so the next step compacts first. The answer is
+            // long enough to be the retained recent part, leaving the earlier
+            // turns to summarise.
+            res.end(
+                qwenOverflow
+                    ? chatEvents(
+                          `${assistantMarker} ${"retained text ".repeat(
+                              12_000
+                          )}`,
+                          120_000
+                      )
+                    : chatEvents(assistantMarker)
+            );
+            return;
+        }
         res.end(responseEvents(assistantMarker, overflow ? 200_000 : 10));
     });
     const magda = await fixture((req, res) => {
@@ -937,7 +992,12 @@ try {
         const [title] = await titleRequestsAfter(from);
         const turn = llmRequests.slice(from).find(isTurnRequest);
         check(turn, "no turn request for the prompt");
-        return { turn, title, requests: llmRequests.slice(from) };
+        return {
+            turn,
+            title,
+            requests: llmRequests.slice(from),
+            sessionId: session.sessionId
+        };
     };
     const checkEfforts = (situation, sent, expected) => {
         for (const [name, request] of Object.entries(sent))
@@ -1197,6 +1257,125 @@ try {
         {}
     );
     checkNoDisabledReasoning(llmRequests.slice(beforeNonReasoning));
+    for (const token of secrets)
+        check(
+            !fourth.running.output.includes(token),
+            "child output leaked an authentication secret"
+        );
+    await stop(fourth.running);
+
+    stage("a Qwen model served locally: dsh-qwen38-local-qol (#3998)");
+    // The plugin's adapter replaces the standard one on the same route and
+    // credential, through Chat Completions; the standard preset uses its
+    // compaction backend. The values are what Helm renders for qwenLocal: {}.
+    env.MAGDA_LLM_MODEL_CONFIG = modelConfig({
+        contextWindow: 131072,
+        maxTokens: 16384,
+        reasoningEfforts: {
+            off: "none",
+            low: "low",
+            medium: "medium",
+            xhigh: "xhigh"
+        },
+        reasoningEffort: "medium",
+        auxiliaryReasoningEffort: "medium",
+        qwenLocal: {
+            dialect: "omlx",
+            thinkingBudgets: { low: 2048, medium: 4096, xhigh: 8192 },
+            compactThresholdPct: 80,
+            summaryMaxTokens: 24576
+        }
+    });
+    const beforeQwen = llmRequests.length;
+    const fifth = await start(new URL(first.origin).port);
+    check(
+        fifth.running.output.includes("Qwen local-model support enabled"),
+        "entrypoint did not enable the Qwen local-model layer"
+    );
+    const qwenOffered = await offeredEfforts(fifth.origin);
+    check(
+        JSON.stringify(qwenOffered) ===
+            JSON.stringify(["off", "low", "medium", "xhigh"]),
+        `Qwen model catalog offered reasoning efforts ${JSON.stringify(
+            qwenOffered
+        )}`
+    );
+    const qwen = await promptNewSession(fifth.origin, `${userMarker}-qwen`);
+    const qwenRequests = () => llmRequests.slice(beforeQwen);
+    check(
+        qwenRequests().every((sent) =>
+            sent.url.endsWith("/v1/chat/completions")
+        ),
+        "a Qwen request did not use Chat Completions on the Magda route"
+    );
+    check(
+        qwen.turn.authorization === `Bearer ${payload.llm.authorization}` &&
+            qwen.turn.body.model === MODEL &&
+            qwen.turn.body.stream_options?.include_usage === true,
+        "Qwen turn did not use the bootstrap credential, alias and usage"
+    );
+    check(
+        qwen.turn.body.tools?.some(
+            (tool) => tool.function?.name === "magda_agent_skill_publish"
+        ),
+        "managed tools absent from the Qwen turn"
+    );
+    const thinking = ({ body }) =>
+        JSON.stringify({
+            enable: body.chat_template_kwargs?.enable_thinking,
+            effort: body.reasoning_effort,
+            budget: body.thinking_budget
+        });
+    check(
+        thinking(qwen.turn) ===
+            JSON.stringify({ enable: true, effort: "medium", budget: 4096 }),
+        `Qwen turn thinking controls ${thinking(qwen.turn)}`
+    );
+    check(
+        thinking(qwen.title) === JSON.stringify({ enable: false }),
+        `Qwen title thinking controls ${thinking(qwen.title)}`
+    );
+    // A follow-up whose usage passes the compaction threshold: the plugin
+    // compacts at the next step boundary, before the next prompt's request.
+    const qwenPrompt = async (text) =>
+        check(
+            (
+                await rpc(fifth.origin, cookie, "session/prompt", {
+                    request: {
+                        requestId: randomUUID(),
+                        sessionId: qwen.sessionId,
+                        mode: "queue",
+                        content: [{ type: "text", text }]
+                    }
+                })
+            ).accepted === true,
+            "Qwen follow-up prompt was not accepted"
+        );
+    await qwenPrompt(qwenInflateMarker);
+    await until(
+        async () =>
+            JSON.stringify(
+                await history(WebSocket, fifth.origin, cookie, qwen.sessionId)
+            ).includes('"turn":2,"reason":{"kind":"completed"}'),
+        30_000,
+        "Qwen turn above the compaction threshold"
+    );
+    await qwenPrompt(`${userMarker}-qwen-after`);
+    await until(
+        () => qwenRequests().some(isCompactionRequest),
+        60_000,
+        "Qwen context compaction request"
+    );
+    const qwenCompaction = qwenRequests().find(isCompactionRequest);
+    // The plugin's backend: thinking off, and the summary's output cap derived
+    // from the context window with summaryMaxTokens as its floor.
+    check(
+        thinking(qwenCompaction) === JSON.stringify({ enable: false }) &&
+            qwenCompaction.body.max_tokens === 24576,
+        `Qwen compaction request ${thinking(qwenCompaction)} max_tokens ${
+            qwenCompaction.body.max_tokens
+        }`
+    );
     for (const running of children)
         for (const token of secrets)
             check(
@@ -1204,7 +1383,7 @@ try {
                 "child output leaked an authentication secret"
             );
     console.log(
-        `image-web: PASS source=${provenance.sha}; bootstrap, auth, assets, managed plugins, WS, mock LLM, restart/history, model config and reasoning efforts (turn, title, compaction)`
+        `image-web: PASS source=${provenance.sha}; bootstrap, auth, assets, managed plugins, WS, mock LLM, restart/history, model config and reasoning efforts (turn, title, compaction), Qwen local-model layer`
     );
     console.log(
         "image-web: caveat: stock launch token is process-scoped/reusable, not consumed by exchange; no browser rendering or Manager/KAS/ingress validation"

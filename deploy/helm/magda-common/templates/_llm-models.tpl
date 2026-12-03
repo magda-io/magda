@@ -22,7 +22,9 @@
     "imageInput": false,
     "reasoningEfforts": {"low": "low", ...}, (or false)
     "reasoningEffort": "medium",             (a declared level, or "")
-    "auxiliaryReasoningEffort": null         (as given: null when unset)
+    "auxiliaryReasoningEffort": null,        (as given: null when unset)
+    "qwenLocal": {...}                       (only when set; see
+                                              magda.llmModel.qwenLocal)
   }
 
   `auxiliaryReasoningEffort` stays null when unset, because what it falls back
@@ -37,7 +39,7 @@
 {{- if not (kindIs "map" $m) -}}
 {{- fail (printf "%s must be a map; got %s" $p (kindOf $m)) -}}
 {{- end -}}
-{{- $fields := list "alias" "providerModel" "providerParams" "displayName" "contextWindow" "maxTokens" "imageInput" "reasoningEfforts" "reasoningEffort" "auxiliaryReasoningEffort" -}}
+{{- $fields := list "alias" "providerModel" "providerParams" "displayName" "contextWindow" "maxTokens" "imageInput" "reasoningEfforts" "reasoningEffort" "auxiliaryReasoningEffort" "qwenLocal" -}}
 {{- range $key := keys $m | sortAlpha -}}
 {{- if not (has $key $fields) -}}
 {{- fail (printf "%s has an unknown field %q; the fields are %s" $p $key (join ", " $fields)) -}}
@@ -162,7 +164,9 @@
 {{- include "magda.llmModel.checkEffort" (dict "value" $auxiliary "path" (printf "%s.auxiliaryReasoningEffort" $p) "efforts" $efforts) -}}
 {{- end -}}
 
-{{- dict
+{{- $qwenLocal := include "magda.llmModel.qwenLocal" (dict "value" (index $m "qwenLocal") "path" (printf "%s.qwenLocal" $p) "efforts" $efforts "contextWindow" (get $numbers "contextWindow") "maxTokens" (get $numbers "maxTokens")) | fromJson -}}
+
+{{- $entry := dict
     "alias" $alias
     "providerModel" $providerModel
     "providerParams" $providerParams
@@ -172,8 +176,102 @@
     "imageInput" $imageInput
     "reasoningEfforts" $efforts
     "reasoningEffort" $reasoningEffort
-    "auxiliaryReasoningEffort" $auxiliary
-  | toJson -}}
+    "auxiliaryReasoningEffort" $auxiliary -}}
+{{- with get $qwenLocal "value" -}}
+{{- $_ := set $entry "qwenLocal" . -}}
+{{- end -}}
+{{- toJson $entry -}}
+{{- end -}}
+
+{{/*
+  The Workspace's Qwen local-model support (#3998): the Magda-maintained
+  dsh-qwen38-local-qol plugin's adapter and compaction backend, for a Qwen
+  model served by oMLX, llama.cpp, NInfer or TabbyAPI. Unset (null), the
+  Workspace uses its standard adapter. Set (a map, possibly empty), returns
+  {"value": {...}} with upstream's defaults filled in:
+
+  {
+    "dialect": "omlx",                       (llamacpp, ninfer, tabbyapi, omlx)
+    "thinkingBudgets": {"low": 2048, "medium": 4096, "xhigh": 8192},
+    "compactThresholdPct": 80,               (50 to 99)
+    "summaryMaxTokens": 24576                (the summary's minimum output cap)
+  }
+
+  The plugin's efforts are off, low, medium and xhigh, so reasoningEfforts may
+  declare only those; their values are sent as the effort. A thinking budget
+  must leave 8192 tokens of maxTokens for the answer, as the plugin requires.
+
+  Usage: include "magda.llmModel.qwenLocal" (dict "value" $v "path" "x.qwenLocal" "efforts" $efforts "contextWindow" $w "maxTokens" $o) | fromJson
+*/}}
+{{- define "magda.llmModel.qwenLocal" -}}
+{{- $p := .path -}}
+{{- $q := .value -}}
+{{- if eq (kindOf $q) "invalid" -}}
+{{- dict "value" nil | toJson -}}
+{{- else -}}
+{{- if not (kindIs "map" $q) -}}
+{{- fail (printf "%s must be a map (it may be empty, to use the defaults); got %s" $p (kindOf $q)) -}}
+{{- end -}}
+{{- range $key := keys $q | sortAlpha -}}
+{{- if not (has $key (list "dialect" "thinkingBudgets" "compactThresholdPct" "summaryMaxTokens")) -}}
+{{- fail (printf "%s has an unknown field %q; the fields are dialect, thinkingBudgets, compactThresholdPct, summaryMaxTokens" $p $key) -}}
+{{- end -}}
+{{- end -}}
+{{- $dialects := list "omlx" "llamacpp" "ninfer" "tabbyapi" -}}
+{{- $dialect := index $q "dialect" | default "omlx" -}}
+{{- if or (ne (kindOf $dialect) "string") (not (has $dialect $dialects)) -}}
+{{- fail (printf "%s.dialect must be one of %s; got %v" $p (join ", " $dialects) $dialect) -}}
+{{- end -}}
+{{- $qwenEfforts := list "low" "medium" "xhigh" -}}
+{{- if not (kindIs "map" .efforts) -}}
+{{- fail (printf "%s needs a reasoning model: reasoningEfforts must be a map of the plugin's levels (off, %s)" $p (join ", " $qwenEfforts)) -}}
+{{- end -}}
+{{- range $level := keys .efforts | sortAlpha -}}
+{{- if not (has $level (prepend $qwenEfforts "off")) -}}
+{{- fail (printf "%s: reasoningEfforts may declare only the plugin's levels (off, %s); got %q" $p (join ", " $qwenEfforts) $level) -}}
+{{- end -}}
+{{- end -}}
+{{- $budgets := dict "low" 2048 "medium" 4096 "xhigh" 8192 -}}
+{{- $givenBudgets := index $q "thinkingBudgets" -}}
+{{- if ne (kindOf $givenBudgets) "invalid" -}}
+{{- if not (kindIs "map" $givenBudgets) -}}
+{{- fail (printf "%s.thinkingBudgets must be a map from a level (%s) to a token count; got %s" $p (join ", " $qwenEfforts) (kindOf $givenBudgets)) -}}
+{{- end -}}
+{{- range $level, $budget := $givenBudgets -}}
+{{- if not (has $level $qwenEfforts) -}}
+{{- fail (printf "%s.thinkingBudgets has an unknown level %q; the levels are %s" $p $level (join ", " $qwenEfforts)) -}}
+{{- end -}}
+{{- if or (not (has (kindOf $budget) (list "int" "int64" "float64"))) (le (float64 $budget) 0.0) (ne (float64 $budget) (floor (float64 $budget))) -}}
+{{- fail (printf "%s.thinkingBudgets.%s must be a positive integer; got %v" $p $level $budget) -}}
+{{- end -}}
+{{- $_ := set $budgets $level (int64 $budget) -}}
+{{- end -}}
+{{- end -}}
+{{- range $level := $qwenEfforts -}}
+{{- if gt (add (get $budgets $level) 8192) (int64 $.maxTokens) -}}
+{{- fail (printf "%s.thinkingBudgets.%s (%v) leaves under 8192 tokens of maxTokens (%v) for the answer: thinking and the answer share maxTokens" $p $level (get $budgets $level) $.maxTokens) -}}
+{{- end -}}
+{{- end -}}
+{{- $numbers := dict "compactThresholdPct" 80 "summaryMaxTokens" 24576 -}}
+{{- range $name := list "compactThresholdPct" "summaryMaxTokens" -}}
+{{- $value := index $q $name -}}
+{{- if ne (kindOf $value) "invalid" -}}
+{{- if or (not (has (kindOf $value) (list "int" "int64" "float64"))) (le (float64 $value) 0.0) (ne (float64 $value) (floor (float64 $value))) -}}
+{{- fail (printf "%s.%s must be a positive integer; got %v" $p $name $value) -}}
+{{- end -}}
+{{- $_ := set $numbers $name (int64 $value) -}}
+{{- end -}}
+{{- end -}}
+{{- $pct := get $numbers "compactThresholdPct" -}}
+{{- if or (lt (int64 $pct) 50) (gt (int64 $pct) 99) -}}
+{{- fail (printf "%s.compactThresholdPct must be from 50 to 99; got %v" $p $pct) -}}
+{{- end -}}
+{{- $summaryFloor := max (get $numbers "summaryMaxTokens") .maxTokens -}}
+{{- if ge (add $summaryFloor 2048) (int64 .contextWindow) -}}
+{{- fail (printf "%s: a summary needs at least %v output tokens (the larger of summaryMaxTokens and maxTokens) plus 2048, which leaves no room in contextWindow (%v) for the conversation it summarises" $p $summaryFloor .contextWindow) -}}
+{{- end -}}
+{{- dict "value" (dict "dialect" $dialect "thinkingBudgets" $budgets "compactThresholdPct" $pct "summaryMaxTokens" (get $numbers "summaryMaxTokens")) | toJson -}}
+{{- end -}}
 {{- end -}}
 
 {{/* The DSH reasoning levels, in DSH's order, as a JSON array. */}}

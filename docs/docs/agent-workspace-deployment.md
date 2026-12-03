@@ -619,6 +619,7 @@ adding a model doesn't mean restating the default.
 | `reasoningEfforts` | — | maps `reasoningEffort` to its API value | the levels the model accepts, or `false` |
 | `reasoningEffort` | — | `reasoning_effort`: the **mapped** value, omitted for `""` or a model that doesn't reason | effort for main turns |
 | `auxiliaryReasoningEffort` | — | — | effort for session titles and context compaction |
+| `qwenLocal` (unset: off) | — | — | the Qwen local-model support, below |
 
 The stable public alias is `magda-agent-default`; changing only
 `providerModel` changes the bundled backend route without changing DSH or LLM
@@ -747,6 +748,70 @@ provider credentials come only from `llm-services.litellm.providerSecret`.
 the route there. Like `providerModel`, it is the operator's responsibility
 that LiteLLM accepts the parameters: they aren't checked against the
 provider.
+
+**A Qwen model served locally (`qwenLocal`).** For a Qwen model that you
+serve yourself, with [oMLX](https://github.com/jundot/omlx), llama.cpp's
+`llama-server`, NInfer or TabbyAPI, set `qwenLocal` on its entry. The Workspace
+then uses MAGDA's fork of the
+[dsh-qwen38-local-qol](https://github.com/magda-io/dsh-qwen38-local-qol-fork)
+plugin instead of its standard adapter, with the plugin's settings for these
+models:
+
+- thinking on for the agent's turns, with a hard **thinking budget** per level
+  that the server enforces, so thinking leaves room in `maxTokens` for the
+  answer or tool call;
+- thinking **off** for session titles and context compaction, whatever
+  `auxiliaryReasoningEffort` says;
+- the plugin's **context compaction**: it compacts at `compactThresholdPct`
+  of the context window, below a guard that keeps room for the next answer,
+  shortens what the summary request sends (older reasoning, images, long tool
+  results), and gives the summary an output cap that fits the window, refusing
+  a summary that can't fit before the request is sent.
+
+```yaml
+# Qwen3.8 27B on oMLX, reached through bundled LiteLLM.
+providerModel: openai/Qwen3.8-27B-oQ8e-mtp   # LiteLLM's OpenAI-compatible route
+providerParams:
+  api_base: http://<omlx-host>:8000/v1
+displayName: Qwen3.8 27B
+contextWindow: 131072
+maxTokens: 32768
+imageInput: false
+reasoningEfforts: {"off": none, low: low, medium: medium, xhigh: xhigh}   # quoted: YAML reads a bare off as false
+reasoningEffort: medium
+qwenLocal:
+  dialect: omlx                    # omlx (default), llamacpp, ninfer or tabbyapi
+  thinkingBudgets: {low: 2048, medium: 4096, xhigh: 8192}   # the defaults
+  compactThresholdPct: 80          # default; 50 to 99
+  summaryMaxTokens: 24576          # default: the summary's minimum output cap
+```
+
+`qwenLocal: {}` takes every default, which are the plugin's own. The plugin's
+levels are `off`, `low`, `medium` and `xhigh`, so `reasoningEfforts` may
+declare only those, and the value of each is sent as the effort. Each thinking
+budget must leave 8,192 tokens of `maxTokens` for the answer, and the larger of
+`summaryMaxTokens` and `maxTokens`, plus 2,048, must be less than
+`contextWindow`. Set `contextWindow` and `maxTokens` to what the server is
+started with (oMLX's model settings), not the model's maximum: the plugin
+works out when to compact and how long a summary may be from them.
+
+The requests still go through LLM Services and its access checks and
+metering, as Chat Completions (`/api/v0/llm/v1/chat/completions`), with the
+user's Workspace credential. Through bundled LiteLLM's OpenAI-compatible route
+(`openai/<model>`), the plugin's `chat_template_kwargs`, `thinking_budget` and
+`reasoning_effort`, and the model's `reasoning_content` in both directions,
+reach the server and come back unchanged. LiteLLM also sends the model's
+mapped `reasoningEffort` when a request has none; a server that honours
+`enable_thinking: false` (oMLX 0.7.0rc1 does) still answers titles and
+summaries without thinking. Images reach the model only with `imageInput:
+true`.
+
+Other models are unaffected: without `qwenLocal`, the Workspace's adapter,
+agent preset and compaction are DSH's. With it, only the `standard` agent
+preset (the default) uses the plugin's compaction; the plugin has no Settings
+page in the Workspace, and the user can't change its settings. See
+[Qwen models served locally](./architecture/agent-workspace.md#qwen-models-served-locally-3998)
+for what the plugin does and how MAGDA integrates it.
 
 **The Workspace's model.** `agent-services.model` selects one of the served
 models by `alias` (empty: the default model). It can also choose the

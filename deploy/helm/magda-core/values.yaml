@@ -73,6 +73,16 @@ global:
       # provider's default. A lower level makes titles cheaper and faster.
       # @default -- `null` (the Workspace's main-turn effort)
       auxiliaryReasoningEffort: null
+      # -- (map) For a Qwen model served locally (oMLX, llama.cpp, NInfer or
+      # TabbyAPI): the Workspace uses MAGDA's fork of the dsh-qwen38-local-qol
+      # plugin, with server-enforced thinking budgets, thinking off for titles
+      # and compaction, and the plugin's context compaction. `{}` takes the
+      # plugin's defaults: `{dialect: omlx, thinkingBudgets: {low: 2048,
+      # medium: 4096, xhigh: 8192}, compactThresholdPct: 80, summaryMaxTokens:
+      # 24576}`. `reasoningEfforts` may then declare only `off`, `low`,
+      # `medium` and `xhigh`. See the Agent Workspace deployment guide.
+      # @default -- `null` (off)
+      qwenLocal: null
     # -- More models LLM Services serves, each an entry with the same fields
     # as `defaultModel`. The served models (the allowlist, and bundled
     # LiteLLM's routes) are `defaultModel` followed by these; aliases must be

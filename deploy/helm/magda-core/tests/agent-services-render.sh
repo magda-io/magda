@@ -211,6 +211,22 @@ render "$tmp/capabilities.yaml" magda test "${model_args[@]}" \
     --set global.llmServices.defaultModel.imageInput=true \
     --set global.llmServices.defaultModel.displayName=Vision
 expect_model "$tmp/capabilities.yaml" 'm.contextWindow === 200000 && m.maxTokens === 50000 && m.imageInput === true && m.displayName === "Vision"'
+# A Qwen model served locally (#3998): qwenLocal reaches the Workspace with
+# the plugin's defaults filled in, and stays out of LiteLLM's route.
+qwen_args=("${model_args[@]}"
+    --set global.llmServices.defaultModel.providerModel=openai/Qwen3.8-27B-oQ8e-mtp
+    --set global.llmServices.defaultModel.contextWindow=131072
+    --set global.llmServices.defaultModel.maxTokens=32768
+    --set-json 'global.llmServices.defaultModel.reasoningEfforts={"off":"none","low":"low","medium":"medium","xhigh":"xhigh"}')
+render "$tmp/qwen-defaults.yaml" magda test "${qwen_args[@]}" \
+    --set-json 'global.llmServices.defaultModel.qwenLocal={}'
+expect_model "$tmp/qwen-defaults.yaml" 'eq(m.qwenLocal, {dialect: "omlx", thinkingBudgets: {low: 2048, medium: 4096, xhigh: 8192}, compactThresholdPct: 80, summaryMaxTokens: 24576})'
+if resource_document ConfigMap litellm-config "$tmp/qwen-defaults.yaml" | grep -qi 'qwenLocal\|thinking'; then refuted $LINENO; fi
+render "$tmp/qwen-custom.yaml" magda test "${qwen_args[@]}" \
+    --set-json 'global.llmServices.defaultModel.qwenLocal={"dialect":"llamacpp","thinkingBudgets":{"xhigh":16384},"compactThresholdPct":70,"summaryMaxTokens":16384}'
+expect_model "$tmp/qwen-custom.yaml" 'eq(m.qwenLocal, {dialect: "llamacpp", thinkingBudgets: {low: 2048, medium: 4096, xhigh: 16384}, compactThresholdPct: 70, summaryMaxTokens: 16384})'
+# Unset, the model config has no qwenLocal at all.
+expect_model "$tmp/capabilities.yaml" '!("qwenLocal" in m)'
 render "$tmp/display-name.yaml" magda test "${model_args[@]}" \
     --set-string global.llmServices.defaultModel.displayName=
 expect_model "$tmp/display-name.yaml" 'm.displayName === "magda-agent-default"'
@@ -511,6 +527,33 @@ for invalid_effort_type in '1' 'true' '[]' '{}'; do
     expect_model_failure 'global.llmServices.defaultModel.auxiliaryReasoningEffort must be a string' \
         --set-json "global.llmServices.defaultModel.auxiliaryReasoningEffort=$invalid_effort_type"
 done
+qwen_failure_args=(--set global.llmServices.defaultModel.contextWindow=131072
+    --set global.llmServices.defaultModel.maxTokens=32768
+    --set-json 'global.llmServices.defaultModel.reasoningEfforts={"off":"none","low":"low","medium":"medium","xhigh":"xhigh"}')
+expect_model_failure 'global.llmServices.defaultModel.qwenLocal must be a map' \
+    "${qwen_failure_args[@]}" --set global.llmServices.defaultModel.qwenLocal=true
+expect_model_failure 'global.llmServices.defaultModel.qwenLocal has an unknown field "budget"' \
+    "${qwen_failure_args[@]}" --set global.llmServices.defaultModel.qwenLocal.budget=1
+expect_model_failure 'global.llmServices.defaultModel.qwenLocal.dialect must be one of omlx, llamacpp, ninfer, tabbyapi; got vllm' \
+    "${qwen_failure_args[@]}" --set global.llmServices.defaultModel.qwenLocal.dialect=vllm
+expect_model_failure 'global.llmServices.defaultModel.qwenLocal: reasoningEfforts may declare only the plugin'"'"'s levels (off, low, medium, xhigh); got "high"' \
+    --set global.llmServices.defaultModel.contextWindow=131072 --set global.llmServices.defaultModel.maxTokens=32768 \
+    --set-json 'global.llmServices.defaultModel.qwenLocal={}'
+expect_model_failure 'global.llmServices.defaultModel.qwenLocal needs a reasoning model' \
+    "${qwen_failure_args[@]}" --set global.llmServices.defaultModel.reasoningEfforts=false \
+    --set-string global.llmServices.defaultModel.reasoningEffort= --set-json 'global.llmServices.defaultModel.qwenLocal={}'
+expect_model_failure 'global.llmServices.defaultModel.qwenLocal.thinkingBudgets has an unknown level "high"' \
+    "${qwen_failure_args[@]}" --set global.llmServices.defaultModel.qwenLocal.thinkingBudgets.high=4096
+expect_model_failure 'global.llmServices.defaultModel.qwenLocal.thinkingBudgets.low must be a positive integer; got 0' \
+    "${qwen_failure_args[@]}" --set global.llmServices.defaultModel.qwenLocal.thinkingBudgets.low=0
+expect_model_failure 'global.llmServices.defaultModel.qwenLocal.thinkingBudgets.xhigh (30000) leaves under 8192 tokens of maxTokens (32768) for the answer' \
+    "${qwen_failure_args[@]}" --set global.llmServices.defaultModel.qwenLocal.thinkingBudgets.xhigh=30000
+expect_model_failure 'global.llmServices.defaultModel.qwenLocal.compactThresholdPct must be from 50 to 99; got 40' \
+    "${qwen_failure_args[@]}" --set global.llmServices.defaultModel.qwenLocal.compactThresholdPct=40
+expect_model_failure 'global.llmServices.defaultModel.qwenLocal: a summary needs at least 32768 output tokens' \
+    --set global.llmServices.defaultModel.contextWindow=32768 --set global.llmServices.defaultModel.maxTokens=16384 \
+    --set-json 'global.llmServices.defaultModel.reasoningEfforts={"off":"none","low":"low","medium":"medium","xhigh":"xhigh"}' \
+    --set global.llmServices.defaultModel.qwenLocal.summaryMaxTokens=32768
 # An effort on a model that doesn't reason.
 expect_model_failure 'global.llmServices.defaultModel.reasoningEffort must be "" or unset when reasoningEfforts is false (a model that doesn'"'"'t reason); got "medium"' \
     --set global.llmServices.defaultModel.reasoningEfforts=false
