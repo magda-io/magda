@@ -39,6 +39,7 @@ import OrgUnitFormPopUp, {
     RefType as OrgUnitFormPopUpRefType
 } from "./OrgUnitFormPopUp";
 import ConfirmDialog from "./ConfirmDialog";
+import { hasUnconstrainedPermission } from "../../helpers/accessControlUtils";
 
 interface ItemType extends ItemDataType {
     rawData: OrgUnit;
@@ -92,6 +93,12 @@ function searchNodeByIdRecursive(
 const OrgUnitsPage: FunctionComponent<PropsType> = (props) => {
     const userData = useSelector<any, User>(
         (state) => state?.userManagement?.user
+    );
+    // deleting org units needs a permission with no constraint: a permission with
+    // an org unit ownership constraint can create, update and move, but not delete
+    const canDeleteOrgUnits = hasUnconstrainedPermission(
+        "authObject/orgUnit/delete",
+        userData
     );
     const [data, setData] = useState<ItemType[]>([]);
     const searchNodeById = useCallback(
@@ -353,7 +360,7 @@ const OrgUnitsPage: FunctionComponent<PropsType> = (props) => {
                         View Details
                     </span>
                 </Dropdown.Item>
-                {isRoot ? null : (
+                {isRoot || !canDeleteOrgUnits ? null : (
                     <>
                         <Dropdown.Item
                             icon={<MdDeleteForever />}

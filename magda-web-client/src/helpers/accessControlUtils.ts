@@ -27,6 +27,38 @@ export function hasPermission(operationUri: string, user?: User) {
 }
 
 /**
+ * Whether the user holds the operation through a permission with no constraint
+ * (no user ownership, org unit ownership or pre-authorised constraint), or is an administrator.
+ * Unlike `hasPermission`, a constrained permission doesn't count.
+ *
+ * @export
+ * @param {string} operationUri
+ * @param {User} [user]
+ * @return {*}  {boolean}
+ */
+export function hasUnconstrainedPermission(
+    operationUri: string,
+    user?: User
+): boolean {
+    if (
+        user?.roles?.length &&
+        user.roles.findIndex((role) => role?.id === ADMIN_USERS_ROLE_ID) !== -1
+    ) {
+        return true;
+    }
+    return !!user?.permissions?.some(
+        (permission) =>
+            permission &&
+            !permission.userOwnershipConstraint &&
+            !permission.orgUnitOwnershipConstraint &&
+            !permission.preAuthorisedConstraint &&
+            !!permission.operations?.some(
+                (operation) => operation?.uri === operationUri
+            )
+    );
+}
+
+/**
  * Given a list of required operation URIs, return a list of operation URIs that are not met when searching in a given user permission list.
  * The function will return an empty array if all required operation URIs can be found.
  *
