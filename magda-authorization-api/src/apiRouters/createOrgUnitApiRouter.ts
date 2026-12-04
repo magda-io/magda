@@ -8,6 +8,7 @@ import {
     requirePermission,
     withAuthDecision
 } from "magda-typescript-common/src/authorization-api/authMiddleware.js";
+import { isTrueEquivalent } from "magda-typescript-common/src/opa/AuthDecision.js";
 import { requireObjectPermission } from "../recordAuthMiddlewares.js";
 import ServerError from "magda-typescript-common/src/ServerError.js";
 
@@ -22,6 +23,64 @@ export default function createOrgUnitApiRouter(options: ApiRouterOptions) {
     const authDecisionClient = options.authDecisionClient;
 
     const router: express.Router = express.Router();
+
+    /**
+     * Respond 404 when the org unit that a permission check needs can't be found.
+     */
+    const orgUnitNotFound = (nodeIdParam: string) => (
+        req: Request,
+        res: Response
+    ) =>
+        respondWithError(
+            `orgunits: permission check on \`${nodeIdParam}\``,
+            res,
+            new ServerError(
+                `Cannot locate org unit record: ${req.params[nodeIdParam]}`,
+                404
+            )
+        );
+
+    /**
+     * Check `operationUri` against the org unit named by the route param `nodeIdParam`.
+     * The org unit record is passed to the policy, so permissions with an org unit
+     * ownership constraint are checked against the user's org unit.
+     */
+    const requireOrgUnitPermission = (
+        operationUri: string,
+        nodeIdParam: string
+    ) =>
+        requireObjectPermission(
+            authDecisionClient,
+            database,
+            operationUri,
+            (req: Request) => req.params[nodeIdParam],
+            "orgUnit",
+            orgUnitNotFound(nodeIdParam)
+        );
+
+    /**
+     * Deleting org units needs an `authObject/orgUnit/delete` permission with no constraint:
+     * deleting doesn't reassign the users and records that belong to the deleted org units.
+     * The policy never allows delete under the org unit ownership constraint, so no record is needed.
+     */
+    const requireUnconstrainedDeletePermission = [
+        withAuthDecision(authDecisionClient, {
+            operationUri: "authObject/orgUnit/delete",
+            unknowns: []
+        }),
+        (req: Request, res: Response, next: () => void) => {
+            const authDecision = res.locals.authDecision;
+            if (
+                authDecision?.hasResidualRules === false &&
+                isTrueEquivalent(authDecision?.result)
+            ) {
+                return next();
+            }
+            res.status(403).send(
+                "you are not permitted to perform `authObject/orgUnit/delete`: deleting org units requires an `authObject/orgUnit/delete` permission with no constraint (an org unit ownership constraint is not enough)."
+            );
+        }
+    ];
 
     /**
      * @apiGroup Auth OrgUnits
@@ -332,6 +391,8 @@ export default function createOrgUnitApiRouter(options: ApiRouterOptions) {
      * @apiGroup Auth OrgUnits
      * @api {put} /v0/auth/orgunits/:nodeId Update details for a node
      * @apiDescription Update the node with the specified id with supplied node data.
+     * Requires `authObject/orgUnit/update` on the node. With an org unit ownership constraint,
+     * the node must be the user's org unit or below it.
      *
      * @apiParam (Path) {string} nodeId id of the node to query
      * @apiParamExample (Body) {json}:
@@ -356,7 +417,7 @@ export default function createOrgUnitApiRouter(options: ApiRouterOptions) {
      */
     router.put(
         "/:nodeId",
-        requirePermission(authDecisionClient, "authObject/orgUnit/update"),
+        requireOrgUnitPermission("authObject/orgUnit/update", "nodeId"),
         async (req, res) => {
             try {
                 const nodeId = req?.params?.nodeId;
@@ -568,6 +629,7 @@ export default function createOrgUnitApiRouter(options: ApiRouterOptions) {
      * @apiGroup Auth OrgUnits
      * @api {delete} /v0/auth/orgunits/:nodeId/subtree Delete subtree
      * @apiDescription Deletes a node and all its children. Will delete the root node if that is the one specified in nodeId.
+     * Requires an `authObject/orgUnit/delete` permission with no constraint: users and records that belong to deleted nodes aren't reassigned.
      *
      * @apiParam {string} nodeId id of the node to delete
      *
@@ -585,7 +647,7 @@ export default function createOrgUnitApiRouter(options: ApiRouterOptions) {
      */
     router.delete(
         "/:nodeId/subtree",
-        requirePermission(authDecisionClient, "authObject/orgUnit/delete"),
+        ...requireUnconstrainedDeletePermission,
         async (req, res) => {
             try {
                 const nodeId = req.params.nodeId;
@@ -603,6 +665,7 @@ export default function createOrgUnitApiRouter(options: ApiRouterOptions) {
      * @apiGroup Auth OrgUnits
      * @api {delete} /v0/auth/orgunits/:nodeId Delete an org unit node
      * @apiDescription Delete an org unit node. You can't delete a root node with this API.
+     * Requires an `authObject/orgUnit/delete` permission with no constraint: users and records that belong to the deleted node aren't reassigned.
      *
      * @apiParam (Path) {string} nodeId The id of the node to be deleted.
      *
@@ -618,7 +681,7 @@ export default function createOrgUnitApiRouter(options: ApiRouterOptions) {
      */
     router.delete(
         "/:nodeId",
-        requirePermission(authDecisionClient, "authObject/orgUnit/delete"),
+        ...requireUnconstrainedDeletePermission,
         async (req, res) => {
             try {
                 const nodeId = req.params.nodeId;
@@ -634,6 +697,9 @@ export default function createOrgUnitApiRouter(options: ApiRouterOptions) {
      * @apiGroup Auth OrgUnits
      * @api {put} /v0/auth/orgunits/:nodeId/move/:newParentId Move a sub tree to a new parennt
      * @apiDescription Move a sub tree to a new parennt.
+     * Requires `authObject/orgUnit/update` on the sub tree's root node and `authObject/orgUnit/create` on the new parent.
+     * With an org unit ownership constraint, both must be the user's org unit or below it, so the user's own org unit can't be moved.
+     * Moving a node under itself or one of its descendants is refused with 400.
      *
      * @apiParam (Path) {string} nodeId The id of the root node of the sub tree to be moved.
      * @apiParam (Path) {string} newParentId The new parent node id that the sub tree wil be attached to.
@@ -650,15 +716,32 @@ export default function createOrgUnitApiRouter(options: ApiRouterOptions) {
      */
     router.put(
         "/:nodeId/move/:newParentId",
-        requirePermission(authDecisionClient, "authObject/orgUnit/update"),
+        // the moved node needs `update` and the new parent needs `create`.
+        // Under the org unit ownership constraint, both must be inside the user's org unit.
+        requireOrgUnitPermission("authObject/orgUnit/update", "nodeId"),
+        requireOrgUnitPermission("authObject/orgUnit/create", "newParentId"),
         async (req, res) => {
             try {
                 const nodeId = req.params.nodeId;
                 const newParentId = req.params.newParentId;
+                const relation = await orgQueryer.compareNodes(
+                    nodeId,
+                    newParentId
+                );
+                if (relation === "equal" || relation === "ancestor") {
+                    throw new ServerError(
+                        `Cannot move org unit ${nodeId} under itself or one of its descendants (${newParentId}).`,
+                        400
+                    );
+                }
                 await orgQueryer.moveSubTreeTo(nodeId, newParentId);
                 res.status(200).json(true);
             } catch (e) {
-                res.status(500).send(`Error: ${e}`);
+                respondWithError(
+                    "PUT /public/orgunits/:nodeId/move/:newParentId",
+                    res,
+                    e
+                );
             }
         }
     );

@@ -568,6 +568,12 @@ For a `create` operation, the decision is made on the resource to be created. So
 
 Each resource type's policy decides which constraints it honours, and for which operations. A resource that is only managed centrally can honour unconstrained permissions only: e.g. roles and permissions themselves (`authObject/role/*`, `authObject/permission/*`). Registry records have one extra rule: an org unit constrained `read` also covers records with no org unit.
 
+Org units themselves (`authObject/orgUnit/*`) honour unconstrained and org unit constrained permissions. With an org unit constrained permission, a user can read, create (under), update and move org units within their own org unit's sub tree, which includes their own org unit:
+
+- **Update:** the user's org unit or any org unit below it.
+- **Move** (`PUT /v0/auth/orgunits/:nodeId/move/:newParentId`): needs `update` on the moved org unit and `create` on its new parent, so the move must stay within the user's sub tree. As a result, the user can't move their own org unit.
+- **Delete:** never allowed under the constraint; it needs an unconstrained `authObject/orgUnit/delete`. Deleting an org unit doesn't reassign the users and records that belong to it, and a user whose access is limited to their sub tree can't see or fix those.
+
 A `Role` can be simply considered as a container of `Permissions`. We can't assign `Permission` directly to a user. Instead, we need to assign a `Role` to a user. The access of a user depends on all `Permissions` that are associated with the user via all user's `Roles`.
 
 Besides user created `Roles`, there are 3 special built-in roles:
