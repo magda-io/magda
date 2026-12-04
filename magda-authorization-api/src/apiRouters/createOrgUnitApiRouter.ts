@@ -8,7 +8,6 @@ import {
     requirePermission,
     withAuthDecision
 } from "magda-typescript-common/src/authorization-api/authMiddleware.js";
-import { isTrueEquivalent } from "magda-typescript-common/src/opa/AuthDecision.js";
 import { requireObjectPermission } from "../recordAuthMiddlewares.js";
 import ServerError from "magda-typescript-common/src/ServerError.js";
 
@@ -63,24 +62,15 @@ export default function createOrgUnitApiRouter(options: ApiRouterOptions) {
      * deleting doesn't reassign the users and records that belong to the deleted org units.
      * The policy never allows delete under the org unit ownership constraint, so no record is needed.
      */
-    const requireUnconstrainedDeletePermission = [
-        withAuthDecision(authDecisionClient, {
-            operationUri: "authObject/orgUnit/delete",
-            unknowns: []
-        }),
-        (req: Request, res: Response, next: () => void) => {
-            const authDecision = res.locals.authDecision;
-            if (
-                authDecision?.hasResidualRules === false &&
-                isTrueEquivalent(authDecision?.result)
-            ) {
-                return next();
-            }
-            res.status(403).send(
+    const requireUnconstrainedDeletePermission = requirePermission(
+        authDecisionClient,
+        "authObject/orgUnit/delete",
+        undefined,
+        {
+            forbiddenMessage:
                 "you are not permitted to perform `authObject/orgUnit/delete`: deleting org units requires an `authObject/orgUnit/delete` permission with no constraint (an org unit ownership constraint is not enough)."
-            );
         }
-    ];
+    );
 
     /**
      * @apiGroup Auth OrgUnits
@@ -647,7 +637,7 @@ export default function createOrgUnitApiRouter(options: ApiRouterOptions) {
      */
     router.delete(
         "/:nodeId/subtree",
-        ...requireUnconstrainedDeletePermission,
+        requireUnconstrainedDeletePermission,
         async (req, res) => {
             try {
                 const nodeId = req.params.nodeId;
@@ -681,7 +671,7 @@ export default function createOrgUnitApiRouter(options: ApiRouterOptions) {
      */
     router.delete(
         "/:nodeId",
-        ...requireUnconstrainedDeletePermission,
+        requireUnconstrainedDeletePermission,
         async (req, res) => {
             try {
                 const nodeId = req.params.nodeId;
