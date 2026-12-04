@@ -107,3 +107,59 @@ A downstream portal's dev cluster, upgraded from magda 7.0.0-alpha.6 to 8.0.0-al
 - a real node-version upgrade (the node-upgrade path was reproduced with cordon and drain);
 - more than two concurrent users, warm pools larger than one, HA and multi-zone (the cluster is zonal, with single replicas);
 - uploads from a browser on the same cluster network, or over slow links close to the one-hour upload window.
+
+## Run 2: 2026-12-03/04, magda 8.0.0-alpha.2, the same cluster
+
+The same cluster as run 1, upgraded to magda 8.0.0-alpha.2 to qualify the Agent Workspace features added since alpha.1 under gVisor on native amd64:
+
+- on-demand R packages ([#3991](https://github.com/magda-io/magda/pull/3991));
+- on-demand R versions ([#3994](https://github.com/magda-io/magda/pull/3994));
+- catalogue-first dataset search ([#3996](https://github.com/magda-io/magda/pull/3996));
+- on-demand Python interpreters ([#3999](https://github.com/magda-io/magda/pull/3999)).
+
+It also re-ran an Office turn. The NetworkPolicy matrix and the ingress checks weren't repeated.
+
+### Environment
+
+Unchanged from run 1, except:
+
+| Item           | Value                                                                                                                                                                                  |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Magda          | 8.0.0-alpha.2 through the portal's parent chart (tested as a PR build, then deployed as its release); bundled LiteLLM `v1.111.1` with a 1Gi memory request and a **2Gi limit** (below) |
+| Agent Services | Workspace limits 2 CPU, 2560Mi memory, 1Gi ephemeral storage; requests 100m and 384Mi; 10Gi PVC; `idleSuspendSeconds` 1800 (the chart default)                                         |
+| Workspace      | a fresh claim for a standard (non-admin) user, RuntimeClass `gvisor`, on the Spot `agent-sandbox` node; `uname -m` reports `x86_64`                                                    |
+
+### Results
+
+Each feature was tested with one real model turn (Claude Opus 5.5 on Bedrock), given the user's approval when asked. Times run from the message to the agent's final reply, and include a few seconds for the answer to its question.
+
+| Check                                                                                                                                                                                      | Result                                                                                                                                                                                                                                                                                 |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Catalogue first + R packages**: "Which product types have the most registered agricultural and veterinary chemical products in Australia? … in R with dplyr and ggplot2", with no upload | **PASS**, 111 s. `mgd search` found the catalogue's APVMA dataset, `mgd dist download` fetched `product.csv`, `magda-r-packages plan` listed 25 prebuilt packages, one question, install in 26 s, chart produced                                                                       |
+| **R version**: a project whose `renv.lock` records R 4.4.1 (glue 1.8.0, R6 2.6.1)                                                                                                          | **PASS**, 145 s. `magda-r-runtime plan renv.lock`, one question, R 4.4.1 (x86_64) installed, packages restored with renv, the script ran under 4.4.1. The restore went first into the shared `tools` library ([#4006](https://github.com/magda-io/magda/issues/4006))                  |
+| **Python interpreter**: a project with `requires-python = ">=3.12"` and 3.12-only syntax                                                                                                   | **PASS**, 75 s. Packages planned with `uv pip compile --python-version 3.12.16`, one question, CPython 3.12.16 installed, the project ran unchanged. The agent didn't run `magda-python-runtime plan` ([#4007](https://github.com/magda-io/magda/issues/4007))                         |
+| **Warm reuse**: a follow-up question in a new session, after a Pod replacement                                                                                                             | **PASS**, 45 s; the existing 3.12 environment was reused with no download or question                                                                                                                                                                                                  |
+| **Office**: a Word report, an Excel workbook with a formula total and a two-slide deck, each rendered and checked                                                                          | **FAIL** at LiteLLM's 1Gi limit (finding 1); **PASS** with 2Gi. The agent used the Office payload Python (3.11) and the LibreOffice Kit CLI to recalculate, render and check; the workbook's `=SUM(C5:C14)` has the cached value 10212, the document a 12-row table, the deck 2 slides |
+| **Native build**: MarkupSafe 3.0.3 from source into a venv on the downloaded 3.12                                                                                                          | **PASS**, 3 s; `_speedups.cpython-312-x86_64-linux-gnu.so`                                                                                                                                                                                                                             |
+| **Errors**: `magda-python-runtime plan 3.16` (a pre-release), an install from an unreachable mirror, removing an interpreter a venv uses                                                   | **PASS**: exit 3, 5 and 4; nothing installed or removed                                                                                                                                                                                                                                |
+| **Isolation**: a plain `uv venv`, and the Office payload Python                                                                                                                            | **PASS**: both Python 3.11.2                                                                                                                                                                                                                                                           |
+| **Persistence**: deleting the claimed Sandbox Pod, then an idle suspend (after 1800 s) and a resume                                                                                        | **PASS**: R 4.4.1, Python 3.12.16, the R libraries and the venv survived both, and the projects ran again without downloads. Resume took 21 s to the composer                                                                                                                          |
+| **Downloads through the Workspace egress policy**: Posit Package Manager, Posit's R builds and rig's version service, python-build-standalone                                              | **PASS**: all reachable; the policy denies only private ranges and the control-plane endpoint                                                                                                                                                                                          |
+| **Storage**                                                                                                                                                                                | Pod ephemeral storage about 330 KB after the R and Python installs. PVC: R runtimes 248 MB, R libraries 40 MB, Python 100 MB, venvs 196 MB                                                                                                                                             |
+| **Memory** (`kubectl top`, sampled every 5 s)                                                                                                                                              | Workspace Pod peaks: 589Mi (R version turn), 416Mi (Python turn), about 300Mi (Office turn; short LibreOffice Kit calls fall between samples). LiteLLM: 992Mi soon after a restart, 1085Mi after the Office turn, with a 1076 MiB high-water mark (`VmHWM`)                            |
+
+### Findings and changes
+
+1. **The bundled LiteLLM's 1Gi memory limit was too low** ([#4004](https://github.com/magda-io/magda/issues/4004)). The first Office turn sent a request carrying a chart image, and LiteLLM was OOM-killed (exit 137). LLM Services then got `socket hang up` and `ECONNREFUSED` while it restarted, and the turn failed with "The configured model provider is unavailable".
+   - **Why:** LiteLLM idles at about 0.9–1 GB here, so the limit left no headroom.
+   - **The fix:** with a 2Gi limit the same turn passed. [#4005](https://github.com/magda-io/magda/pull/4005) sets the chart defaults to a 1Gi request and a 1536Mi limit, about 460 MiB above the high-water mark seen here.
+   - **Load test:** locally, LiteLLM's memory levelled off under concurrent image requests.
+2. **The cgroup files aren't visible inside gVisor.** `magda-workspace-resources` reports the configured limits and says the cgroup CPU and memory limits and current use are unavailable, as designed. Measure a Workspace's memory from outside, with `kubectl top` or the cluster's metrics.
+3. **The chart's `idleSuspendSeconds` is 1800.** An idle Workspace with no browser attached suspends after 30 minutes; local test clusters often use a much shorter value.
+
+### Not tested in this run
+
+- the NetworkPolicy matrix and the ingress checks (unchanged from run 1);
+- an R package repository or Python interpreter mirror (`runtime.r.repositoryUrl`, `runtime.python.interpreterMirrorUrl`), or a private CA for them;
+- many concurrent users, or many concurrent streamed Bedrock requests carrying images (LiteLLM's memory under that load);
+- LibreOffice Kit's memory peak inside gVisor (5 s sampling misses short calls).
