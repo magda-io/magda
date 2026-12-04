@@ -43,7 +43,7 @@ node - "$tmp/litellm.yaml" <<'NODE'
 const assert = require("assert/strict");
 const text = require("fs").readFileSync(process.argv[2], "utf8");
 const block = text.slice(text.indexOf("resources:"));
-assert.match(block, /limits:[\s\S]*?memory: 2Gi/, "LiteLLM memory limit");
+assert.match(block, /limits:[\s\S]*?memory: 1536Mi/, "LiteLLM memory limit");
 assert.match(block, /requests:[\s\S]*?memory: 1Gi/, "LiteLLM memory request");
 NODE
 printf 'LLM metering defaults, fractional factor and zero overrides and LiteLLM resource defaults passed\n'
