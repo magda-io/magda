@@ -1,6 +1,6 @@
 # magda-local-auth-test-deployment
 
-![Version: 7.1.0](https://img.shields.io/badge/Version-7.1.0-informational?style=flat-square)
+![Version: 8.0.0-alpha.3](https://img.shields.io/badge/Version-8.0.0--alpha.3-informational?style=flat-square)
 
 ## Requirements
 
@@ -8,7 +8,7 @@ Kubernetes: `>= 1.14.0-0`
 
 | Repository | Name | Version |
 |------------|------|---------|
-| file://../magda-core | magda-core | 7.1.0 |
+| file://../magda-core | magda-core | 8.0.0-alpha.3 |
 
 ## Values
 

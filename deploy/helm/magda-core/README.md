@@ -1,6 +1,6 @@
 # magda-core
 
-![Version: 7.1.0](https://img.shields.io/badge/Version-7.1.0-informational?style=flat-square)
+![Version: 8.0.0-alpha.3](https://img.shields.io/badge/Version-8.0.0--alpha.3-informational?style=flat-square)
 
 A complete solution for managing, publishing and discovering government data, private and open. This chart includes all core magda modules.
 
@@ -44,37 +44,37 @@ doc for how the CA is delivered to each workload.
 
 | Repository | Name | Version |
 |------------|------|---------|
-| file://../internal-charts/admin-api | admin-api | 7.1.0 |
-| file://../internal-charts/agent-services | agent-services | 7.1.0 |
-| file://../internal-charts/apidocs-server | apidocs-server | 7.1.0 |
-| file://../internal-charts/authorization-api | authorization-api | 7.1.0 |
-| file://../internal-charts/authorization-db | authorization-db | 7.1.0 |
-| file://../internal-charts/cloud-sql-proxy | cloud-sql-proxy | 7.1.0 |
-| file://../internal-charts/combined-db | combined-db | 7.1.0 |
-| file://../internal-charts/content-api | content-api | 7.1.0 |
-| file://../internal-charts/content-db | content-db | 7.1.0 |
-| file://../internal-charts/correspondence-api | correspondence-api | 7.1.0 |
-| file://../internal-charts/elasticsearch | elasticsearch | 7.1.0 |
-| file://../internal-charts/gateway | gateway | 7.1.0 |
-| file://../internal-charts/indexer | indexer | 7.1.0 |
-| file://../internal-charts/ingress | ingress | 7.1.0 |
-| file://../internal-charts/llm-services-db | llm-services-db | 7.1.0 |
-| file://../internal-charts/llm-services | llm-services | 7.1.0 |
-| file://../internal-charts/opensearch-dashboards | opensearch-dashboards | 7.1.0 |
-| file://../internal-charts/opensearch | opensearch | 7.1.0 |
-| file://../internal-charts/priorities | priorities | 7.1.0 |
-| file://../internal-charts/rds-dev-proxy | rds-dev-proxy | 7.1.0 |
-| file://../internal-charts/registry-api | registry-api | 7.1.0 |
-| file://../internal-charts/registry-db | registry-db | 7.1.0 |
-| file://../internal-charts/search-api-node | search-api-node | 7.1.0 |
-| file://../internal-charts/search-api | search-api | 7.1.0 |
-| file://../internal-charts/semantic-search-api | semantic-search-api | 7.1.0 |
-| file://../internal-charts/session-db | session-db | 7.1.0 |
-| file://../internal-charts/storage-api | storage-api | 7.1.0 |
-| file://../internal-charts/tenant-api | tenant-api | 7.1.0 |
-| file://../internal-charts/tenant-db | tenant-db | 7.1.0 |
-| file://../internal-charts/web-server | web-server | 7.1.0 |
-| file://../magda-common | magda-common | 7.1.0 |
+| file://../internal-charts/admin-api | admin-api | 8.0.0-alpha.3 |
+| file://../internal-charts/agent-services | agent-services | 8.0.0-alpha.3 |
+| file://../internal-charts/apidocs-server | apidocs-server | 8.0.0-alpha.3 |
+| file://../internal-charts/authorization-api | authorization-api | 8.0.0-alpha.3 |
+| file://../internal-charts/authorization-db | authorization-db | 8.0.0-alpha.3 |
+| file://../internal-charts/cloud-sql-proxy | cloud-sql-proxy | 8.0.0-alpha.3 |
+| file://../internal-charts/combined-db | combined-db | 8.0.0-alpha.3 |
+| file://../internal-charts/content-api | content-api | 8.0.0-alpha.3 |
+| file://../internal-charts/content-db | content-db | 8.0.0-alpha.3 |
+| file://../internal-charts/correspondence-api | correspondence-api | 8.0.0-alpha.3 |
+| file://../internal-charts/elasticsearch | elasticsearch | 8.0.0-alpha.3 |
+| file://../internal-charts/gateway | gateway | 8.0.0-alpha.3 |
+| file://../internal-charts/indexer | indexer | 8.0.0-alpha.3 |
+| file://../internal-charts/ingress | ingress | 8.0.0-alpha.3 |
+| file://../internal-charts/llm-services-db | llm-services-db | 8.0.0-alpha.3 |
+| file://../internal-charts/llm-services | llm-services | 8.0.0-alpha.3 |
+| file://../internal-charts/opensearch-dashboards | opensearch-dashboards | 8.0.0-alpha.3 |
+| file://../internal-charts/opensearch | opensearch | 8.0.0-alpha.3 |
+| file://../internal-charts/priorities | priorities | 8.0.0-alpha.3 |
+| file://../internal-charts/rds-dev-proxy | rds-dev-proxy | 8.0.0-alpha.3 |
+| file://../internal-charts/registry-api | registry-api | 8.0.0-alpha.3 |
+| file://../internal-charts/registry-db | registry-db | 8.0.0-alpha.3 |
+| file://../internal-charts/search-api-node | search-api-node | 8.0.0-alpha.3 |
+| file://../internal-charts/search-api | search-api | 8.0.0-alpha.3 |
+| file://../internal-charts/semantic-search-api | semantic-search-api | 8.0.0-alpha.3 |
+| file://../internal-charts/session-db | session-db | 8.0.0-alpha.3 |
+| file://../internal-charts/storage-api | storage-api | 8.0.0-alpha.3 |
+| file://../internal-charts/tenant-api | tenant-api | 8.0.0-alpha.3 |
+| file://../internal-charts/tenant-db | tenant-db | 8.0.0-alpha.3 |
+| file://../internal-charts/web-server | web-server | 8.0.0-alpha.3 |
+| file://../magda-common | magda-common | 8.0.0-alpha.3 |
 | oci://ghcr.io/magda-io/charts | magda-embedding-api | 1.2.0 |
 | oci://ghcr.io/magda-io/charts | preview-map(magda-preview-map) | 2.1.1 |
 
