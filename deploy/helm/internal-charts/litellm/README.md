@@ -23,9 +23,9 @@ Kubernetes: `>= 1.24.0-0`
 | providerSecret.key | string | `"api-key"` | Provider API-key Secret key. Leave name and key empty for providers that do not need a key. |
 | providerSecret.name | string | `"litellm-provider"` | Provider API-key Secret name. Leave name and key empty for providers that do not need a key. |
 | resources.limits.cpu | string | `"1"` |  |
-| resources.limits.memory | string | `"1Gi"` |  |
+| resources.limits.memory | string | `"1536Mi"` |  |
 | resources.requests.cpu | string | `"100m"` |  |
-| resources.requests.memory | string | `"256Mi"` |  |
+| resources.requests.memory | string | `"1Gi"` |  |
 | service.name | string | `"litellm"` |  |
 | service.port | int | `4000` |  |
 

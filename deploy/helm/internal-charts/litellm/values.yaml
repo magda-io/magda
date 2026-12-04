@@ -32,6 +32,10 @@ masterKeySecret:
 service:
   name: litellm
   port: 4000
+# LiteLLM uses about 0.9-1 GB at idle, and little more under load (it
+# plateaued about 30 MiB higher at 16 concurrent 3 MB image requests). The
+# request reserves its real use; the limit leaves about 0.5 GiB of headroom.
+# At a 1Gi limit it was OOM-killed on a request carrying an image (#4004).
 resources:
-  requests: {cpu: 100m, memory: 256Mi}
-  limits: {cpu: "1", memory: 1Gi}
+  requests: {cpu: 100m, memory: 1Gi}
+  limits: {cpu: "1", memory: 1536Mi}

@@ -1340,7 +1340,7 @@ cleanup evidence—is in `docs/docs/e2e-test-cases/agent-workspace.md`.
   context sets `fsGroupChangePolicy: OnRootMismatch`; this is required on GKE PD
   CSI and similar volumes so remounts do not broaden DSH's mode-0600 credential
   file and break resume or Pod replacement.
-- Local GPT-5.6 Sol use required a 1 GiB LiteLLM memory limit during qualification.
+- The bundled LiteLLM uses about 0.9-1 GB of memory at idle. Its chart defaults are a 1Gi request and a 1536Mi limit (`llm-services.litellm.resources`); at the earlier 1Gi limit it was OOM-killed on a large request, such as one carrying an image, and Workspace turns failed with "The configured model provider is unavailable" (#4004).
 - Reset and logout are destructive by design. Publish important outputs to Magda
   or another durable store first.
 - **Agent Skill sharing (#3861)** needs no Authorization DB migration: it uses
