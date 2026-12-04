@@ -229,6 +229,18 @@ render "$tmp/qwen-custom.yaml" magda test "${qwen_args[@]}" \
     --set global.llmServices.defaultModel.maxTokens=32768 \
     --set-json 'global.llmServices.defaultModel.qwenLocal={"dialect":"llamacpp","thinkingBudgets":{"xhigh":16384},"compactThresholdPct":65,"summaryMaxTokens":16384,"summarize":{"images":"keep","keepTurns":1000,"toolChars":0,"capRatio":1.5}}'
 expect_model "$tmp/qwen-custom.yaml" 'eq(m.qwenLocal, {dialect: "llamacpp", thinkingBudgets: {low: 2048, medium: 4096, xhigh: 16384}, compactThresholdPct: 65, summaryMaxTokens: 16384, summarize: {images: "keep", keepTurns: 1000, toolChars: 0, capRatio: 1.5}})'
+# Only the declared levels get a thinking budget: the plugin offers off plus one
+# level per budget, so it offers exactly what reasoningEfforts declares.
+render "$tmp/qwen-partial-efforts.yaml" magda test "${qwen_args[@]}" \
+    --set-json 'global.llmServices.defaultModel.reasoningEfforts={"off":"none","medium":"medium"}' \
+    --set global.llmServices.defaultModel.reasoningEffort=medium \
+    --set-json 'global.llmServices.defaultModel.qwenLocal={}'
+expect_model "$tmp/qwen-partial-efforts.yaml" 'eq(m.qwenLocal.thinkingBudgets, {medium: 4096}) && eq(m.reasoningEfforts, {off: "none", medium: "medium"}) && m.reasoningEffort === "medium"'
+# off may be left out too: the plugin offers exactly the declared levels.
+render "$tmp/qwen-no-off.yaml" magda test "${qwen_args[@]}" \
+    --set-json 'global.llmServices.defaultModel.reasoningEfforts={"low":"low","medium":"medium"}' \
+    --set-json 'global.llmServices.defaultModel.qwenLocal={}'
+expect_model "$tmp/qwen-no-off.yaml" 'eq(m.qwenLocal.thinkingBudgets, {low: 2048, medium: 4096}) && eq(m.reasoningEfforts, {low: "low", medium: "medium"})'
 # Unset, the model config has no qwenLocal at all.
 expect_model "$tmp/capabilities.yaml" '!("qwenLocal" in m)'
 render "$tmp/display-name.yaml" magda test "${model_args[@]}" \
@@ -556,6 +568,14 @@ expect_model_failure 'global.llmServices.defaultModel.qwenLocal: reasoningEffort
 expect_model_failure 'global.llmServices.defaultModel.qwenLocal needs a reasoning model' \
     "${qwen_failure_args[@]}" --set global.llmServices.defaultModel.reasoningEfforts=false \
     --set-string global.llmServices.defaultModel.reasoningEffort= --set-json 'global.llmServices.defaultModel.qwenLocal={}'
+# The plugin needs a default effort.
+expect_model_failure 'global.llmServices.defaultModel.qwenLocal needs reasoningEffort' \
+    "${qwen_failure_args[@]}" --set global.llmServices.defaultModel.maxTokens=20480 \
+    --set-string global.llmServices.defaultModel.reasoningEffort= --set-json 'global.llmServices.defaultModel.qwenLocal={}'
+expect_model_failure 'global.llmServices.defaultModel.qwenLocal.thinkingBudgets.low is set, but reasoningEfforts doesn'"'"'t declare low' \
+    "${qwen_failure_args[@]}" --set global.llmServices.defaultModel.maxTokens=20480 \
+    --set-json 'global.llmServices.defaultModel.reasoningEfforts={"off":"none","medium":"medium"}' \
+    --set-json 'global.llmServices.defaultModel.qwenLocal={"thinkingBudgets":{"low":1024}}'
 expect_model_failure 'global.llmServices.defaultModel.qwenLocal.thinkingBudgets has an unknown level "high"' \
     "${qwen_failure_args[@]}" --set global.llmServices.defaultModel.qwenLocal.thinkingBudgets.high=4096
 expect_model_failure 'global.llmServices.defaultModel.qwenLocal.thinkingBudgets.low must be a positive integer; got 0' \

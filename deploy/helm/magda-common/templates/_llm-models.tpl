@@ -164,7 +164,7 @@
 {{- include "magda.llmModel.checkEffort" (dict "value" $auxiliary "path" (printf "%s.auxiliaryReasoningEffort" $p) "efforts" $efforts) -}}
 {{- end -}}
 
-{{- $qwenLocal := include "magda.llmModel.qwenLocal" (dict "value" (index $m "qwenLocal") "path" (printf "%s.qwenLocal" $p) "efforts" $efforts "contextWindow" (get $numbers "contextWindow") "maxTokens" (get $numbers "maxTokens")) | fromJson -}}
+{{- $qwenLocal := include "magda.llmModel.qwenLocal" (dict "value" (index $m "qwenLocal") "path" (printf "%s.qwenLocal" $p) "efforts" $efforts "reasoningEffort" $reasoningEffort "contextWindow" (get $numbers "contextWindow") "maxTokens" (get $numbers "maxTokens")) | fromJson -}}
 
 {{- $entry := dict
     "alias" $alias
@@ -201,13 +201,16 @@
   }
 
   The plugin's efforts are off, low, medium and xhigh, so reasoningEfforts may
-  declare only those; their values are sent as the effort. A thinking budget
-  must leave 8192 tokens of maxTokens for the answer, as the plugin requires.
+  declare only those; their values are sent as the effort, and the plugin
+  offers exactly the declared levels (its efforts option, set by the
+  Workspace's patch). Only the declared levels' budgets are rendered.
+  reasoningEffort must be set (the plugin's default effort). A thinking budget must leave 8192 tokens of maxTokens for the
+  answer, as the plugin requires.
   maxTokens plus the plugin's guard (a quarter of it, at least 1024) must fit
   in the part of the window above compactThresholdPct, the rule the plugin's
   settings page applies: otherwise compaction would start earlier than set.
 
-  Usage: include "magda.llmModel.qwenLocal" (dict "value" $v "path" "x.qwenLocal" "efforts" $efforts "contextWindow" $w "maxTokens" $o) | fromJson
+  Usage: include "magda.llmModel.qwenLocal" (dict "value" $v "path" "x.qwenLocal" "efforts" $efforts "reasoningEffort" $e "contextWindow" $w "maxTokens" $o) | fromJson
 */}}
 {{- define "magda.llmModel.qwenLocal" -}}
 {{- $p := .path -}}
@@ -237,6 +240,9 @@
 {{- fail (printf "%s: reasoningEfforts may declare only the plugin's levels (off, %s); got %q" $p (join ", " $qwenEfforts) $level) -}}
 {{- end -}}
 {{- end -}}
+{{- if not .reasoningEffort -}}
+{{- fail (printf "%s needs reasoningEffort: the plugin's default effort, a level declared in reasoningEfforts" $p) -}}
+{{- end -}}
 {{- $budgets := dict "low" 2048 "medium" 4096 "xhigh" 8192 -}}
 {{- $givenBudgets := index $q "thinkingBudgets" -}}
 {{- if ne (kindOf $givenBudgets) "invalid" -}}
@@ -247,13 +253,22 @@
 {{- if not (has $level $qwenEfforts) -}}
 {{- fail (printf "%s.thinkingBudgets has an unknown level %q; the levels are %s" $p $level (join ", " $qwenEfforts)) -}}
 {{- end -}}
+{{- if not (hasKey $.efforts $level) -}}
+{{- fail (printf "%s.thinkingBudgets.%s is set, but reasoningEfforts doesn't declare %s" $p $level $level) -}}
+{{- end -}}
 {{- if or (not (has (kindOf $budget) (list "int" "int64" "float64"))) (le (float64 $budget) 0.0) (ne (float64 $budget) (floor (float64 $budget))) -}}
 {{- fail (printf "%s.thinkingBudgets.%s must be a positive integer; got %v" $p $level $budget) -}}
 {{- end -}}
 {{- $_ := set $budgets $level (int64 $budget) -}}
 {{- end -}}
 {{- end -}}
+{{- /* Only the declared levels: the plugin offers one level per budget. */ -}}
 {{- range $level := $qwenEfforts -}}
+{{- if not (hasKey $.efforts $level) -}}
+{{- $_ := unset $budgets $level -}}
+{{- end -}}
+{{- end -}}
+{{- range $level := keys $budgets | sortAlpha -}}
 {{- if gt (add (get $budgets $level) 8192) (int64 $.maxTokens) -}}
 {{- fail (printf "%s.thinkingBudgets.%s (%v) leaves under 8192 tokens of maxTokens (%v) for the answer: thinking and the answer share maxTokens" $p $level (get $budgets $level) $.maxTokens) -}}
 {{- end -}}

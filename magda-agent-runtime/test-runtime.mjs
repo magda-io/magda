@@ -1297,6 +1297,16 @@ assert.match(
     qwenPatch,
     /summarize: !!js JSON\.parse\(process\.env\.MAGDA_LLM_MODEL_CONFIG\)\.qwenLocal\.summarize\n/
 );
+// The plugin offers exactly the declared levels, and its default effort is
+// the model's (Helm requires it with qwenLocal), with no fallback.
+assert.match(
+    qwenPatch,
+    /efforts: !!js Object\.keys\(JSON\.parse\(process\.env\.MAGDA_LLM_MODEL_CONFIG\)\.reasoningEfforts\)\n/
+);
+assert.match(
+    qwenPatch,
+    /defaultEffort: !!js JSON\.parse\(process\.env\.MAGDA_LLM_MODEL_CONFIG\)\.reasoningEffort\n/
+);
 assert.doesNotMatch(
     qwenPatch,
     /apiKey|MAGDA_LLM_API_KEY/,

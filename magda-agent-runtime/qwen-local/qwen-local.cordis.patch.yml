@@ -30,15 +30,18 @@
         contextWindow: !!js JSON.parse(process.env.MAGDA_LLM_MODEL_CONFIG).contextWindow
         maxTokens: !!js JSON.parse(process.env.MAGDA_LLM_MODEL_CONFIG).maxTokens
         imageInput: !!js JSON.parse(process.env.MAGDA_LLM_MODEL_CONFIG).imageInput
-        # The plugin's efforts are off plus these budgets' levels (Helm allows
-        # only those in reasoningEfforts). Thinking is always off for session
-        # titles and compaction, whatever auxiliaryReasoningEffort says.
+        # A budget per declared level (Helm allows only the plugin's levels in
+        # reasoningEfforts). Thinking is always off for session titles and
+        # compaction, whatever auxiliaryReasoningEffort says.
         thinkingBudgets: !!js JSON.parse(process.env.MAGDA_LLM_MODEL_CONFIG).qwenLocal.thinkingBudgets
         # The value sent for each level, as for the standard adapter.
         thinkingLevelMap: !!js JSON.parse(process.env.MAGDA_LLM_MODEL_CONFIG).reasoningEfforts
-        # A request without an effort uses the main-turn effort; the plugin's
-        # default (medium) when the model has none.
-        defaultEffort: !!js JSON.parse(process.env.MAGDA_LLM_MODEL_CONFIG).reasoningEffort || 'medium'
+        # The levels offered: exactly those declared (the fork's efforts option;
+        # the settings schema would otherwise fill in every level).
+        efforts: !!js Object.keys(JSON.parse(process.env.MAGDA_LLM_MODEL_CONFIG).reasoningEfforts)
+        # A request without an effort uses the main-turn effort, which Helm
+        # requires with qwenLocal (a declared level, so the plugin offers it).
+        defaultEffort: !!js JSON.parse(process.env.MAGDA_LLM_MODEL_CONFIG).reasoningEffort
         compactThresholdPct: !!js JSON.parse(process.env.MAGDA_LLM_MODEL_CONFIG).qwenLocal.compactThresholdPct
         # What a compaction summary request leaves out (upstream's defaults
         # unless the model entry sets qwenLocal.summarize).

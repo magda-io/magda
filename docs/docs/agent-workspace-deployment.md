@@ -879,12 +879,23 @@ qwenLocal:
 
 `qwenLocal: {}` takes every default, which are the plugin's own. The plugin's
 levels are `off`, `low`, `medium` and `xhigh`, so `reasoningEfforts` may
-declare only those, and the value of each is sent as the effort. Each thinking
+declare only those, and the value of each is sent as the effort. The plugin
+offers exactly the declared levels (`off` too, only if declared), and
+`reasoningEffort` must be set to one of them. The chart renders a thinking
+budget only for each declared level, and refuses a `thinkingBudgets` entry
+for an undeclared one. Session titles and summaries run with thinking off
+either way. Each thinking
 budget must leave 8,192 tokens of `maxTokens` for the answer, and the larger of
 `summaryMaxTokens` and `maxTokens`, plus 2,048, must be less than
 `contextWindow`. Set `contextWindow` and `maxTokens` to what the server is
 started with (oMLX's model settings), not the model's maximum: the plugin
-works out when to compact and how long a summary may be from them.
+works out when to compact and how long a summary may be from them. A summary
+may ask for more output than `maxTokens`: at least `summaryMaxTokens`, and up
+to `summarize.capRatio` times its own input (three quarters by default),
+within the window. Keep the server's output limit (oMLX's
+`max_tokens` setting) at or above `summaryMaxTokens`. oMLX 0.7.0rc1 accepted
+a larger request than its setting, and summaries in our tests were about
+4,000 tokens.
 
 The plugin compacts at whichever comes first: `compactThresholdPct` of the
 window, or the point that still leaves room for `maxTokens` plus a guard of a

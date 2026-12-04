@@ -1403,6 +1403,51 @@ try {
             qwenCompaction.body.max_tokens
         }`
     );
+    await stop(fifth.running);
+
+    stage("a Qwen model with some of the plugin's levels declared");
+    // The plugin's efforts option, from reasoningEfforts: it offers exactly
+    // the declared levels, here without off. Titles still run thinking off.
+    env.MAGDA_LLM_MODEL_CONFIG = modelConfig({
+        contextWindow: 131072,
+        maxTokens: 16384,
+        reasoningEfforts: { low: "low", medium: "medium" },
+        reasoningEffort: "medium",
+        auxiliaryReasoningEffort: "medium",
+        qwenLocal: {
+            dialect: "omlx",
+            thinkingBudgets: { low: 2048, medium: 4096 },
+            compactThresholdPct: 80,
+            summaryMaxTokens: 24576,
+            summarize: {
+                images: "strip",
+                keepTurns: 5,
+                toolChars: 2000,
+                capRatio: 0.75
+            }
+        }
+    });
+    const sixth = await start(new URL(first.origin).port);
+    const partialOffered = await offeredEfforts(sixth.origin);
+    check(
+        JSON.stringify(partialOffered) === JSON.stringify(["low", "medium"]),
+        `Qwen model with low and medium declared offered ${JSON.stringify(
+            partialOffered
+        )}`
+    );
+    const partial = await promptNewSession(
+        sixth.origin,
+        `${userMarker}-qwen-partial`
+    );
+    check(
+        thinking(partial.turn) ===
+            JSON.stringify({ enable: true, effort: "medium", budget: 4096 }) &&
+            thinking(partial.title) === JSON.stringify({ enable: false }),
+        `Qwen model with low and medium declared: turn ${thinking(
+            partial.turn
+        )}, title ${thinking(partial.title)}`
+    );
+    await stop(sixth.running);
     for (const running of children)
         for (const token of secrets)
             check(

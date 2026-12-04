@@ -81,7 +81,9 @@ global:
       # medium: 4096, xhigh: 8192}, compactThresholdPct: 80, summaryMaxTokens:
       # 24576, summarize: {images: strip, keepTurns: 5, toolChars: 2000,
       # capRatio: 0.75}}`. `reasoningEfforts` may then declare only `off`,
-      # `low`, `medium` and `xhigh`, and `maxTokens` plus a quarter of it must
+      # `low`, `medium` and `xhigh`; the plugin offers exactly the declared
+      # levels, and `reasoningEffort` must be set to one of them. `maxTokens`
+      # plus a quarter of it must
       # fit in the window above `compactThresholdPct`. Give a local model's
       # route `providerParams.keepalive_seconds` so long prompt reads don't
       # time out. See the Agent Workspace deployment guide.
