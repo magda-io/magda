@@ -11,90 +11,170 @@ export interface ActivitySnapshotToken {
 }
 
 /**
- * Parses unmasked Host-to-browser WebSocket text frames and reports DSH's
- * `api-session/status` forwarded events. Ping/pong control frames are ignored.
+ * Status messages are a few hundred bytes. Larger messages (such as the
+ * session history the UI loads when it opens a long session, which DSH sends
+ * as one frame of several MB) are skipped as they stream past, never buffered.
+ */
+export const MAX_INSPECTED_MESSAGE_BYTES = 64 * 1024;
+
+interface FrameState {
+    final: boolean;
+    opcode: number;
+    mask: Buffer | undefined;
+    remaining: number;
+    offset: number;
+    keep: boolean;
+}
+
+/**
+ * Parses Host-to-browser WebSocket frames and reports DSH's
+ * `api-session/status` forwarded events. Control frames and messages larger
+ * than `MAX_INSPECTED_MESSAGE_BYTES` are skipped without being buffered, so
+ * observation continues for the life of the connection with bounded memory.
  */
 export class DshSessionStatusFrameParser {
-    private buffered = Buffer.alloc(0);
-    private fragmentedText: Buffer[] | undefined;
+    private header = Buffer.alloc(0);
+    private frame: FrameState | undefined;
+    // An open (possibly fragmented) data message. `message` holds its payload
+    // while it is still a candidate for inspection; undefined means skipped.
+    private messageOpen = false;
+    private message: Buffer[] | undefined;
+    private messageBytes = 0;
     private observing = true;
 
     constructor(
-        private readonly onStatus: (event: SessionStatusEvent) => void
+        private readonly onStatus: (event: SessionStatusEvent) => void,
+        private readonly onStop: (reason: string) => void = () => undefined
     ) {}
 
     push(chunk: Buffer) {
-        if (!this.observing) return;
-        // Status frames are tiny. Stop observing a malformed/oversized stream
-        // rather than letting the proxy's side-channel parser retain unbounded
-        // data; forwarding of the WebSocket itself continues unchanged.
-        if (this.buffered.length + chunk.length > 1024 * 1024) {
-            this.buffered = Buffer.alloc(0);
-            this.fragmentedText = undefined;
-            this.observing = false;
-            return;
-        }
-        this.buffered = Buffer.concat([this.buffered, chunk]);
-        while (this.parseFrame()) {
-            // Drain all complete frames in this TCP chunk.
+        let consumed = 0;
+        while (this.observing && consumed < chunk.length) {
+            consumed += this.frame
+                ? this.readPayload(chunk.subarray(consumed))
+                : this.readHeader(chunk.subarray(consumed));
         }
     }
 
-    private parseFrame(): boolean {
-        if (this.buffered.length < 2) return false;
-        const first = this.buffered[0];
-        const second = this.buffered[1];
-        const final = (first & 0x80) !== 0;
-        const opcode = first & 0x0f;
-        const masked = (second & 0x80) !== 0;
-        let payloadLength = second & 0x7f;
-        let offset = 2;
+    private headerLength(): number {
+        if (this.header.length < 2) return 2;
+        const length = this.header[1] & 0x7f;
+        const masked = (this.header[1] & 0x80) !== 0;
+        return (
+            (length === 126 ? 4 : length === 127 ? 10 : 2) + (masked ? 4 : 0)
+        );
+    }
 
+    private readHeader(data: Buffer): number {
+        let consumed = 0;
+        while (consumed < data.length) {
+            const take = Math.min(
+                this.headerLength() - this.header.length,
+                data.length - consumed
+            );
+            this.header = Buffer.concat([
+                this.header,
+                data.subarray(consumed, consumed + take)
+            ]);
+            consumed += take;
+            if (
+                this.header.length >= 2 &&
+                this.header.length === this.headerLength()
+            ) {
+                this.startFrame();
+                break;
+            }
+        }
+        return consumed;
+    }
+
+    private startFrame() {
+        const header = this.header;
+        this.header = Buffer.alloc(0);
+        const final = (header[0] & 0x80) !== 0;
+        const compressed = (header[0] & 0x40) !== 0;
+        const opcode = header[0] & 0x0f;
+        const masked = (header[1] & 0x80) !== 0;
+        let payloadLength = header[1] & 0x7f;
+        let offset = 2;
         if (payloadLength === 126) {
-            if (this.buffered.length < 4) return false;
-            payloadLength = this.buffered.readUInt16BE(2);
+            payloadLength = header.readUInt16BE(2);
             offset = 4;
         } else if (payloadLength === 127) {
-            if (this.buffered.length < 10) return false;
-            const length = this.buffered.readBigUInt64BE(2);
+            const length = header.readBigUInt64BE(2);
             if (length > BigInt(Number.MAX_SAFE_INTEGER)) {
-                this.buffered = Buffer.alloc(0);
-                this.observing = false;
-                return false;
+                this.stop(`frame length ${length} is not a safe integer`);
+                return;
             }
             payloadLength = Number(length);
             offset = 10;
         }
 
-        const maskLength = masked ? 4 : 0;
-        const frameLength = offset + maskLength + payloadLength;
-        if (this.buffered.length < frameLength) return false;
-
-        const mask = masked
-            ? this.buffered.subarray(offset, offset + 4)
-            : undefined;
-        offset += maskLength;
-        const payload = Buffer.from(
-            this.buffered.subarray(offset, offset + payloadLength)
-        );
-        this.buffered = this.buffered.subarray(frameLength);
-        if (mask) {
-            for (let index = 0; index < payload.length; index += 1) {
-                payload[index] ^= mask[index % 4];
-            }
+        if (opcode === 0x1 || opcode === 0x2) {
+            // Only uncompressed text messages can carry a status event.
+            this.messageOpen = !final;
+            this.message = opcode === 0x1 && !compressed ? [] : undefined;
+            this.messageBytes = 0;
+        } else if (opcode === 0x0 && !this.messageOpen) {
+            this.message = undefined;
+        } else if (opcode === 0x0 && final) {
+            this.messageOpen = false;
+        }
+        const data = opcode < 0x8;
+        if (
+            data &&
+            this.message &&
+            this.messageBytes + payloadLength > MAX_INSPECTED_MESSAGE_BYTES
+        ) {
+            this.message = undefined;
         }
 
-        if (opcode === 0x1) {
-            this.fragmentedText = final ? undefined : [payload];
-            if (final) this.inspectText(payload);
-        } else if (opcode === 0x0 && this.fragmentedText) {
-            this.fragmentedText.push(payload);
-            if (final) {
-                this.inspectText(Buffer.concat(this.fragmentedText));
-                this.fragmentedText = undefined;
+        this.frame = {
+            final,
+            opcode,
+            mask: masked ? header.subarray(offset, offset + 4) : undefined,
+            remaining: payloadLength,
+            offset: 0,
+            keep: data && this.message !== undefined
+        };
+        if (!payloadLength) this.finishFrame();
+    }
+
+    private readPayload(data: Buffer): number {
+        const frame = this.frame!;
+        const take = Math.min(frame.remaining, data.length);
+        if (frame.keep) {
+            const part = Buffer.from(data.subarray(0, take));
+            if (frame.mask) {
+                for (let index = 0; index < part.length; index += 1) {
+                    part[index] ^= frame.mask[(frame.offset + index) % 4];
+                }
             }
+            this.message!.push(part);
+            this.messageBytes += take;
         }
-        return true;
+        frame.offset += take;
+        frame.remaining -= take;
+        if (!frame.remaining) this.finishFrame();
+        return take;
+    }
+
+    private finishFrame() {
+        const frame = this.frame!;
+        this.frame = undefined;
+        if (frame.opcode >= 0x8 || !frame.final) return;
+        const message = this.message;
+        this.message = undefined;
+        this.messageBytes = 0;
+        if (message) this.inspectText(Buffer.concat(message));
+    }
+
+    private stop(reason: string) {
+        this.observing = false;
+        this.header = Buffer.alloc(0);
+        this.frame = undefined;
+        this.message = undefined;
+        this.onStop(reason);
     }
 
     private inspectText(payload: Buffer) {
@@ -153,7 +233,8 @@ export class ForegroundActivityTracker {
         private readonly renew: (userId: string, at: Date) => Promise<void>,
         private readonly intervalMs: number,
         private readonly now: () => Date = () => new Date(),
-        private readonly disconnectGraceMs = Math.max(intervalMs * 2, 30_000)
+        private readonly disconnectGraceMs = Math.max(intervalMs * 2, 30_000),
+        private readonly log: (message: string) => void = () => undefined
     ) {}
 
     private invalidateSnapshots(userId: string) {
@@ -202,12 +283,22 @@ export class ForegroundActivityTracker {
         this.invalidateSnapshots(userId);
         if (!running) {
             // A settled status is authoritative and broadcast to every client.
+            if (this.agents.get(userId)?.has(agentId)) {
+                this.log(
+                    `Foreground activity: session ${agentId} of user ${userId} settled`
+                );
+            }
             this.removeAgent(userId, agentId);
             void this.persist(userId);
             return;
         }
 
         const agents = this.agents.get(userId) || new Map();
+        if (!agents.has(agentId)) {
+            this.log(
+                `Foreground activity: session ${agentId} of user ${userId} is running`
+            );
+        }
         const owners = agents.get(agentId) || new Set<ActivityOwner>();
         owners.add(owner);
         agents.set(agentId, owners);
@@ -246,19 +337,27 @@ export class ForegroundActivityTracker {
         // Successful older responses wait for all newer requests: a newer
         // success supersedes them, while cancellation releases the newest
         // remaining successful baseline.
-        if (
-            !token ||
-            !this.completeSnapshot(userId, token) ||
-            !this.connections.get(userId)?.size
-        ) {
+        const running = new Set(runningAgentIds);
+        const ignored = !token
+            ? "no browser was connected when it was requested"
+            : !this.completeSnapshot(userId, token)
+            ? "a newer session list or status event superseded it"
+            : !this.connections.get(userId)?.size
+            ? "no browser is connected"
+            : undefined;
+        if (ignored || !token) {
+            if (running.size) {
+                this.log(
+                    `Foreground activity: ignored a session list for user ${userId} (running: ${[
+                        ...running
+                    ].join(", ")}): ${ignored}`
+                );
+            }
             return;
         }
         if (token.sequence > (this.appliedSnapshotSequences.get(userId) || 0)) {
             const deferred = this.deferredSnapshots.get(userId) || new Map();
-            deferred.set(token.sequence, {
-                runningAgentIds: new Set(runningAgentIds),
-                owner
-            });
+            deferred.set(token.sequence, { runningAgentIds: running, owner });
             this.deferredSnapshots.set(userId, deferred);
         }
         this.flushDeferredSnapshots(userId);
@@ -296,9 +395,16 @@ export class ForegroundActivityTracker {
         owner: ActivityOwner
     ) {
         const agents = this.agents.get(userId) || new Map();
+        const before = [...agents.keys()].sort().join(", ");
         for (const [agentId, owners] of agents) {
             if (running.has(agentId)) owners.add(owner);
             else agents.delete(agentId);
+        }
+        const after = [...running].sort().join(", ");
+        if (before !== after) {
+            this.log(
+                `Foreground activity: session list for user ${userId} replaced running sessions [${before}] with [${after}]`
+            );
         }
         for (const agentId of running) {
             const owners = agents.get(agentId) || new Set<ActivityOwner>();
@@ -316,7 +422,13 @@ export class ForegroundActivityTracker {
     }
 
     renewActive(userId: string) {
-        if (!this.agents.get(userId)?.size) return;
+        const agents = this.agents.get(userId);
+        if (!agents?.size) return;
+        this.log(
+            `Foreground activity: renewing user ${userId} for running sessions ${[
+                ...agents.keys()
+            ].join(", ")}`
+        );
         void this.persist(userId);
     }
 
@@ -348,6 +460,9 @@ export class ForegroundActivityTracker {
                 if (!owners.size) agents.delete(agentId);
             }
             if (!agents.size) {
+                this.log(
+                    `Foreground activity: stopped renewing for user ${userId}: no browser connection`
+                );
                 this.agents.delete(userId);
                 this.stopTimer(userId);
             }
