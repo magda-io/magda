@@ -96,12 +96,12 @@ also included in the release's
 with the engine build receipt
 [`wasm-engine-build-manifest.json`](https://github.com/magda-io/dsh-libreoffice-kit/releases/download/v0.1.5-magda.1/wasm-engine-build-manifest.json).
 
-## dsh-qwen38-local-qol 0.3.8-magda.1.0.0
+## dsh-qwen38-local-qol 0.3.8-magda.1.0.1
 
 License: MIT (copyright Yunado), retained in the package's `LICENSE`.
 
 The plugin for Qwen models served locally (#3998) is MAGDA's release
-[`magda/0.3.8/1.0.0`](https://github.com/magda-io/dsh-qwen38-local-qol-fork/releases/tag/magda/0.3.8/1.0.0)
+[`magda/0.3.8/1.0.1`](https://github.com/magda-io/dsh-qwen38-local-qol-fork/releases/tag/magda/0.3.8/1.0.1)
 of [magda-io/dsh-qwen38-local-qol-fork](https://github.com/magda-io/dsh-qwen38-local-qol-fork),
 a fork of [Yunado/dsh-qwen38-local-qol](https://github.com/Yunado/dsh-qwen38-local-qol)
 v0.3.8. The image installs the release's package tarball by exact URL and
