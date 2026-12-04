@@ -701,6 +701,7 @@ adding a model doesn't mean restating the default.
 | `reasoningEfforts` | — | maps `reasoningEffort` to its API value | the levels the model accepts, or `false` |
 | `reasoningEffort` | — | `reasoning_effort`: the **mapped** value, omitted for `""` or a model that doesn't reason | effort for main turns |
 | `auxiliaryReasoningEffort` | — | — | effort for session titles and context compaction |
+| `qwenLocal` (unset: off) | — | — | the Qwen local-model support, below |
 
 The stable public alias is `magda-agent-default`; changing only
 `providerModel` changes the bundled backend route without changing DSH or LLM
@@ -828,7 +829,134 @@ provider credentials come only from `llm-services.litellm.providerSecret`.
 `providerParams` needs a `providerModel`: with an external backend, configure
 the route there. Like `providerModel`, it is the operator's responsibility
 that LiteLLM accepts the parameters: they aren't checked against the
-provider.
+provider. For any model that can take minutes to send its first token (a
+self-hosted model, or a very long prompt), add `keepalive_seconds: 15`: the
+Workspace's requests otherwise fail after 120 to 300 seconds without data
+(see "Keep the stream alive while the model reads", below).
+
+**A Qwen model served locally (`qwenLocal`).** For a Qwen model that you
+serve yourself, with [oMLX](https://github.com/jundot/omlx), llama.cpp's
+`llama-server`, NInfer or TabbyAPI, set `qwenLocal` on its entry. The Workspace
+then uses MAGDA's fork of the
+[dsh-qwen38-local-qol](https://github.com/magda-io/dsh-qwen38-local-qol-fork)
+plugin instead of its standard adapter, with the plugin's settings for these
+models:
+
+- thinking on for the agent's turns, with a hard **thinking budget** per level
+  that the server enforces, so thinking leaves room in `maxTokens` for the
+  answer or tool call;
+- thinking **off** for session titles and context compaction, whatever
+  `auxiliaryReasoningEffort` says;
+- the plugin's **context compaction**: it compacts at `compactThresholdPct`
+  of the context window, below a guard that keeps room for the next answer,
+  shortens what the summary request sends (older reasoning, images, long tool
+  results), and gives the summary an output cap that fits the window, refusing
+  a summary that can't fit before the request is sent.
+
+```yaml
+# Qwen3.8 27B on oMLX, reached through bundled LiteLLM.
+providerModel: openai/Qwen3.8-27B-oQ8e-mtp   # LiteLLM's OpenAI-compatible route
+providerParams:
+  api_base: http://<omlx-host>:8000/v1
+  keepalive_seconds: 15            # LiteLLM keepalive while the model reads: see below
+displayName: Qwen3.8 27B
+contextWindow: 131072
+maxTokens: 20480                   # at most 20971 at 80% of 131072: see below
+imageInput: false
+reasoningEfforts: {"off": none, low: low, medium: medium, xhigh: xhigh}   # quoted: YAML reads a bare off as false
+reasoningEffort: medium
+qwenLocal:
+  dialect: omlx                    # omlx (default), llamacpp, ninfer or tabbyapi
+  thinkingBudgets: {low: 2048, medium: 4096, xhigh: 8192}   # the defaults
+  compactThresholdPct: 80          # default; 50 to 99
+  summaryMaxTokens: 24576          # default: the summary's minimum output cap
+  summarize:                       # what a summary request leaves out; the defaults:
+    images: strip                  # strip (images as text) or keep
+    keepTurns: 5                   # the last turns whose reasoning is kept; 0 keeps none
+    toolChars: 2000                # longer tool results are cut; 0 cuts none
+    capRatio: 0.75                 # the summary's output cap, relative to its input (0.1 to 2)
+```
+
+`qwenLocal: {}` takes every default, which are the plugin's own. The plugin's
+levels are `off`, `low`, `medium` and `xhigh`, so `reasoningEfforts` may
+declare only those, and the value of each is sent as the effort. The plugin
+offers exactly the declared levels (`off` too, only if declared), and
+`reasoningEffort` must be set to one of them. The chart renders a thinking
+budget only for each declared level, and refuses a `thinkingBudgets` entry
+for an undeclared one. Session titles and summaries run with thinking off
+either way. Each thinking
+budget must leave 8,192 tokens of `maxTokens` for the answer, and the larger of
+`summaryMaxTokens` and `maxTokens`, plus 2,048, must be less than
+`contextWindow`. Set `contextWindow` and `maxTokens` to what the server is
+started with (oMLX's model settings), not the model's maximum: the plugin
+works out when to compact and how long a summary may be from them. A summary
+may ask for more output than `maxTokens`: at least `summaryMaxTokens`, and up
+to `summarize.capRatio` times its own input (three quarters by default),
+within the window. Keep the server's output limit (oMLX's
+`max_tokens` setting) at or above `summaryMaxTokens`. oMLX 0.7.0rc1 accepted
+a larger request than its setting, and summaries in our tests were about
+4,000 tokens.
+
+The plugin compacts at whichever comes first: `compactThresholdPct` of the
+window, or the point that still leaves room for `maxTokens` plus a guard of a
+quarter of it. Its settings page keeps `maxTokens` small enough for the
+percentage to apply; without that page, the chart refuses a `maxTokens` whose
+guarded room doesn't fit above the percentage, and names the largest that
+does. With a 131,072-token window at 80%, that's 20,971; `maxTokens: 32768`
+would move compaction to 90,112 tokens (69%), so use a lower percentage or a
+larger window to keep it.
+
+**Keep the stream alive while the model reads.** A local model sends nothing
+until it has read the prompt, and a long session's prompt sometimes has to be
+read again from the start: after compaction, after DSH trims old tool results,
+and for the summary request itself, whose shortened copy of the conversation
+isn't in the server's prompt cache. oMLX 0.7.0rc1 on Apple silicon read about
+120 to 150 tokens a second for Qwen3.8 27B (8-bit), so reading 80,000 tokens
+again took about 11 minutes. With no data for that long, the request fails:
+DSH's HTTP client ends a response after 300 seconds without data, and LLM
+Services after 120 seconds. oMLX sends keepalive chunks while it reads, but
+LiteLLM doesn't pass them on, so turn on LiteLLM's own keepalive for the route
+with `keepalive_seconds` in `providerParams`, as in the example above: LiteLLM
+then sends an SSE comment every 15 seconds until the model answers. LLM
+Services marks model responses `Cache-Control: no-transform` and streams
+`X-Accel-Buffering: no`, so the Gateway's compression and nginx pass each
+keepalive on at once instead of holding it in a buffer.
+
+**Summaries and the prompt cache.** By default the plugin shortens the copy
+of the conversation that a summary request sends (`summarize` above, upstream's
+defaults). The server hasn't seen that copy, so it reads all of it. With
+`summarize: {keepTurns: 1000, toolChars: 0}` the request repeats the
+conversation as it was sent, and a server with a prompt cache, such as oMLX,
+reads most of it from the cache. With oMLX 0.7.0rc1 and Qwen3.8 27B (8-bit),
+a shortened summary request of 46,789 tokens took 6 minutes 42 seconds. A
+full one of 56,702 tokens took 4 minutes 17 seconds, most of it spent
+writing the 4,000-token summary, and its summary kept more of the detail
+(every model result, not only the headline figures). The cost is a larger
+request: the plugin refuses a summary whose request leaves less of the window
+than the summary's output cap, so leave `summarize` at its defaults for a
+small window or a high `compactThresholdPct`. The Workspace's Compact command
+(`/compact`) doesn't work yet with a model this slow: Agent Manager ends the
+command's request after 120 seconds, before the summary is written
+([#4002](https://github.com/magda-io/magda/issues/4002)). Automatic
+compaction isn't affected.
+
+The requests still go through LLM Services and its access checks and
+metering, as Chat Completions (`/api/v0/llm/v1/chat/completions`), with the
+user's Workspace credential. Through bundled LiteLLM's OpenAI-compatible route
+(`openai/<model>`), the plugin's `chat_template_kwargs`, `thinking_budget` and
+`reasoning_effort`, and the model's `reasoning_content` in both directions,
+reach the server and come back unchanged. LiteLLM also sends the model's
+mapped `reasoningEffort` when a request has none; a server that honours
+`enable_thinking: false` (oMLX 0.7.0rc1 does) still answers titles and
+summaries without thinking. Images reach the model only with `imageInput:
+true`.
+
+Other models are unaffected: without `qwenLocal`, the Workspace's adapter,
+agent preset and compaction are DSH's. With it, only the `standard` agent
+preset (the default) uses the plugin's compaction; the plugin has no Settings
+page in the Workspace, and the user can't change its settings. See
+[Qwen models served locally](./architecture/agent-workspace.md#qwen-models-served-locally-3998)
+for what the plugin does and how MAGDA integrates it.
 
 **The Workspace's model.** `agent-services.model` selects one of the served
 models by `alias` (empty: the default model). It can also choose the

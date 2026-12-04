@@ -18,6 +18,15 @@ ARG DSH_RUNTIME_SHA256_AMD64=f727f1beb5c63b1ab691be25b5df61361188642a3610338f021
 ARG DSH_RUNTIME_SHA256_ARM64=ae5021ab5e78c81e0388ddb35649a0a16ec7a8d2ce7fb2690fd3bbc565328c85
 ARG DSH_UPSTREAM_REF=upstream/0.2.1-alpha.1
 ARG DSH_UPSTREAM_SHA=5badb15009ae1756c3afe0ae0cef1faafc290ccc
+# dsh-qwen38-local-qol, the Workspace's support for a Qwen model served locally
+# (the model entry's qwenLocal, #3998): a release of MAGDA's fork,
+# magda-io/dsh-qwen38-local-qol-fork (see its MAGDA.md), installed from the
+# package tarball its CI attaches to the release and pinned by SHA-256. Adopt a
+# new release by updating these three from the release and its SHA256SUMS.
+ARG QWEN_QOL_RELEASE_TAG=magda/0.3.8/1.0.1
+ARG QWEN_QOL_VERSION=0.3.8-magda.1.0.1
+ARG QWEN_QOL_SHA256=7b8d6ef1bb79bf370ace4a3c8e4987e62e1dcd961e56d00141f02a9628a9d65c
+ARG QWEN_QOL_URL=https://github.com/magda-io/dsh-qwen38-local-qol-fork/releases/download/${QWEN_QOL_RELEASE_TAG}/dsh-qwen38-local-qol-${QWEN_QOL_VERSION}.tgz
 ARG UV_VERSION=0.13.6
 ARG UV_IMAGE_DIGEST=sha256:af22a52f5eafef3d78e551599d405c02df61919d18028f0cea8eda93bc9986d0
 # rig, the R installation manager (github.com/r-lib/rig), installs every R
@@ -86,6 +95,16 @@ ADD --checksum=sha256:${RIG_SHA256_ARM64} https://github.com/r-lib/rig/releases/
 ADD --checksum=sha256:${R_BUILD_SHA256_ARM64} https://cdn.posit.co/r/manylinux_2_34/R-${R_VERSION}-manylinux_2_34-arm64.tar.gz /opt/r-build/R-${R_VERSION}-manylinux_2_34-arm64.tar.gz
 RUN echo "${R_BUILD_SHA256_ARM64}" > /opt/r-build.sha256
 
+# The architecture-independent plugin package, by pinned checksum.
+FROM node:${NODE_VERSION}-bookworm-slim AS qwen-qol
+ARG QWEN_QOL_URL
+ARG QWEN_QOL_SHA256
+ARG QWEN_QOL_VERSION
+ADD --checksum=sha256:${QWEN_QOL_SHA256} ${QWEN_QOL_URL} /tmp/dsh-qwen38-local-qol.tgz
+RUN mkdir /opt/dsh-qwen38-local-qol \
+  && tar -xzf /tmp/dsh-qwen38-local-qol.tgz -C /opt/dsh-qwen38-local-qol --strip-components=1 \
+  && test "$(node -p 'require("/opt/dsh-qwen38-local-qol/package.json").version')" = "${QWEN_QOL_VERSION}"
+
 FROM r-download-${TARGETARCH} AS r-download
 RUN mkdir /opt/rig && tar -xzf /opt/rig.tar.gz -C /opt/rig bin/rig && rm /opt/rig.tar.gz
 
@@ -139,6 +158,7 @@ ARG UV_VERSION
 ARG RIG_VERSION
 ARG R_VERSION
 ARG R_REPOSITORY_URL
+ARG QWEN_QOL_VERSION
 LABEL io.magda.dsh.source="${DSH_SOURCE_REPO}" \
   io.magda.dsh.ref="${DSH_RELEASE_TAG}" \
   io.magda.dsh.revision="${DSH_RELEASE_SHA}" \
@@ -243,8 +263,13 @@ COPY component/dsh-catalogue-guidance/ \
   /usr/local/lib/node_modules/@deepseek-ai/dsh/node_modules/@magda/dsh-catalogue-guidance/
 COPY component/dsh-agent-skill-tools/ \
   /usr/local/lib/node_modules/@deepseek-ai/dsh/node_modules/@magda/dsh-agent-skill-tools/
+# Beside DSH's packages, so it imports the same @deepseek-ai modules as DSH.
+COPY --from=qwen-qol /opt/dsh-qwen38-local-qol/ \
+  /usr/local/lib/node_modules/@deepseek-ai/dsh/node_modules/dsh-qwen38-local-qol/
 RUN chown -R root:root /usr/local/lib/node_modules/@deepseek-ai/dsh/node_modules/@magda \
-  && chmod -R a+rX,go-w /usr/local/lib/node_modules/@deepseek-ai/dsh/node_modules/@magda
+    /usr/local/lib/node_modules/@deepseek-ai/dsh/node_modules/dsh-qwen38-local-qol \
+  && chmod -R a+rX,go-w /usr/local/lib/node_modules/@deepseek-ai/dsh/node_modules/@magda \
+    /usr/local/lib/node_modules/@deepseek-ai/dsh/node_modules/dsh-qwen38-local-qol
 COPY node_modules/ /usr/local/lib/node_modules/
 # Generated workspace contexts can include local/CI coverage output. It is not a
 # runtime dependency or source-distribution evidence and must not ship.
@@ -260,6 +285,14 @@ RUN groupadd --gid 10001 agent \
   && install -d -m 0755 /etc/magda-agent /usr/local/lib/magda-agent /usr/local/lib/magda-agent/qualification \
   && install -o root -g root -m 0444 /dev/null /etc/magda-agent/workspace-runtime
 COPY --chmod=0644 component/magda.cordis.patch.yml /etc/magda-agent/magda.cordis.patch.yml
+# The Qwen local-model layers, loaded by the entrypoint only for a model with
+# qwenLocal. The preset patch is DSH's standard preset with the plugin's
+# compaction backend, generated from the installed DSH release.
+COPY --chmod=0644 component/qwen-local/qwen-local.cordis.patch.yml /etc/magda-agent/qwen-local.cordis.patch.yml
+RUN --mount=type=bind,source=component/qwen-local/build-preset-patch.mjs,target=/tmp/build-preset-patch.mjs \
+  node /tmp/build-preset-patch.mjs /usr/local/lib/magda-agent/dsh/node_modules \
+    /etc/magda-agent/qwen-local-preset.cordis.patch.yml \
+  && chmod 0644 /etc/magda-agent/qwen-local-preset.cordis.patch.yml
 COPY --chmod=0755 component/entrypoint.sh /usr/local/bin/magda-agent-entrypoint
 COPY --chmod=0755 component/bootstrap.mjs /usr/local/bin/magda-agent-bootstrap
 COPY --chmod=0755 component/workspace-resources.sh /usr/local/bin/magda-workspace-resources
@@ -333,7 +366,7 @@ RUN --mount=type=bind,from=python-test-download,source=/opt/python-mirror,target
     node /usr/local/lib/magda-agent/qualification/test-image-python.mjs
 RUN DSH_RELEASE_TAG="${DSH_RELEASE_TAG}" DSH_RELEASE_SHA="${DSH_RELEASE_SHA}" \
     DSH_UPSTREAM_REF="${DSH_UPSTREAM_REF}" DSH_UPSTREAM_SHA="${DSH_UPSTREAM_SHA}" \
-    DSH_VERSION="${DSH_VERSION}" node /usr/local/lib/magda-agent/qualification/test-image.mjs \
+    DSH_VERSION="${DSH_VERSION}" QWEN_QOL_VERSION="${QWEN_QOL_VERSION}" node /usr/local/lib/magda-agent/qualification/test-image.mjs \
   && MAGDA_IMAGE_TEST=1 node /usr/local/lib/magda-agent/qualification/test-image-web.mjs \
   && /usr/local/lib/magda-agent/primary-runtime/dependencies/python/bin/python3 -m unittest discover \
     -s /usr/local/lib/magda-agent/qualification/office-fixtures -p 'test_*.py'

@@ -203,6 +203,8 @@ For reasoning models with tools, the DSH route uses the OpenAI Responses API.
 For example, GPT-5.6 Sol with `reasoningEffort: high` cannot use function tools
 through Chat Completions, but it does support them through `/v1/responses`.
 LLM Services proxies both Responses and Chat Completions for compatibility.
+A Qwen model served locally (`qwenLocal`) is the exception: its adapter uses
+Chat Completions, see [below](#qwen-models-served-locally-3998).
 
 ## Key implementation decisions
 
@@ -283,6 +285,54 @@ To adopt another release:
 1. Choose a release on the fork's Releases page that meets `MAGDA.md`'s pinning rules.
 2. In [`magda-agent-runtime/Dockerfile`](../../../magda-agent-runtime/Dockerfile), set `DSH_RELEASE_TAG` to its tag and `DSH_RELEASE_SHA` to the tag's full commit SHA. Set `DSH_RUNTIME_SHA256_AMD64` and `DSH_RUNTIME_SHA256_ARM64` from the release's `SHA256SUMS`.
 3. Build the image; its checks must pass on both architectures.
+
+### Qwen models served locally (#3998)
+
+Local Qwen models are less reliable agents than hosted frontier models under DSH's defaults: thinking can use up the output cap before the tool call or answer, titles and summaries spend tokens on thinking, and summaries of long tool-heavy sessions are slow and can overrun a smaller context window. The [dsh-qwen38-local-qol](https://github.com/Yunado/dsh-qwen38-local-qol) DSH plugin (MIT) addresses these as one coordinated set, so MAGDA adopts it whole rather than reimplementing or re-evaluating each part: upstream's behaviour is the default, and each difference has a stated reason.
+
+**Source and pinning.** MAGDA's fork, [magda-io/dsh-qwen38-local-qol-fork](https://github.com/magda-io/dsh-qwen38-local-qol-fork), keeps the upstream release on an `upstream/<version>` branch and MAGDA's changes on `magda`; its [`MAGDA.md`](https://github.com/magda-io/dsh-qwen38-local-qol-fork/blob/magda/MAGDA.md) has the release and update procedure. Its CI runs upstream's tests against upstream's development dependencies and against the DSH packages of the runtime archive MAGDA pins. The image installs the release's `npm pack` tarball, pinned by SHA-256 (`QWEN_QOL_*` in the [`Dockerfile`](../../../magda-agent-runtime/Dockerfile)), next to DSH's packages, so it imports DSH's own modules; the image checks verify that.
+
+**Activation.** A model entry's `qwenLocal` reaches the Workspace in `MAGDA_LLM_MODEL_CONFIG`. Only then does the entrypoint add two patch layers after the managed profile:
+- [`qwen-local.cordis.patch.yml`](../../../magda-agent-runtime/qwen-local/qwen-local.cordis.patch.yml) disables `llm-pi-ai` and mounts the plugin's adapter on the same `magda` provider route, configured from the model entry. The credential is the same lifecycle-bound key, passed as `DSH_QWEN38_API_KEY` (the plugin's own fallback) so it's not part of a plugin config.
+- `qwen-local-preset.cordis.patch.yml` is generated at image build time by [`build-preset-patch.mjs`](../../../magda-agent-runtime/qwen-local/build-preset-patch.mjs) from the installed DSH release's `standard` preset, with only its `compaction-basic` row changed to the plugin's backend. The build fails if that row's shape changes.
+
+Without `qwenLocal`, neither layer loads, and the Workspace is DSH's as before. Three things are in every image and Workspace, but stay inert:
+- The plugin package, beside DSH's packages, and the generated preset patch. The image build regenerates the patch for every build, so a DSH update whose `standard` preset changes the `compaction-basic` row fails the build until `build-preset-patch.mjs` is updated.
+- The entrypoint's link to the package in the web profile's `node_modules`. DSH applies only the bundles that the profile's `package.json` lists (`dsh.profile.bundles`: `dsh-base` and `dsh-web-app`), so the package's own bundle patches (upstream's provider and `qwen38` preset) never load.
+- The Helm validation (`magda.llmModel.qwenLocal`), which returns nothing when `qwenLocal` is unset: the rendered model config then has no `qwenLocal` key, as before.
+
+`test-runtime.mjs` checks the entrypoint's switch. `test-image-web.mjs` checks that the Workspaces started without `qwenLocal` don't enable the layer and send every model request to the Responses API, and that the Qwen one sends every request to Chat Completions.
+
+**Request path.** The adapter posts to `<MAGDA_LLM_BASE_URL>/chat/completions`, that is the Gateway, LLM Services (access checks, quotas and metering on Chat Completions usage) and LiteLLM, which holds the server's address and key. The Workspace never reaches the model server directly. Keeping the Responses API would have needed a translation of each thinking control in both directions and lost `thinking_budget`, which oMLX 0.7.0rc1 accepts only on Chat Completions. Checked in December 2026 with oMLX 0.7.0rc1 (Qwen3.8-27B-oQ8e-mtp) and LiteLLM 1.111.1 (`openai/` route, `drop_params: true`):
+- oMLX enforces `thinking_budget` (a 64-token budget gave 131 characters of reasoning, against 3,210 without one), and `enable_thinking: false` turns thinking off even when a `reasoning_effort` is also sent;
+- LiteLLM forwards `chat_template_kwargs` and `thinking_budget` (as provider-specific body fields) and `reasoning_effort`, returns `reasoning_content` deltas, tool-call deltas and usage, and forwards replayed `reasoning_content` on assistant messages.
+
+**Behaviour parity with upstream 0.3.8.**
+
+| Upstream behaviour | In MAGDA | Why |
+| --- | --- | --- |
+| Chat Completions adapter: Qwen thinking dialects (`enable_thinking`, effort placement, `thinking_budget` / `reasoning_budget_tokens`), budget per level with a fallback | Retained | Budgets from `qwenLocal.thinkingBudgets` (upstream's defaults), rendered only for the declared levels; effort values from `reasoningEfforts` (the plugin's `thinkingLevelMap`); default effort from `reasoningEffort`, which must be set |
+| Selectable levels: `off` plus every budget level | Adapted: the fork's `efforts` option, set from `reasoningEfforts` | The deployment's declared levels are the ones offered, as for other models. Trimming the budgets can't do it: the plugin's settings schema fills every level back in |
+| Thinking off for session titles and compaction; a summary keeps at least the output cap | Retained | `auxiliaryReasoningEffort` has no effect with `qwenLocal` |
+| Reasoning replay (`reasoning_content`), control-token scrubbing, tool-call assembly, usage (cached and reasoning tokens), finish and error mapping, cancellation | Retained | — |
+| A stream that ends without a `finish_reason` reported as a stop | Changed in the fork: it fails as `PROVIDER_PROTOCOL_ERROR` | A cut-off answer, tool call or summary must not be taken as complete. Offered upstream ([Yunado/dsh-qwen38-local-qol#5](https://github.com/Yunado/dsh-qwen38-local-qol/pull/5)) |
+| Image input always declared | Adapted: the fork's `imageInput` option | The model entry's `imageInput` decides, as for other models |
+| Compaction backend: live trigger percent, guard below the window, trimmed summary prefill (recent reasoning only, images as text, tool results capped at 2,000 characters), adaptive summary cap, refusal before an impossible summary | Retained | Trigger from `compactThresholdPct`, summary floor from `summaryMaxTokens`, window and cap from the model entry; trim settings from `qwenLocal.summarize`, upstream's defaults unless set |
+| `qwen38` agent preset, made the registry default | Adapted: DSH's `standard` preset with the plugin's compaction row | Upstream's preset copies DSH 0.2.2's roster (it drops `time-context`, the schedule tools and subagent listing that the pinned DSH has); the compaction row is its only Qwen-specific part |
+| Tool-result pruner (8,192 / 4,096 / 1,024 characters) | Already provided | DSH's `standard` preset uses the same settings |
+| Settings tab's rule that the output cap leaves the trigger percentage reachable | Adapted: Helm refuses such a `maxTokens` | Without the tab, the trigger would silently move earlier (69% instead of 80% for 32,768 of 131,072) |
+| Settings tab, per-server "lines", editable URLs and keys, hot reconfiguration | Omitted | Deployment-owned configuration: the managed profile hides plugin settings, and the package isn't installed as a DSH bundle, so its browser code isn't loaded |
+| Bundle patch (provider on `localhost:8080`) | Replaced by MAGDA's patch | The model is reached only through LLM Services |
+
+The other agent presets (`ptc`, `minimal`, `cordis`) keep DSH's compaction, as upstream leaves them. Upstream's summary trim keeps only the beginning of a long tool result, while data-analysis output often ends with the result that matters. MAGDA keeps upstream's behaviour; keeping the end as well would be a fork change to propose upstream if long sessions show summaries losing results.
+
+**Changes that serve every model.** The Qwen work found problems on the request path that every streaming model has. Keep these when changing or removing the Qwen support:
+- **LLM Services streams without buffering** ([`createApp.ts`](../../../magda-llm-services/src/createApp.ts), tested in `createApp.spec.ts`). Proxied model responses are `Cache-Control: private, no-store, no-transform`, and streams also get `X-Accel-Buffering: no`. Without them, the Gateway's `compression()` (which compresses `text/event-stream`) and nginx hold small writes back: streamed tokens arrive in bursts, and keepalive comments don't arrive at all, so a long silence ends the request.
+- **LiteLLM keepalives** (`providerParams.keepalive_seconds` on the model entry). There is no MAGDA code for this: `providerParams` passes it to the route. It helps any model that is slow to send its first token, such as a self-hosted model or a long prompt: DSH's HTTP client ends a response after 300 s without data, and LLM Services after 120 s.
+
+**Updating.** Adopt a new upstream release in the fork (its `MAGDA.md`), release it, then update `QWEN_QOL_RELEASE_TAG`, `QWEN_QOL_VERSION` and `QWEN_QOL_SHA256` and check upstream's release notes against the table above. A DSH update regenerates the preset patch from the new release's `standard` preset.
+
+See [operations](../agent-workspace-deployment.md#models).
 
 ### Office documents
 

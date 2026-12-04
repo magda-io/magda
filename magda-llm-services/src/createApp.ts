@@ -230,9 +230,8 @@ export default function createApp(config: LlmServicesConfig) {
                     // does (#3930), so it never looks complete.
                     if (!res.writableEnded) res.destroy();
                 });
-                // Not `cache-control`: model responses are user-specific, and
-                // LLM Services' own `private, no-store` (set in requireCaller)
-                // must not be overridden by the upstream's.
+                // Not the upstream's `cache-control`: model responses are
+                // user-specific, so LLM Services sets its own below.
                 const responseHeaders: http.OutgoingHttpHeaders = {};
                 for (const header of [
                     "content-type",
@@ -241,6 +240,21 @@ export default function createApp(config: LlmServicesConfig) {
                 ]) {
                     const value = upstreamResponse.headers[header];
                     if (value !== undefined) responseHeaders[header] = value;
+                }
+                // Deliver model output as it arrives. A compressing proxy (the
+                // Gateway's gzip) or a buffering one (nginx) would hold small
+                // writes back: streamed tokens arrive in bursts, and keepalive
+                // comments sent while a slow model reads a long prompt never
+                // reach the client, whose own idle timeout then ends the
+                // request (#3998).
+                responseHeaders["cache-control"] =
+                    "private, no-store, no-transform";
+                if (
+                    /^text\/event-stream\b/i.test(
+                        String(upstreamResponse.headers["content-type"] ?? "")
+                    )
+                ) {
+                    responseHeaders["x-accel-buffering"] = "no";
                 }
                 res.writeHead(
                     upstreamResponse.statusCode || 502,

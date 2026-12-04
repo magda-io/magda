@@ -88,8 +88,25 @@ assert.match(
 );
 assert.match(
     dockerfile,
-    /RUN DSH_RELEASE_TAG="\$\{DSH_RELEASE_TAG\}" DSH_RELEASE_SHA="\$\{DSH_RELEASE_SHA\}" \\\n\s+DSH_UPSTREAM_REF="\$\{DSH_UPSTREAM_REF\}" DSH_UPSTREAM_SHA="\$\{DSH_UPSTREAM_SHA\}" \\\n\s+DSH_VERSION="\$\{DSH_VERSION\}" node \/usr\/local\/lib\/magda-agent\/qualification\/test-image\.mjs/,
+    /RUN DSH_RELEASE_TAG="\$\{DSH_RELEASE_TAG\}" DSH_RELEASE_SHA="\$\{DSH_RELEASE_SHA\}" \\\n\s+DSH_UPSTREAM_REF="\$\{DSH_UPSTREAM_REF\}" DSH_UPSTREAM_SHA="\$\{DSH_UPSTREAM_SHA\}" \\\n\s+DSH_VERSION="\$\{DSH_VERSION\}" QWEN_QOL_VERSION="\$\{QWEN_QOL_VERSION\}" node \/usr\/local\/lib\/magda-agent\/qualification\/test-image\.mjs/,
     "The image checks must compare the recorded release with the pinned release arguments"
+);
+// dsh-qwen38-local-qol (#3998): a release of MAGDA's fork, by its package
+// tarball's checksum; the Qwen layers load only for a model with qwenLocal.
+assert.match(
+    dockerfile,
+    /\nARG QWEN_QOL_RELEASE_TAG=magda\/[^/\s]+\/\d+\.\d+\.\d+\nARG QWEN_QOL_VERSION=[^\s]+-magda\.\d+\.\d+\.\d+\nARG QWEN_QOL_SHA256=[0-9a-f]{64}\nARG QWEN_QOL_URL=https:\/\/github\.com\/magda-io\/dsh-qwen38-local-qol-fork\/releases\/download\/\$\{QWEN_QOL_RELEASE_TAG\}\/dsh-qwen38-local-qol-\$\{QWEN_QOL_VERSION\}\.tgz\n/,
+    "dsh-qwen38-local-qol must be pinned to a release of MAGDA's fork and its package checksum"
+);
+assert.match(
+    dockerfile,
+    /ADD --checksum=sha256:\$\{QWEN_QOL_SHA256\} \$\{QWEN_QOL_URL\} /,
+    "The Qwen plugin package must be verified by checksum"
+);
+assert.match(
+    dockerfile,
+    /node \/tmp\/build-preset-patch\.mjs \/usr\/local\/lib\/magda-agent\/dsh\/node_modules \\\n\s+\/etc\/magda-agent\/qwen-local-preset\.cordis\.patch\.yml/,
+    "The Qwen preset patch must be generated from the installed DSH release"
 );
 assert.match(
     dockerfile,
@@ -1256,3 +1273,145 @@ assert.match(
     /- id: ui-plugin-manager\n\s+disabled: true/,
     "The managed UI must keep the Plugins control hidden"
 );
+
+// Qwen local-model support (#3998): the entrypoint adds the plugin's layers
+// only for a model with qwenLocal, and the plugin gets the credential from the
+// environment, never from its config.
+assert.match(
+    entrypoint,
+    /if node -e 'process\.exit\(JSON\.parse\(process\.env\.MAGDA_LLM_MODEL_CONFIG\)\.qwenLocal \? 0 : 1\)'; then\n[^\n]*\n\s+launcher\+=\(--patch \/etc\/magda-agent\/qwen-local\.cordis\.patch\.yml\n\s+--patch \/etc\/magda-agent\/qwen-local-preset\.cordis\.patch\.yml\)\n\s+export DSH_QWEN38_API_KEY="\$\{MAGDA_LLM_API_KEY:-\}"\nfi/,
+    "The Qwen layers must load only for a model with qwenLocal"
+);
+const qwenPatch = await readFile(
+    new URL("qwen-local/qwen-local.cordis.patch.yml", import.meta.url),
+    "utf8"
+);
+assert.match(
+    qwenPatch,
+    /^- id: llm-pi-ai\n {2}disabled: true$/m,
+    "The plugin replaces the standard adapter on the Magda route"
+);
+assert.match(qwenPatch, /provider:\n\s+- magda\n/);
+assert.match(qwenPatch, /baseURL: !!js process\.env\.MAGDA_LLM_BASE_URL\n/);
+assert.match(
+    qwenPatch,
+    /summarize: !!js JSON\.parse\(process\.env\.MAGDA_LLM_MODEL_CONFIG\)\.qwenLocal\.summarize\n/
+);
+// The plugin offers exactly the declared levels, and its default effort is
+// the model's (Helm requires it with qwenLocal), with no fallback.
+assert.match(
+    qwenPatch,
+    /efforts: !!js Object\.keys\(JSON\.parse\(process\.env\.MAGDA_LLM_MODEL_CONFIG\)\.reasoningEfforts\)\n/
+);
+assert.match(
+    qwenPatch,
+    /defaultEffort: !!js JSON\.parse\(process\.env\.MAGDA_LLM_MODEL_CONFIG\)\.reasoningEffort\n/
+);
+assert.doesNotMatch(
+    qwenPatch,
+    /apiKey|MAGDA_LLM_API_KEY/,
+    "The credential must not be part of the plugin's config"
+);
+{
+    const {
+        buildQwenPreset,
+        jsExpr,
+        QWEN_ENGINE,
+        QWEN_ENGINE_CONFIG,
+        SHAPE_FIX,
+        STOCK_ENGINE
+    } = await import("./qwen-local/build-preset-patch.mjs");
+    const compaction = (engine) => ({
+        id: "compaction",
+        name: "cordis:group",
+        group: true,
+        isolate: { compaction: true, toolResultPruner: true },
+        config: [
+            engine,
+            { id: "command-compact", name: "@deepseek-ai/dsh-command-compact" }
+        ]
+    });
+    const stock = (engine = { id: "compaction-basic", name: STOCK_ENGINE }) => [
+        {
+            insert: [
+                {
+                    id: "preset-standard",
+                    name: "@deepseek-ai/dsh-agent-preset",
+                    config: {
+                        id: "standard",
+                        order: 1,
+                        plugins: [
+                            {
+                                id: "tool-bash",
+                                name: "@deepseek-ai/dsh-tool-bash",
+                                disabled: jsExpr("process.platform === 'win32'")
+                            },
+                            compaction(engine)
+                        ]
+                    }
+                }
+            ]
+        }
+    ];
+    const input = stock();
+    const before = JSON.stringify(input);
+    assert.deepEqual(buildQwenPreset(input), [
+        {
+            id: "preset-standard",
+            name: "@deepseek-ai/dsh-agent-preset",
+            config: {
+                id: "standard",
+                order: 1,
+                plugins: [
+                    input[0].insert[0].config.plugins[0],
+                    compaction({
+                        id: "compaction-basic",
+                        name: QWEN_ENGINE,
+                        config: QWEN_ENGINE_CONFIG
+                    })
+                ]
+            }
+        }
+    ]);
+    assert.equal(JSON.stringify(input), before, "The input must not change");
+    // A shipped preset that no longer has the expected shape fails the build.
+    assert.throws(
+        () =>
+            buildQwenPreset(
+                stock({
+                    id: "compaction-basic",
+                    name: STOCK_ENGINE,
+                    config: {}
+                })
+            ),
+        /no longer the unconfigured/
+    );
+    assert.throws(
+        () =>
+            buildQwenPreset(
+                stock({ id: "compaction-other", name: STOCK_ENGINE })
+            ),
+        /exactly one compaction-basic row/
+    );
+    assert.throws(
+        () => buildQwenPreset([]),
+        /exactly one insert of preset-standard/
+    );
+    // Each shape failure says what to do, not only what changed.
+    assert.match(
+        SHAPE_FIX,
+        /Update magda-agent-runtime\/qwen-local\/build-preset-patch\.mjs/
+    );
+    for (const broken of [
+        "not a list",
+        [],
+        stock({ id: "compaction-other", name: STOCK_ENGINE }),
+        stock({ id: "compaction-basic", name: STOCK_ENGINE, config: {} })
+    ]) {
+        assert.throws(
+            () => buildQwenPreset(broken),
+            (error) => error.message.endsWith(SHAPE_FIX),
+            "A preset shape failure must end with the fix"
+        );
+    }
+}

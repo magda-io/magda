@@ -620,6 +620,72 @@ async function runImageChecks() {
         );
 
         await check(
+            "dsh-qwen38-local-qol (#3998) resolves with DSH's own modules",
+            async () => {
+                const name = "dsh-qwen38-local-qol";
+                const directory = path.join(cliDirectory, "node_modules", name);
+                const manifest = await json(
+                    path.join(directory, "package.json")
+                );
+                assert.equal(manifest.name, name);
+                if (process.env.QWEN_QOL_VERSION)
+                    assert.equal(
+                        manifest.version,
+                        process.env.QWEN_QOL_VERSION
+                    );
+                // MIT: the upstream copyright notice ships with the package.
+                assert.match(
+                    await readFile(path.join(directory, "LICENSE"), "utf8"),
+                    /MIT License/
+                );
+                assert.equal(
+                    await realpath(requireCLI.resolve(name)),
+                    await realpath(path.join(directory, "src/index.js"))
+                );
+                const plugin = await load(requireCLI, name);
+                assert.equal(typeof plugin.apply, "function");
+                const backend = await load(requireCLI, `${name}/backend`);
+                const require = createRequire(
+                    path.join(directory, "src/index.js")
+                );
+                for (const peer of [
+                    CORDIS,
+                    "@deepseek-ai/dsh-llm",
+                    "@deepseek-ai/dsh-compaction-basic",
+                    "@deepseek-ai/cosmokit",
+                    "@deepseek-ai/schemastery"
+                ])
+                    assert.equal(
+                        await realpath(require.resolve(peer)),
+                        await realpath(requireCLI.resolve(peer)),
+                        `Qwen plugin peer identity: ${peer}`
+                    );
+                const basic = await load(
+                    requireCLI,
+                    "@deepseek-ai/dsh-compaction-basic"
+                );
+                assert(
+                    backend.default.prototype instanceof basic.default,
+                    "Qwen compaction backend does not extend DSH's engine"
+                );
+                const llm = await load(requireCLI, "@deepseek-ai/dsh-llm");
+                assert(
+                    plugin.QwenLocalAdapter.prototype instanceof llm.LlmAdapter,
+                    "Qwen adapter does not extend DSH's LlmAdapter"
+                );
+                // The generated preset: DSH's standard preset with only the
+                // compaction engine replaced.
+                const preset = await readFile(
+                    "/etc/magda-agent/qwen-local-preset.cordis.patch.yml",
+                    "utf8"
+                );
+                assert.match(preset, /^- id: preset-standard$/m);
+                assert.match(preset, /name: dsh-qwen38-local-qol\/backend$/m);
+                assert.doesNotMatch(preset, /dsh-compaction-basic/);
+            }
+        );
+
+        await check(
             "DSH Office skills over MAGDA's payload and installed LibreOffice Kit",
             async () => {
                 const payload = "/usr/local/lib/magda-agent/primary-runtime";

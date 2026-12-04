@@ -43,6 +43,14 @@ for managed_plugin in dsh-client-managed-profile dsh-workflow-capture-guidance d
   fi
   ln -sfn "$managed_plugin_root/$managed_plugin" "$managed_plugin_target"
 done
+# MAGDA's fork of dsh-qwen38-local-qol keeps its upstream (unscoped) name. It
+# loads only for a Qwen model (below), but the link is always kept in place.
+qwen_plugin_target="$DSH_HOME/profiles/web/node_modules/dsh-qwen38-local-qol"
+if [[ -e "$qwen_plugin_target" && ! -L "$qwen_plugin_target" ]]; then
+  echo "magda-agent: managed DSH plugin path dsh-qwen38-local-qol is not a symlink" >&2
+  exit 1
+fi
+ln -sfn /usr/local/lib/node_modules/@deepseek-ai/dsh/node_modules/dsh-qwen38-local-qol "$qwen_plugin_target"
 
 # Bootstrap-owned values are PVC-backed and are never placed in the Pod spec.
 # shellcheck disable=SC1091
@@ -63,6 +71,16 @@ cd /data/workspace
 
 # Launcher flags (--patch) must precede the web app's own flags.
 launcher=(--patch /etc/magda-agent/magda.cordis.patch.yml)
+# A Qwen model served locally (the model entry's qwenLocal, #3998): the
+# dsh-qwen38-local-qol adapter replaces the standard one, and the standard
+# preset uses its compaction backend. The plugin reads the credential from
+# DSH_QWEN38_API_KEY rather than from its config.
+if node -e 'process.exit(JSON.parse(process.env.MAGDA_LLM_MODEL_CONFIG).qwenLocal ? 0 : 1)'; then
+  echo "magda-agent: Qwen local-model support enabled (dsh-qwen38-local-qol)"
+  launcher+=(--patch /etc/magda-agent/qwen-local.cordis.patch.yml
+    --patch /etc/magda-agent/qwen-local-preset.cordis.patch.yml)
+  export DSH_QWEN38_API_KEY="${MAGDA_LLM_API_KEY:-}"
+fi
 if [[ -n "${DSH_WS_HEARTBEAT_MS:-}" ]]; then
   printf -- '- id: typert-gateway\n  config:\n    websocketHeartbeatIntervalMs: %d\n' \
     "$DSH_WS_HEARTBEAT_MS" > /tmp/magda-heartbeat.patch.yml
