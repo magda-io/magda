@@ -204,8 +204,9 @@
   declare only those; their values are sent as the effort, and the plugin
   offers exactly the declared levels (its efforts option, set by the
   Workspace's patch). Only the declared levels' budgets are rendered.
-  reasoningEffort must be set (the plugin's default effort). A thinking budget must leave 8192 tokens of maxTokens for the
-  answer, as the plugin requires.
+  reasoningEffort must be set (the plugin's default effort). A thinking
+  budget must leave 8192 tokens of maxTokens for the answer, as the plugin
+  requires.
   maxTokens plus the plugin's guard (a quarter of it, at least 1024) must fit
   in the part of the window above compactThresholdPct, the rule the plugin's
   settings page applies: otherwise compaction would start earlier than set.
