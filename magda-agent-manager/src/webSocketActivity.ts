@@ -452,17 +452,31 @@ export class ForegroundActivityTracker {
             const agents = this.agents.get(userId);
             if (!agents) return;
             const hasConnection = Boolean(this.connections.get(userId)?.size);
+            const dropped: string[] = [];
             for (const [agentId, owners] of agents) {
                 owners.delete(owner);
                 // A session/list baseline is trustworthy only while at least
                 // one browser transport remains connected.
                 if (!hasConnection) owners.delete("session-list");
-                if (!owners.size) agents.delete(agentId);
+                if (!owners.size) {
+                    agents.delete(agentId);
+                    dropped.push(agentId);
+                }
+            }
+            if (dropped.length) {
+                const reason = hasConnection
+                    ? "the browser connection that reported them closed, and no connected browser has reported them running"
+                    : "no browser connection remains";
+                const remaining = agents.size
+                    ? ""
+                    : "; no tracked running sessions remain";
+                this.log(
+                    `Foreground activity: stopped renewing sessions ${dropped.join(
+                        ", "
+                    )} of user ${userId}: ${reason}${remaining}`
+                );
             }
             if (!agents.size) {
-                this.log(
-                    `Foreground activity: stopped renewing for user ${userId}: no browser connection`
-                );
                 this.agents.delete(userId);
                 this.stopTimer(userId);
             }

@@ -558,7 +558,36 @@ describe("DSH foreground activity", () => {
             "Foreground activity: session agent-1 of user user-1 settled",
             "Foreground activity: session list for user user-1 replaced running sessions [] with [agent-2]",
             "Foreground activity: ignored a session list for user user-1 (running: agent-3): no browser was connected when it was requested",
-            "Foreground activity: stopped renewing for user user-1: no browser connection"
+            "Foreground activity: stopped renewing sessions agent-2 of user user-1: no browser connection remains; no tracked running sessions remain"
+        ]);
+    });
+
+    it("logs which sessions stop renewing when another browser stays connected", async () => {
+        const messages: string[] = [];
+        const first = Symbol("first");
+        const second = Symbol("second");
+        const tracker = new ForegroundActivityTracker(
+            async () => undefined,
+            60 * 60 * 1000,
+            () => new Date("2026-10-10T12:00:00.000Z"),
+            1,
+            (message) => messages.push(message)
+        );
+
+        tracker.connect("user-1", first);
+        tracker.connect("user-1", second);
+        tracker.status("user-1", "agent-1", true, first);
+        tracker.status("user-1", "agent-2", true, first);
+        tracker.status("user-1", "agent-2", true, second);
+        tracker.disconnect("user-1", first);
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        tracker.disconnect("user-1", second);
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        tracker.close();
+
+        expect(messages.slice(2)).to.deep.equal([
+            "Foreground activity: stopped renewing sessions agent-1 of user user-1: the browser connection that reported them closed, and no connected browser has reported them running",
+            "Foreground activity: stopped renewing sessions agent-2 of user user-1: no browser connection remains; no tracked running sessions remain"
         ]);
     });
 });

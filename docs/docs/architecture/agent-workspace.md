@@ -414,8 +414,9 @@ proxy, lifecycle polling, merely opening a WebSocket, ordinary Remote-stream
 traffic, and WebSocket heartbeat/ping-pong frames do not renew the deadline.
 Agent Manager logs each transition (`Foreground activity: ...`): a session
 reported running or settled, a `session/list` snapshot that changes the running
-set or is ignored as stale, each renewal, the end of renewal when no browser
-connection remains, and a WebSocket it stops observing.
+set or is ignored (with the reason), each renewal, sessions it stops renewing
+after a browser disconnects (saying whether any browser connection remains),
+and a WebSocket it stops observing.
 
 A meaningful request first advances the persisted claim activity timestamp and
 `SandboxClaim.spec.lifecycle.shutdownTime`, then extends the managed Magda API
