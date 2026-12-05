@@ -386,4 +386,70 @@ describe("Org unit API router: org unit constrained permissions (integration, re
             expect(await exists(ids.other1)).to.equal(false);
         });
     });
+
+    describe("GET /:higherNodeId/topDownPathTo/:lowerNodeId (#4013)", () => {
+        async function pathNames(higherId: string, lowerId: string) {
+            const res = await request(app).get(
+                `/${higherId}/topDownPathTo/${lowerId}`
+            );
+            expect(res.status).to.equal(200);
+            return (res.body as any[]).map((node) => node.name);
+        }
+
+        describe("as a user with the unconstrained permission", () => {
+            beforeEach(() => {
+                userPermissions = [orgUnitPermission(false)];
+            });
+
+            it("returns the path from the higher node to the lower node, top down", async () => {
+                expect(await pathNames(ids.root, ids.teamA1)).to.deep.equal([
+                    "root",
+                    "divisionA",
+                    "teamA",
+                    "teamA1"
+                ]);
+                expect(
+                    await pathNames(ids.divisionA, ids.teamA1)
+                ).to.deep.equal(["divisionA", "teamA", "teamA1"]);
+            });
+
+            it("returns the single node when both ids are the same", async () => {
+                expect(await pathNames(ids.teamA, ids.teamA)).to.deep.equal([
+                    "teamA"
+                ]);
+            });
+
+            it("returns [] when the lower node isn't below the higher node", async () => {
+                expect(await pathNames(ids.teamA1, ids.root)).to.deep.equal([]);
+                expect(await pathNames(ids.teamA, ids.other1)).to.deep.equal(
+                    []
+                );
+            });
+
+            it("answers 400 for an id that isn't a UUID", async () => {
+                let res = await request(app).get(
+                    `/not-a-uuid/topDownPathTo/${ids.teamA1}`
+                );
+                expect(res.status).to.equal(400);
+                res = await request(app).get(
+                    `/${ids.root}/topDownPathTo/not-a-uuid`
+                );
+                expect(res.status).to.equal(400);
+            });
+        });
+
+        describe("as a user with the org unit constrained permission", () => {
+            it("leaves out the nodes above the user's org unit", async () => {
+                expect(await pathNames(ids.root, ids.teamA1)).to.deep.equal([
+                    "divisionA",
+                    "teamA",
+                    "teamA1"
+                ]);
+            });
+
+            it("returns [] for a path outside the user's org unit", async () => {
+                expect(await pathNames(ids.root, ids.other1)).to.deep.equal([]);
+            });
+        });
+    });
 });
