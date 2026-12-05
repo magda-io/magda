@@ -63,6 +63,7 @@ Kubernetes: `>= 1.24.0-0`
 | runtime.trustedCaSecret.name | string | `""` |  |
 | runtimeClasses.gvisor | string | `"gvisor"` |  |
 | runtimeClasses.kata | string | `"kata"` |  |
+| runtimeIdleTimeoutSeconds | int | `1800` | How long, in seconds, the Manager waits for a Workspace's runtime to send anything (a response, or more of one) before it ends the request and answers 504. Some runtime commands answer only when their work is done: the Compact command (`/compact`) waits for the model to write the summary, which takes minutes on a slow local model. An SSE stream is exempt once it has started. |
 | runtimeMaxBodyBytes | int | `16777216` | Largest buffered request body, in bytes, the Manager accepts for a Workspace's runtime; a larger one is answered with 413. The Manager buffers these requests in memory. Attachment uploads are streamed instead, up to `global.agentWorkspace.maxUploadBytes`. |
 | runtimePrefix | string | `"/v0/runtime"` |  |
 | sandboxNamespace.annotations."helm.sh/resource-policy" | string | `"keep"` |  |

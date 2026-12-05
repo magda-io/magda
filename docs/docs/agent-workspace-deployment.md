@@ -935,10 +935,12 @@ writing the 4,000-token summary, and its summary kept more of the detail
 request: the plugin refuses a summary whose request leaves less of the window
 than the summary's output cap, so leave `summarize` at its defaults for a
 small window or a high `compactThresholdPct`. The Workspace's Compact command
-(`/compact`) doesn't work yet with a model this slow: Agent Manager ends the
-command's request after 120 seconds, before the summary is written
-([#4002](https://github.com/magda-io/magda/issues/4002)). Automatic
-compaction isn't affected.
+(`/compact`) is a single request that answers only once the summary is
+written. Agent Manager waits up to `agent-services.runtimeIdleTimeoutSeconds`
+(default 1800, 30 minutes) for it, then answers 504. A proxy in front of
+MAGDA must allow as long: a load balancer or tunnel that ends a request after
+a minute or two cuts the command off. Automatic compaction runs inside a turn
+and isn't affected.
 
 The requests still go through LLM Services and its access checks and
 metering, as Chat Completions (`/api/v0/llm/v1/chat/completions`), with the

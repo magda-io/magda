@@ -376,9 +376,13 @@ The accepted lifecycle is 30 minutes of meaningful inactivity before suspension
 and eight hours before permanent deletion. Both values are configurable. For the
 alpha, **meaningful activity** begins when Agent Manager accepts an authenticated,
 allowlisted DSH mutation RPC (for example prompt, session/terminal create, rename,
-write, cancel, or delete), plus an explicit resume or an executing foreground
-Agent turn. The lease is persisted before the mutation is sent to DSH; if lease
-persistence fails, the proxy rejects the request without executing it. DSH uses
+write, cancel, delete, or a slash command such as `/compact`), plus an explicit
+resume or an executing foreground Agent turn. The lease is persisted before the
+mutation is sent to DSH; if lease persistence fails, the proxy rejects the
+request without executing it. While such a request waits for its answer, Agent
+Manager keeps renewing the lease at the same interval as for a running turn:
+DSH runs `/compact` outside a turn, so no running status covers it, and its
+answer comes only once the summary is written. DSH uses
 HTTP `POST` for both reads and writes, so method alone is deliberately
 insufficient. DSH reports foreground execution through the
 `api-session/status` Remote event. While that state is running, Agent Manager

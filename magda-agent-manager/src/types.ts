@@ -123,7 +123,7 @@ export interface ManagerConfig {
     // How often open DSH WebSockets and SSE streams re-check
     // `agentWorkspace/access`.
     runtimeAuthRecheckSeconds?: number;
-    // Idle timeout of a proxied DSH HTTP request (default 120 seconds). An
+    // Idle timeout of a proxied DSH HTTP request (default 30 minutes). An
     // SSE response is exempt once it has started.
     runtimeIdleTimeoutMs?: number;
     // How long a Retry request waits for its sync before answering 202.

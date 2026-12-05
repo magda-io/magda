@@ -121,7 +121,8 @@ describe("Agent Manager contracts", () => {
             "/api/session/rename?source=user",
             "/api/terminal/write",
             "/api/subagents/prompt",
-            "/api/$events/result"
+            "/api/$events/result",
+            "/api/commands/execute"
         ]) {
             expect(isMeaningfulRuntimeRequest("POST", path)).to.equal(true);
         }
@@ -131,6 +132,7 @@ describe("Agent Manager contracts", () => {
             "/api/dynamicCordisRunner/inventory",
             "/api/schedule/catalog",
             "/api/remote.mux",
+            "/api/dynamicCordisRunner/execute",
             "/status"
         ]) {
             expect(isMeaningfulRuntimeRequest("POST", path)).to.equal(false);
