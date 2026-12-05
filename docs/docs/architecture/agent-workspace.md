@@ -307,7 +307,7 @@ Without `qwenLocal`, neither layer loads, and the Workspace is DSH's as before. 
 - oMLX enforces `thinking_budget` (a 64-token budget gave 131 characters of reasoning, against 3,210 without one), and `enable_thinking: false` turns thinking off even when a `reasoning_effort` is also sent;
 - LiteLLM forwards `chat_template_kwargs` and `thinking_budget` (as provider-specific body fields) and `reasoning_effort`, returns `reasoning_content` deltas, tool-call deltas and usage, and forwards replayed `reasoning_content` on assistant messages.
 
-**Behaviour parity with upstream 0.3.8.**
+**Behaviour parity with upstream 0.3.9.**
 
 | Upstream behaviour | In MAGDA | Why |
 | --- | --- | --- |
@@ -315,7 +315,7 @@ Without `qwenLocal`, neither layer loads, and the Workspace is DSH's as before. 
 | Selectable levels: `off` plus every budget level | Adapted: the fork's `efforts` option, set from `reasoningEfforts` | The deployment's declared levels are the ones offered, as for other models. Trimming the budgets can't do it: the plugin's settings schema fills every level back in |
 | Thinking off for session titles and compaction; a summary keeps at least the output cap | Retained | `auxiliaryReasoningEffort` has no effect with `qwenLocal` |
 | Reasoning replay (`reasoning_content`), control-token scrubbing, tool-call assembly, usage (cached and reasoning tokens), finish and error mapping, cancellation | Retained | — |
-| A stream that ends without a `finish_reason` reported as a stop | Changed in the fork: it fails as `PROVIDER_PROTOCOL_ERROR` | A cut-off answer, tool call or summary must not be taken as complete. Offered upstream ([Yunado/dsh-qwen38-local-qol#5](https://github.com/Yunado/dsh-qwen38-local-qol/pull/5)) |
+| A stream that ends without a `finish_reason` fails as `PROVIDER_PROTOCOL_ERROR` | Retained (upstream since 0.3.9) | A cut-off answer, tool call or summary must not be taken as complete. MAGDA's change, adopted upstream from [Yunado/dsh-qwen38-local-qol#5](https://github.com/Yunado/dsh-qwen38-local-qol/pull/5); the fork carried it in `magda/0.3.8/1.0.1` |
 | Image input always declared | Adapted: the fork's `imageInput` option | The model entry's `imageInput` decides, as for other models |
 | Compaction backend: live trigger percent, guard below the window, trimmed summary prefill (recent reasoning only, images as text, tool results capped at 2,000 characters), adaptive summary cap, refusal before an impossible summary | Retained | Trigger from `compactThresholdPct`, summary floor from `summaryMaxTokens`, window and cap from the model entry; trim settings from `qwenLocal.summarize`, upstream's defaults unless set |
 | `qwen38` agent preset, made the registry default | Adapted: DSH's `standard` preset with the plugin's compaction row | Upstream's preset copies DSH 0.2.2's roster (it drops `time-context`, the schedule tools and subagent listing that the pinned DSH has); the compaction row is its only Qwen-specific part |
