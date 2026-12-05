@@ -139,12 +139,9 @@ export default function createBaseProxy(
         changeOrigin: true
     };
 
-    if (
-        typeof options.proxyTimeout === "number" &&
-        !isNaN(options.proxyTimeout)
-    ) {
-        proxyOptions.proxyTimeout = options.proxyTimeout;
-        proxyOptions.timeout = options.proxyTimeout;
+    if (options.proxyTimeoutMs !== undefined) {
+        proxyOptions.proxyTimeout = options.proxyTimeoutMs;
+        proxyOptions.timeout = options.proxyTimeoutMs;
     }
 
     const proxy = httpProxy.createProxyServer(proxyOptions);

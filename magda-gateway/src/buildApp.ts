@@ -93,12 +93,32 @@ export type Config = {
     agentManagerControlSecret?: string;
 };
 
+/**
+ * `proxyTimeout` is in seconds; http-proxy takes milliseconds. Unset or empty
+ * means no timeout.
+ */
+export function proxyTimeoutMs(proxyTimeout?: string): number | undefined {
+    if (proxyTimeout === undefined || `${proxyTimeout}`.trim() === "") {
+        return undefined;
+    }
+    const seconds = Number(proxyTimeout);
+    if (!Number.isFinite(seconds) || seconds <= 0) {
+        throw new Error(
+            `proxyTimeout must be a positive number of seconds; got ${proxyTimeout}`
+        );
+    }
+    return seconds * 1000;
+}
+
 export default function buildApp(app: express.Application, config: Config) {
     const baseUrl = getBasePathFromUrl(config?.externalUrl);
     const tenantMode = setupTenantMode(config);
     const mainRouter = express.Router();
-    const proxyTimeout = parseInt(config?.proxyTimeout);
-    console.log("proxyTimeout: ", proxyTimeout);
+    const proxyTimeout = proxyTimeoutMs(config?.proxyTimeout);
+    console.log(
+        "proxyTimeout: ",
+        proxyTimeout === undefined ? "none" : `${proxyTimeout / 1000} seconds`
+    );
 
     let routes = _.isEmpty(config.proxyRoutesJson)
         ? defaultConfig.proxyRoutes
@@ -206,7 +226,7 @@ export default function buildApp(app: express.Application, config: Config) {
         authenticator,
         defaultCacheControl: config.defaultCacheControl,
         routes,
-        proxyTimeout,
+        proxyTimeoutMs: proxyTimeout,
         websocketHandshakeTimeout: config.websocketHandshakeTimeout,
         externalUrl: config.externalUrl,
         authClient: authDecisionClient
