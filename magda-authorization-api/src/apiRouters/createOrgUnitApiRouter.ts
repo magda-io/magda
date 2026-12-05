@@ -10,6 +10,7 @@ import {
 } from "magda-typescript-common/src/authorization-api/authMiddleware.js";
 import { requireObjectPermission } from "../recordAuthMiddlewares.js";
 import ServerError from "magda-typescript-common/src/ServerError.js";
+import isUuid from "magda-typescript-common/src/util/isUuid.js";
 
 export interface ApiRouterOptions {
     database: Database;
@@ -81,10 +82,11 @@ export default function createOrgUnitApiRouter(options: ApiRouterOptions) {
      * If `higherNode` and the `lowerNode` is the same node, an array contains the single node will be responded.
      * If a path doesn't exist, `[]` (empty array) will be responded.
      * If you pass a lower node to the `higherNodeId` and a higher node to `lowerNodeId`, `[]` (empty array) will be responded.
-     * If you don't have access to the higherNode, `[]` (empty array) will be responded.
+     * Nodes on the path that you can't read (`authObject/orgUnit/read`) are left out.
+     * e.g. with an org unit ownership constraint, a path from the root includes only your org unit and the nodes below it.
      *
-     *
-     * @apiParam {string} nodeId id of the node to query
+     * @apiParam (Path) {string} higherNodeId id of the higher node: the start of the path
+     * @apiParam (Path) {string} lowerNodeId id of the lower node: the end of the path
      *
      * @apiSuccessExample {json} 200
      *    [{
@@ -104,16 +106,22 @@ export default function createOrgUnitApiRouter(options: ApiRouterOptions) {
         async (req, res) => {
             try {
                 const higherNodeId = req?.params?.higherNodeId;
-                const lowerNodeId2 = req?.params?.lowerNodeId2;
+                const lowerNodeId = req?.params?.lowerNodeId;
                 if (!higherNodeId) {
                     throw new ServerError("higherNodeId cannot be empty.", 400);
                 }
-                if (!lowerNodeId2) {
-                    throw new ServerError("higherNodeId cannot be empty.", 400);
+                if (!lowerNodeId) {
+                    throw new ServerError("lowerNodeId cannot be empty.", 400);
+                }
+                if (!isUuid(higherNodeId) || !isUuid(lowerNodeId)) {
+                    throw new ServerError(
+                        "higherNodeId and lowerNodeId must be valid UUIDs.",
+                        400
+                    );
                 }
                 const nodes = await orgQueryer.getTopDownPathBetween(
                     higherNodeId,
-                    lowerNodeId2,
+                    lowerNodeId,
                     res.locals.authDecision
                 );
                 res.status(200).json(nodes);
