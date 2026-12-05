@@ -45,7 +45,9 @@ export interface GenericProxyRouterOptions {
     };
     tenantMode: TenantMode;
     defaultCacheControl?: string;
-    proxyTimeout?: number;
+    // idle timeout, in milliseconds, of the upstream request and the client's
+    // socket (the gateway's `proxyTimeout` option, which is in seconds)
+    proxyTimeoutMs?: number;
     // seconds the upstream of a `websocket: true` route has to answer a WebSocket handshake
     websocketHandshakeTimeout?: number;
     // the gateway's external URL; its origin is the default WebSocket allowed origin
