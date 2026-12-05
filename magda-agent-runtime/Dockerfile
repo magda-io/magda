@@ -23,9 +23,9 @@ ARG DSH_UPSTREAM_SHA=5badb15009ae1756c3afe0ae0cef1faafc290ccc
 # magda-io/dsh-qwen38-local-qol-fork (see its MAGDA.md), installed from the
 # package tarball its CI attaches to the release and pinned by SHA-256. Adopt a
 # new release by updating these three from the release and its SHA256SUMS.
-ARG QWEN_QOL_RELEASE_TAG=magda/0.3.8/1.0.1
-ARG QWEN_QOL_VERSION=0.3.8-magda.1.0.1
-ARG QWEN_QOL_SHA256=7b8d6ef1bb79bf370ace4a3c8e4987e62e1dcd961e56d00141f02a9628a9d65c
+ARG QWEN_QOL_RELEASE_TAG=magda/0.3.9/1.0.0
+ARG QWEN_QOL_VERSION=0.3.9-magda.1.0.0
+ARG QWEN_QOL_SHA256=67ce68b3aaf5c08daa4ed6866c91e3ca28b92477ead5d43a835310453e0b7f7b
 ARG QWEN_QOL_URL=https://github.com/magda-io/dsh-qwen38-local-qol-fork/releases/download/${QWEN_QOL_RELEASE_TAG}/dsh-qwen38-local-qol-${QWEN_QOL_VERSION}.tgz
 ARG UV_VERSION=0.13.6
 ARG UV_IMAGE_DIGEST=sha256:af22a52f5eafef3d78e551599d405c02df61919d18028f0cea8eda93bc9986d0
