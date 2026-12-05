@@ -382,7 +382,11 @@ HTTP `POST` for both reads and writes, so method alone is deliberately
 insufficient. DSH reports foreground execution through the
 `api-session/status` Remote event. While that state is running, Agent Manager
 renews activity at a bounded interval, including turns longer than the
-30-minute suspension threshold. Per-socket ownership prevents one of several
+30-minute suspension threshold. The proxy reads the Host-to-browser WebSocket
+frames as they pass and inspects only text messages of at most 64 KiB. It skips
+larger messages without buffering them, such as the history DSH sends in a
+single frame when the UI opens a long session, and keeps watching that
+connection for status events. Per-socket ownership prevents one of several
 browser sockets from clearing another, a short disconnect grace covers transport
 reconnect, and the authoritative `session/list` running snapshot restores the
 baseline after reconnect. Each request is tagged with its browser-connection
@@ -401,6 +405,11 @@ renew an abandoned workspace forever. Page loads, other list/catalog/status RPCs
 unauthenticated or non-allowlisted requests, oversized bodies rejected by the
 proxy, lifecycle polling, merely opening a WebSocket, ordinary Remote-stream
 traffic, and WebSocket heartbeat/ping-pong frames do not renew the deadline.
+Agent Manager logs each transition (`Foreground activity: ...`): a session
+reported running or settled, a `session/list` snapshot that changes the running
+set or is ignored (with the reason), each renewal, sessions it stops renewing
+after a browser disconnects (saying whether any browser connection remains),
+and a WebSocket it stops observing.
 
 A meaningful request first advances the persisted claim activity timestamp and
 `SandboxClaim.spec.lifecycle.shutdownTime`, then extends the managed Magda API

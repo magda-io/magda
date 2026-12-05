@@ -295,12 +295,16 @@ export class RuntimeProxy {
             jwtSecret: config.jwtSecret,
             authApiUrl: config.authApiUrl
         };
+        const renewalIntervalMs = Math.max(
+            1_000,
+            Math.min(60_000, (config.idleSuspendSeconds * 1000) / 3)
+        );
         this.foregroundActivity = new ForegroundActivityTracker(
             onMeaningfulActivity,
-            Math.max(
-                1_000,
-                Math.min(60_000, (config.idleSuspendSeconds * 1000) / 3)
-            )
+            renewalIntervalMs,
+            undefined,
+            undefined,
+            (message) => console.info(message)
         );
     }
 
@@ -1002,6 +1006,10 @@ export class RuntimeProxy {
                         agentId,
                         running,
                         activityOwner
+                    ),
+                (reason) =>
+                    console.warn(
+                        `Foreground activity: stopped observing a runtime WebSocket of user ${auth.user.id}: ${reason}`
                     )
             );
             upstreamSocket.on("data", (chunk: Buffer) => parser.push(chunk));

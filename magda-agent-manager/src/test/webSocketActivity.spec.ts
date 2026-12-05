@@ -2,6 +2,7 @@ import { expect } from "chai";
 import {
     DshSessionStatusFrameParser,
     ForegroundActivityTracker,
+    MAX_INSPECTED_MESSAGE_BYTES,
     runningSessionIds
 } from "../webSocketActivity.js";
 
@@ -29,6 +30,74 @@ function statusFrame(agentId: string, running: boolean) {
             args: [agentId, running]
         }
     });
+}
+
+function rawFrame(
+    payload: Buffer,
+    {
+        final = true,
+        opcode = 0x1,
+        rsv1 = false,
+        mask = undefined as Buffer | undefined
+    } = {}
+): Buffer {
+    const first = (final ? 0x80 : 0) | (rsv1 ? 0x40 : 0) | opcode;
+    const maskBit = mask ? 0x80 : 0;
+    let header: Buffer;
+    if (payload.length < 126) {
+        header = Buffer.from([first, maskBit | payload.length]);
+    } else if (payload.length < 0x10000) {
+        header = Buffer.alloc(4);
+        header[0] = first;
+        header[1] = maskBit | 126;
+        header.writeUInt16BE(payload.length, 2);
+    } else {
+        header = Buffer.alloc(10);
+        header[0] = first;
+        header[1] = maskBit | 127;
+        header.writeBigUInt64BE(BigInt(payload.length), 2);
+    }
+    if (!mask) return Buffer.concat([header, payload]);
+    const masked = Buffer.from(payload);
+    for (let index = 0; index < masked.length; index += 1) {
+        masked[index] ^= mask[index % 4];
+    }
+    return Buffer.concat([header, mask, masked]);
+}
+
+function statusPayload(agentId: string, running: boolean) {
+    return Buffer.from(
+        JSON.stringify({
+            type: "item",
+            streamId: "events",
+            value: {
+                type: "emit",
+                event: "api-session/status",
+                args: [agentId, running]
+            }
+        })
+    );
+}
+
+/** A session-history stream item like the one DSH sends for a long session. */
+function historyPayload(bytes: number) {
+    return Buffer.from(
+        JSON.stringify({
+            type: "item",
+            streamId: "history",
+            value: { messages: ["x".repeat(bytes)] }
+        })
+    );
+}
+
+function pushInChunks(
+    parser: DshSessionStatusFrameParser,
+    data: Buffer,
+    size: number
+) {
+    for (let offset = 0; offset < data.length; offset += size) {
+        parser.push(data.subarray(offset, offset + size));
+    }
 }
 
 describe("DSH foreground activity", () => {
@@ -61,6 +130,130 @@ describe("DSH foreground activity", () => {
         );
 
         expect(statuses).to.deep.equal([]);
+    });
+
+    it("keeps observing after a multi-megabyte frame such as a long session's history", () => {
+        const statuses: Array<{ agentId: string; running: boolean }> = [];
+        const stops: string[] = [];
+        const parser = new DshSessionStatusFrameParser(
+            (status) => statuses.push(status),
+            (reason) => stops.push(reason)
+        );
+
+        pushInChunks(
+            parser,
+            Buffer.concat([
+                rawFrame(historyPayload(3 * 1024 * 1024)),
+                rawFrame(statusPayload("agent-1", true))
+            ]),
+            16 * 1024
+        );
+        parser.push(rawFrame(statusPayload("agent-1", false)));
+
+        expect(statuses).to.deep.equal([
+            { agentId: "agent-1", running: true },
+            { agentId: "agent-1", running: false }
+        ]);
+        expect(stops).to.deep.equal([]);
+    });
+
+    it("skips an oversized message delivered in one chunk with a status frame behind it", () => {
+        const statuses: unknown[] = [];
+        const parser = new DshSessionStatusFrameParser((status) =>
+            statuses.push(status)
+        );
+
+        parser.push(
+            Buffer.concat([
+                rawFrame(historyPayload(MAX_INSPECTED_MESSAGE_BYTES)),
+                rawFrame(statusPayload("agent-1", true))
+            ])
+        );
+
+        expect(statuses).to.deep.equal([{ agentId: "agent-1", running: true }]);
+    });
+
+    it("skips an oversized fragmented message, including interleaved control frames", () => {
+        const statuses: unknown[] = [];
+        const parser = new DshSessionStatusFrameParser((status) =>
+            statuses.push(status)
+        );
+        const half = Buffer.alloc(MAX_INSPECTED_MESSAGE_BYTES / 2 + 1, 0x61);
+
+        parser.push(rawFrame(half, { final: false }));
+        parser.push(rawFrame(Buffer.alloc(0), { opcode: 0x9 }));
+        parser.push(rawFrame(half, { final: false, opcode: 0x0 }));
+        parser.push(rawFrame(half, { opcode: 0x0 }));
+        parser.push(rawFrame(statusPayload("agent-1", true)));
+
+        expect(statuses).to.deep.equal([{ agentId: "agent-1", running: true }]);
+    });
+
+    it("observes a fragmented status message with a ping between its fragments", () => {
+        const statuses: unknown[] = [];
+        const parser = new DshSessionStatusFrameParser((status) =>
+            statuses.push(status)
+        );
+        const payload = statusPayload("agent-1", true);
+
+        parser.push(rawFrame(payload.subarray(0, 20), { final: false }));
+        parser.push(rawFrame(Buffer.from("ping"), { opcode: 0x9 }));
+        parser.push(rawFrame(payload.subarray(20), { opcode: 0x0 }));
+
+        expect(statuses).to.deep.equal([{ agentId: "agent-1", running: true }]);
+    });
+
+    it("observes masked and byte-at-a-time status frames", () => {
+        const statuses: unknown[] = [];
+        const parser = new DshSessionStatusFrameParser((status) =>
+            statuses.push(status)
+        );
+
+        pushInChunks(
+            parser,
+            rawFrame(statusPayload("agent-1", true), {
+                mask: Buffer.from([1, 2, 3, 4])
+            }),
+            1
+        );
+        pushInChunks(parser, rawFrame(statusPayload("agent-1", false)), 1);
+
+        expect(statuses).to.deep.equal([
+            { agentId: "agent-1", running: true },
+            { agentId: "agent-1", running: false }
+        ]);
+    });
+
+    it("ignores compressed and binary messages but keeps observing", () => {
+        const statuses: unknown[] = [];
+        const parser = new DshSessionStatusFrameParser((status) =>
+            statuses.push(status)
+        );
+
+        parser.push(rawFrame(statusPayload("agent-1", true), { rsv1: true }));
+        parser.push(rawFrame(statusPayload("agent-1", true), { opcode: 0x2 }));
+        parser.push(rawFrame(statusPayload("agent-2", true)));
+
+        expect(statuses).to.deep.equal([{ agentId: "agent-2", running: true }]);
+    });
+
+    it("reports why it stops observing a frame length it cannot represent", () => {
+        const statuses: unknown[] = [];
+        const stops: string[] = [];
+        const parser = new DshSessionStatusFrameParser(
+            (status) => statuses.push(status),
+            (reason) => stops.push(reason)
+        );
+        const header = Buffer.alloc(10);
+        header[0] = 0x81;
+        header[1] = 127;
+        header.writeBigUInt64BE(BigInt(Number.MAX_SAFE_INTEGER) + 1n, 2);
+
+        parser.push(header);
+        parser.push(rawFrame(statusPayload("agent-1", true)));
+
+        expect(statuses).to.deep.equal([]);
+        expect(stops).to.have.length(1);
     });
 
     it("extracts an authoritative running baseline from session/list", () => {
@@ -302,6 +495,99 @@ describe("DSH foreground activity", () => {
             "2026-10-10T12:00:00.000Z",
             "2026-10-10T12:31:00.000Z",
             "2026-10-10T12:31:00.000Z"
+        ]);
+    });
+    it("renews a turn started on a browser that replaced another within the grace period", async () => {
+        const renewals: Date[] = [];
+        const tracker = new ForegroundActivityTracker(
+            async (_userId, at) => {
+                renewals.push(at);
+            },
+            60 * 60 * 1000,
+            () => new Date("2026-10-10T12:00:00.000Z"),
+            1
+        );
+        const first = Symbol("first");
+        const second = Symbol("second");
+
+        tracker.connect("user-1", first);
+        tracker.replaceSnapshot("user-1", [], tracker.beginSnapshot("user-1"));
+        tracker.disconnect("user-1", first);
+        tracker.connect("user-1", second);
+        tracker.replaceSnapshot("user-1", [], tracker.beginSnapshot("user-1"));
+        tracker.status("user-1", "agent-1", true, second);
+        // Let the first browser's grace period expire.
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        const beforeRenewal = renewals.length;
+        tracker.renewActive("user-1");
+        await Promise.resolve();
+        tracker.close();
+
+        expect(renewals).to.have.length(beforeRenewal + 1);
+    });
+
+    it("logs status transitions, renewals and the end of renewal", async () => {
+        const messages: string[] = [];
+        const socket = Symbol("socket");
+        const tracker = new ForegroundActivityTracker(
+            async () => undefined,
+            60 * 60 * 1000,
+            () => new Date("2026-10-10T12:00:00.000Z"),
+            1,
+            (message) => messages.push(message)
+        );
+
+        tracker.connect("user-1", socket);
+        tracker.status("user-1", "agent-1", true, socket);
+        tracker.status("user-1", "agent-1", true, socket);
+        tracker.renewActive("user-1");
+        tracker.status("user-1", "agent-1", false, socket);
+        tracker.replaceSnapshot(
+            "user-1",
+            ["agent-2"],
+            tracker.beginSnapshot("user-1")
+        );
+        tracker.disconnect("user-1", socket);
+        tracker.replaceSnapshot("user-1", ["agent-3"], undefined);
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        tracker.close();
+
+        expect(messages).to.deep.equal([
+            "Foreground activity: session agent-1 of user user-1 is running",
+            "Foreground activity: renewing user user-1 for running sessions agent-1",
+            "Foreground activity: session agent-1 of user user-1 settled",
+            "Foreground activity: session list for user user-1 replaced running sessions [] with [agent-2]",
+            "Foreground activity: ignored a session list for user user-1 (running: agent-3): no browser was connected when it was requested",
+            "Foreground activity: stopped renewing sessions agent-2 of user user-1: no browser connection remains; no tracked running sessions remain"
+        ]);
+    });
+
+    it("logs which sessions stop renewing when another browser stays connected", async () => {
+        const messages: string[] = [];
+        const first = Symbol("first");
+        const second = Symbol("second");
+        const tracker = new ForegroundActivityTracker(
+            async () => undefined,
+            60 * 60 * 1000,
+            () => new Date("2026-10-10T12:00:00.000Z"),
+            1,
+            (message) => messages.push(message)
+        );
+
+        tracker.connect("user-1", first);
+        tracker.connect("user-1", second);
+        tracker.status("user-1", "agent-1", true, first);
+        tracker.status("user-1", "agent-2", true, first);
+        tracker.status("user-1", "agent-2", true, second);
+        tracker.disconnect("user-1", first);
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        tracker.disconnect("user-1", second);
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        tracker.close();
+
+        expect(messages.slice(2)).to.deep.equal([
+            "Foreground activity: stopped renewing sessions agent-1 of user user-1: the browser connection that reported them closed, and no connected browser has reported them running",
+            "Foreground activity: stopped renewing sessions agent-2 of user user-1: no browser connection remains; no tracked running sessions remain"
         ]);
     });
 });
