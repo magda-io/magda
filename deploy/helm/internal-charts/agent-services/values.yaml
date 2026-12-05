@@ -103,6 +103,12 @@ reconcileIntervalSeconds: 30
 # these requests in memory. Attachment uploads are streamed instead, up to
 # `global.agentWorkspace.maxUploadBytes`.
 runtimeMaxBodyBytes: 16777216
+# -- How long, in seconds, the Manager waits for a Workspace's runtime to send
+# anything (a response, or more of one) before it ends the request and answers
+# 504. Some runtime commands answer only when their work is done: the Compact
+# command (`/compact`) waits for the model to write the summary, which takes
+# minutes on a slow local model. An SSE stream is exempt once it has started.
+runtimeIdleTimeoutSeconds: 1800
 # The Workspace's model: one of the models LLM Services serves
 # (global.llmServices.defaultModel or additionalModels), selected by alias.
 # What the model can do (its limits and reasoning levels) comes only from that

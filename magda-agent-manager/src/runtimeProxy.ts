@@ -28,7 +28,22 @@ const DROP_REQUEST_HEADERS = new Set([
 /** DSH Web's attachment upload route, streamed rather than buffered. */
 export const DSH_UPLOAD_PATH = "/api/session/uploadFileBinary";
 export const DEFAULT_RUNTIME_MAX_UPLOAD_BYTES = 1024 * 1024 * 1024;
-export const DEFAULT_RUNTIME_IDLE_TIMEOUT_MS = 120_000;
+/**
+ * How long a proxied DSH request may go without any data before the proxy ends
+ * it. Some DSH commands answer only when their work is done: the Compact
+ * command (`/compact`) waits for the model to write the summary, which takes
+ * minutes on a slow local model (#4002).
+ */
+export const DEFAULT_RUNTIME_IDLE_TIMEOUT_MS = 30 * 60 * 1000;
+
+/** The runtime sent nothing for the idle timeout; answered with 504. */
+class RuntimeTimeoutError extends Error {}
+
+function proxyErrorAnswer(error: unknown): [number, string] {
+    return error instanceof RuntimeTimeoutError
+        ? [504, error.message]
+        : [502, "Agent runtime unavailable"];
+}
 
 /**
  * A long-lived proxied stream: a WebSocket's socket, or the response of an
@@ -682,7 +697,9 @@ export class RuntimeProxy {
             }
         );
         upstream.setTimeout(this.idleTimeoutMs(), () =>
-            upstream.destroy(new Error("Agent runtime request timed out"))
+            upstream.destroy(
+                new RuntimeTimeoutError("Agent runtime request timed out")
+            )
         );
         res.once("close", () => {
             if (!res.writableEnded) {
@@ -699,8 +716,9 @@ export class RuntimeProxy {
                 if (!res.writableEnded) res.destroy();
                 return;
             }
-            res.writeHead(502);
-            res.end("Agent runtime unavailable");
+            const [status, message] = proxyErrorAnswer(error);
+            res.writeHead(status);
+            res.end(message);
         });
         upstream.end(body);
     }
@@ -807,14 +825,16 @@ export class RuntimeProxy {
             }
         );
         upstream.setTimeout(this.idleTimeoutMs(), () =>
-            upstream.destroy(new Error("Agent runtime upload timed out"))
+            upstream.destroy(
+                new RuntimeTimeoutError("Agent runtime upload timed out")
+            )
         );
         upstream.on("error", (error) => {
             if (answered) return;
             if (!res.destroyed) {
                 console.error("Agent runtime upload proxy error", error);
             }
-            answer(502, "Agent runtime unavailable");
+            answer(...proxyErrorAnswer(error));
         });
         upstream.on("drain", () => {
             if (forwarding) req.resume();

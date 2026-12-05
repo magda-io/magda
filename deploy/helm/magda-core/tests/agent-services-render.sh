@@ -154,6 +154,7 @@ for expected in \
     'name: SKILL_ARCHIVE_MAX_NESTING_DEPTH, value: "8"' \
     'name: SKILL_ARCHIVE_MAX_MARKDOWN_BYTES, value: "1048576"' \
     'name: RUNTIME_MAX_BODY_BYTES, value: "16777216"' \
+    'name: RUNTIME_IDLE_TIMEOUT_SECONDS, value: "1800"' \
     'name: RUNTIME_MAX_UPLOAD_BYTES, value: "1073741824"'; do
     grep -Fq "$expected" "$tmp/model-default.yaml"
 done
@@ -433,6 +434,11 @@ expect_failure 'agent-services.warmPool.size must be a non-negative integer' \
         --set global.agentWorkspace.enabled=true \
         --set global.llmServices.enabled=true \
         --set-string agent-services.warmPool.size=one
+expect_failure 'agent-services.runtimeIdleTimeoutSeconds must be a positive integer' \
+    helm template magda "$chart" --namespace test \
+        --set global.agentWorkspace.enabled=true \
+        --set global.llmServices.enabled=true \
+        --set agent-services.runtimeIdleTimeoutSeconds=0
 expect_failure 'agent-services.skillArchive.maxCompressedBytes must be a positive integer' \
     helm template magda "$chart" --namespace test \
         --set global.agentWorkspace.enabled=true \

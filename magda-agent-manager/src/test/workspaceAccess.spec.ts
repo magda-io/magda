@@ -362,6 +362,16 @@ describe("agentWorkspace/access on the DSH runtime proxy", () => {
                 req.resume();
                 return;
             }
+            if (req.url?.startsWith("/api/slow")) {
+                // A command that answers only when its work is done, such
+                // as DSH's Compact command.
+                req.resume();
+                setTimeout(() => {
+                    res.writeHead(200, { "content-type": "application/json" });
+                    res.end('{"done":true}');
+                }, 300);
+                return;
+            }
             if (req.url?.startsWith("/?token=")) {
                 tokenExchanges += 1;
                 // Renewals (any exchange after the first) fail.
@@ -1246,7 +1256,32 @@ describe("agentWorkspace/access on the DSH runtime proxy", () => {
                 "/v0/runtime/api/unanswered",
                 token(bob)
             );
-            expect(unanswered.status).to.equal(502);
+            expect(unanswered).to.deep.equal({
+                status: 504,
+                body: "Agent runtime request timed out"
+            });
+        } finally {
+            console.error = originalError;
+        }
+    });
+
+    it("waits for a slow command within the idle timeout, and answers 504 after it", async () => {
+        auth.granted.add(bob);
+        proxyConfig.runtimeIdleTimeoutMs = 1000;
+        expect(
+            await httpGet("/v0/runtime/api/slow", token(bob))
+        ).to.deep.equal({ status: 200, body: '{"done":true}' });
+
+        proxyConfig.runtimeIdleTimeoutMs = 100;
+        const originalError = console.error;
+        console.error = () => undefined;
+        try {
+            expect(
+                await httpGet("/v0/runtime/api/slow", token(bob))
+            ).to.deep.equal({
+                status: 504,
+                body: "Agent runtime request timed out"
+            });
         } finally {
             console.error = originalError;
         }
