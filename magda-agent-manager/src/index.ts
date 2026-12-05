@@ -4,6 +4,7 @@ import { ManagedApiKeyClient } from "./apiKeys.js";
 import { AgentKubernetesClient } from "./kubernetes.js";
 import { AgentManager } from "./manager.js";
 import {
+    DEFAULT_RUNTIME_IDLE_TIMEOUT_MS,
     DEFAULT_RUNTIME_MAX_UPLOAD_BYTES,
     RuntimeProxy
 } from "./runtimeProxy.js";
@@ -105,6 +106,11 @@ const config: ManagerConfig = {
     runtimeMaxUploadBytes: Number(
         process.env.RUNTIME_MAX_UPLOAD_BYTES || DEFAULT_RUNTIME_MAX_UPLOAD_BYTES
     ),
+    runtimeIdleTimeoutMs:
+        positiveInteger(
+            "RUNTIME_IDLE_TIMEOUT_SECONDS",
+            DEFAULT_RUNTIME_IDLE_TIMEOUT_MS / 1000
+        ) * 1000,
     runtimeAuthRecheckSeconds: Math.max(
         5,
         Number(process.env.RUNTIME_AUTH_RECHECK_SECONDS || 60)
