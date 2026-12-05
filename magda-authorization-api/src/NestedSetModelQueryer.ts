@@ -793,15 +793,32 @@ class NestedSetModelQueryer {
      *
      * @template T
      * @param {(client: pg.PoolClient) => Promise<T>} fn
+     * @param {{ lockTimeoutMs?: number }} [options] `lockTimeoutMs`: fail (PostgreSQL error `55P03`) when the
+     * transaction waits longer than this for a lock, including the tree lock. Default: wait indefinitely.
      * @returns {Promise<T>} what `fn` returns
      * @memberof NestedSetModelQueryer
      */
     async runInTreeTransaction<T>(
-        fn: (client: pg.PoolClient) => Promise<T>
+        fn: (client: pg.PoolClient) => Promise<T>,
+        options: { lockTimeoutMs?: number } = {}
     ): Promise<T> {
         const client = await this.pool.connect();
         try {
             await client.query("BEGIN");
+            if (options.lockTimeoutMs !== undefined) {
+                if (
+                    !Number.isInteger(options.lockTimeoutMs) ||
+                    options.lockTimeoutMs <= 0
+                ) {
+                    throw new Error(
+                        "`lockTimeoutMs` must be a positive integer."
+                    );
+                }
+                // applies to every lock wait in the transaction, including the tree lock's
+                await client.query(
+                    `SET LOCAL lock_timeout = ${options.lockTimeoutMs}`
+                );
+            }
             await this.lockTree(client);
             const result = await fn(client);
             await client.query("COMMIT");
@@ -1214,51 +1231,97 @@ class NestedSetModelQueryer {
         if (!subTreeRootNodeId) {
             throw new Error("`subTreeRootNodeId` cannot be empty!");
         }
-        const tbl = this.tableName;
-        const client = await this.pool.connect();
-        try {
-            await client.query("BEGIN");
-            await this.lockTree(client);
-            const {
-                left: subTreeRootLeft,
-                right: subTreeRootRight
-            } = await this.getNodeDataWithinTx(client, subTreeRootNodeId, [
-                "left",
-                "right"
-            ]);
+        await this.runInTreeTransaction((client) =>
+            this.deleteSubTreeWithinTx(
+                client,
+                subTreeRootNodeId,
+                allowRootNodeId
+            )
+        );
+    }
 
-            if (subTreeRootLeft === 1 && !allowRootNodeId) {
-                throw new Error("Root node id is not allowed!");
-            }
+    /**
+     * Lock (`SELECT ... FOR UPDATE`) every node of a sub tree, including its root, until the end of
+     * the current transaction, and return their ids. As with `lockNodeWithinTx`, foreign key checks of
+     * rows that start referencing one of these nodes wait for the transaction.
+     * The caller must hold the tree lock, so the sub tree can't change while its bounds are read.
+     *
+     * @param {pg.PoolClient} client a client in a transaction that holds the tree lock
+     * @param {string} subTreeRootNodeId
+     * @returns {Promise<string[]>} the ids of the sub tree's nodes
+     * @throws NodeNotFoundError If the node can't be found in the tree
+     * @memberof NestedSetModelQueryer
+     */
+    async lockSubTreeWithinTx(
+        client: pg.PoolClient,
+        subTreeRootNodeId: string
+    ): Promise<string[]> {
+        const { left, right } = await this.lockNodeWithinTx(
+            client,
+            subTreeRootNodeId,
+            ["left", "right"]
+        );
+        const result = await client.query(
+            `SELECT "id" FROM "${this.tableName}" WHERE "left" BETWEEN $1 AND $2 ORDER BY "left" FOR UPDATE`,
+            [left, right]
+        );
+        return result.rows.map((row) => row.id);
+    }
 
-            // --- delete the sub tree nodes
-            await client.query(
-                `DELETE FROM "${tbl}" WHERE "left" BETWEEN $1 AND $2`,
-                [subTreeRootLeft, subTreeRootRight]
-            );
-            // --- closing the gap after deletion
-            await client.query(
-                `
-                UPDATE "${tbl}"
-                SET "left" = CASE
-                        WHEN "left" > $1
-                            THEN "left" - ($2 - $1 + 1)
-                        ELSE "left" END, 
-                    "right" = CASE
-                        WHEN "right" > $1
-                            THEN "right" - ($2 - $1 + 1) 
-                        ELSE "right" END
-                WHERE "left" > $1 OR "right" > $1
-                `,
-                [subTreeRootLeft, subTreeRootRight]
-            );
-            await client.query("COMMIT");
-        } catch (e) {
-            await client.query("ROLLBACK");
-            throw e;
-        } finally {
-            client.release();
+    /**
+     * Delete a subtree (and all its dependents), in the caller's transaction.
+     * Same as `deleteSubTree`, but the caller must have started the transaction and taken the tree lock,
+     * e.g. with `runInTreeTransaction`.
+     *
+     * @param {pg.PoolClient} client a client in a transaction that holds the tree lock
+     * @param {string} subTreeRootNodeId
+     * @param {boolean} [allowRootNodeId=false]
+     * @returns {Promise<void>}
+     * @throws NodeNotFoundError If the node can't be found in the tree
+     * @memberof NestedSetModelQueryer
+     */
+    async deleteSubTreeWithinTx(
+        client: pg.PoolClient,
+        subTreeRootNodeId: string,
+        allowRootNodeId: boolean = false
+    ): Promise<void> {
+        if (!subTreeRootNodeId) {
+            throw new Error("`subTreeRootNodeId` cannot be empty!");
         }
+        const tbl = this.tableName;
+        const {
+            left: subTreeRootLeft,
+            right: subTreeRootRight
+        } = await this.getNodeDataWithinTx(client, subTreeRootNodeId, [
+            "left",
+            "right"
+        ]);
+
+        if (subTreeRootLeft === 1 && !allowRootNodeId) {
+            throw new Error("Root node id is not allowed!");
+        }
+
+        // --- delete the sub tree nodes
+        await client.query(
+            `DELETE FROM "${tbl}" WHERE "left" BETWEEN $1 AND $2`,
+            [subTreeRootLeft, subTreeRootRight]
+        );
+        // --- closing the gap after deletion
+        await client.query(
+            `
+            UPDATE "${tbl}"
+            SET "left" = CASE
+                    WHEN "left" > $1
+                        THEN "left" - ($2 - $1 + 1)
+                    ELSE "left" END, 
+                "right" = CASE
+                    WHEN "right" > $1
+                        THEN "right" - ($2 - $1 + 1) 
+                    ELSE "right" END
+            WHERE "left" > $1 OR "right" > $1
+            `,
+            [subTreeRootLeft, subTreeRootRight]
+        );
     }
 
     /**

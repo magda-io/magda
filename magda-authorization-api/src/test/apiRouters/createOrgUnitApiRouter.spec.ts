@@ -56,14 +56,124 @@ describe("Org unit API router: org unit constrained permissions (integration, re
     )}`;
     let pool: pg.Pool;
     let orgQueryer: NestedSetModelQueryer;
-    let opaServer: http.Server;
     let app: express.Express;
+    let authDecisionClient: AuthDecisionQueryClient;
+    // servers to close after the tests
+    const servers: http.Server[] = [];
 
     // the current user's permissions; their org unit is `users."orgUnitId"` (see `setUserOrgUnit`)
     let userPermissions: any[];
-    let authDecisionClient: AuthDecisionQueryClient;
-    // while set, the decision endpoint waits for it before answering a decision on this org unit
-    let decisionGate: { orgUnitId: string; promise: Promise<void> } = null;
+    // while set, a delete waits for it inside its transaction, holding its locks, just before it
+    // deletes this org unit (see `createStack`)
+    let deleteGate: { orgUnitId: string; promise: Promise<void> } = null;
+
+    function createQueryer(queryerPool: pg.Pool) {
+        const queryer = new NestedSetModelQueryer(queryerPool, "org_units", [
+            "id",
+            "name",
+            "description",
+            "left",
+            "right",
+            "create_by",
+            "create_time",
+            "edit_by",
+            "edit_time"
+        ]);
+        // test only: hold a delete at `deleteGate`, after its checks and locks
+        const deleteNodeWithinTx = queryer.deleteNodeWithinTx.bind(queryer);
+        queryer.deleteNodeWithinTx = async (client, nodeId) => {
+            if (deleteGate?.orgUnitId === nodeId) await deleteGate.promise;
+            return deleteNodeWithinTx(client, nodeId);
+        };
+        const deleteSubTreeWithinTx = queryer.deleteSubTreeWithinTx.bind(
+            queryer
+        );
+        queryer.deleteSubTreeWithinTx = async (client, nodeId, allowRoot) => {
+            if (deleteGate?.orgUnitId === nodeId) await deleteGate.promise;
+            return deleteSubTreeWithinTx(client, nodeId, allowRoot);
+        };
+        return queryer;
+    }
+
+    /**
+     * The org unit router, and the auth API's decision endpoint in front of the real OPA, on `stackPool`.
+     * Requests are made as USER_ID, like the gateway's session header.
+     */
+    async function createStack(
+        stackPool: pg.Pool,
+        routerOptions: { deleteLockTimeoutMs?: number } = {}
+    ) {
+        const queryer = createQueryer(stackPool);
+        const database = ({
+            getPool: () => stackPool,
+            getOrgQueryer: () => queryer,
+            // like Database.getCurrentUserInfo: the user's org unit is read from the
+            // database for every decision, so it reflects moves made by earlier requests
+            getCurrentUserInfo: async () => {
+                const result = await stackPool.query(
+                    `SELECT "orgUnitId" FROM "users" WHERE "id" = $1`,
+                    [USER_ID]
+                );
+                const orgUnitId: string = result.rows[0]?.orgUnitId ?? null;
+                return {
+                    id: USER_ID,
+                    displayName: "test user",
+                    roles: [] as any[],
+                    permissions: userPermissions,
+                    orgUnitId,
+                    orgUnit: orgUnitId
+                        ? (await queryer.getNodeById(orgUnitId)).valueOr(null)
+                        : null,
+                    managingOrgUnitIds: orgUnitId
+                        ? (
+                              await queryer.getAllChildren(orgUnitId, true, [
+                                  "id"
+                              ])
+                          ).map((item) => item.id)
+                        : [],
+                    orgUnitAncestorIds: orgUnitId
+                        ? (
+                              await queryer.getAllParents(orgUnitId, true, [
+                                  "id"
+                              ])
+                          ).map((item) => item.id)
+                        : []
+                };
+            }
+        } as unknown) as Database;
+
+        const opaApp = express();
+        opaApp.use(express.json());
+        opaApp.use(
+            "/opa",
+            createOpaRouter({ jwtSecret: "secret", database, opaUrl })
+        );
+        const opaServer = await new Promise<http.Server>((resolve) => {
+            const server = opaApp.listen(0, "127.0.0.1", () => resolve(server));
+        });
+        servers.push(opaServer);
+        const { port } = opaServer.address() as AddressInfo;
+
+        const decisionClient = new AuthDecisionQueryClient(
+            `http://127.0.0.1:${port}/`
+        );
+        const stackApp = express();
+        stackApp.use(express.json());
+        const userJwt = buildJwt(JWT_SECRET, USER_ID);
+        stackApp.use((req, res, next) => {
+            req.headers["x-magda-session"] = userJwt;
+            next();
+        });
+        stackApp.use(
+            createOrgUnitApiRouter({
+                database,
+                authDecisionClient: decisionClient,
+                jwtSecret: JWT_SECRET,
+                ...routerOptions
+            })
+        );
+        return { app: stackApp, queryer, authDecisionClient: decisionClient };
+    }
 
     // org unit ids, by name; see `createTree`
     let ids: Record<string, string>;
@@ -103,103 +213,15 @@ describe("Org unit API router: org unit constrained permissions (integration, re
         await pool.query(
             `ALTER TABLE "users" ADD FOREIGN KEY ("orgUnitId") REFERENCES "org_units"("id") ON DELETE SET NULL ON UPDATE CASCADE`
         );
-        orgQueryer = new NestedSetModelQueryer(pool, "org_units", [
-            "id",
-            "name",
-            "description",
-            "left",
-            "right",
-            "create_by",
-            "create_time",
-            "edit_by",
-            "edit_time"
-        ]);
-
-        const database = ({
-            getPool: () => pool,
-            getOrgQueryer: () => orgQueryer,
-            // like Database.getCurrentUserInfo: the user's org unit is read from the
-            // database for every decision, so it reflects moves made by earlier requests
-            getCurrentUserInfo: async () => {
-                const result = await pool.query(
-                    `SELECT "orgUnitId" FROM "users" WHERE "id" = $1`,
-                    [USER_ID]
-                );
-                const orgUnitId: string = result.rows[0]?.orgUnitId ?? null;
-                return {
-                    id: USER_ID,
-                    displayName: "test user",
-                    roles: [] as any[],
-                    permissions: userPermissions,
-                    orgUnitId,
-                    orgUnit: orgUnitId
-                        ? (await orgQueryer.getNodeById(orgUnitId)).valueOr(
-                              null
-                          )
-                        : null,
-                    managingOrgUnitIds: orgUnitId
-                        ? (
-                              await orgQueryer.getAllChildren(orgUnitId, true, [
-                                  "id"
-                              ])
-                          ).map((item) => item.id)
-                        : [],
-                    orgUnitAncestorIds: orgUnitId
-                        ? (
-                              await orgQueryer.getAllParents(orgUnitId, true, [
-                                  "id"
-                              ])
-                          ).map((item) => item.id)
-                        : []
-                };
-            }
-        } as unknown) as Database;
-
-        // the auth API's decision endpoint in front of the real OPA
-        const opaApp = express();
-        opaApp.use(express.json());
-        opaApp.use(async (req, res, next) => {
-            const gate = decisionGate;
-            if (
-                gate &&
-                req.body?.input?.authObject?.orgUnit?.id === gate.orgUnitId
-            ) {
-                await gate.promise;
-            }
-            next();
-        });
-        opaApp.use(
-            "/opa",
-            createOpaRouter({ jwtSecret: "secret", database, opaUrl })
-        );
-        opaServer = await new Promise<http.Server>((resolve) => {
-            const server = opaApp.listen(0, "127.0.0.1", () => resolve(server));
-        });
-        const { port } = opaServer.address() as AddressInfo;
-
-        authDecisionClient = new AuthDecisionQueryClient(
-            `http://127.0.0.1:${port}/`
-        );
-        app = express();
-        app.use(express.json());
-        // requests are made as USER_ID, like the gateway's session header
-        const userJwt = buildJwt(JWT_SECRET, USER_ID);
-        app.use((req, res, next) => {
-            req.headers["x-magda-session"] = userJwt;
-            next();
-        });
-        app.use(
-            createOrgUnitApiRouter({
-                database,
-                authDecisionClient,
-                jwtSecret: JWT_SECRET
-            })
-        );
+        const stack = await createStack(pool);
+        app = stack.app;
+        orgQueryer = stack.queryer;
+        authDecisionClient = stack.authDecisionClient;
     });
 
     after(async () => {
-        if (opaServer) {
-            await new Promise((resolve) => opaServer.close(resolve));
+        for (const server of servers) {
+            await new Promise((resolve) => server.close(resolve));
         }
         if (!pool) return;
         await pool.end();
@@ -223,7 +245,7 @@ describe("Org unit API router: org unit constrained permissions (integration, re
      *     └── other1
      */
     beforeEach(async () => {
-        decisionGate = null;
+        deleteGate = null;
         await pool.query(`DELETE FROM "users"`);
         await pool.query(`DELETE FROM "org_units"`);
         ids = {};
@@ -448,7 +470,7 @@ describe("Org unit API router: org unit constrained permissions (integration, re
             const res = await request(app).delete(`/${ids.teamB}`);
             expect(res.status).to.equal(409);
             expect(res.body.errorMessage).to.contain(
-                "users are assigned to it"
+                "user(s) are assigned to it"
             );
             expect(await exists(ids.teamB)).to.equal(true);
             expect(await orgUnitOfUser(OTHER_USER_ID)).to.equal(ids.teamB);
@@ -484,6 +506,7 @@ describe("Org unit API router: org unit constrained permissions (integration, re
                 event: "orgUnitDeleted",
                 actorId: USER_ID,
                 grant: "orgUnitConstrained",
+                subTree: false,
                 orgUnitId: ids.teamB,
                 orgUnitName: "teamB",
                 parentOrgUnitId: ids.divisionA,
@@ -533,7 +556,7 @@ describe("Org unit API router: org unit constrained permissions (integration, re
     });
 
     describe("a user with the constrained permission and an unconstrained delete permission", () => {
-        it("deletes as with the unconstrained permission", async () => {
+        it("can delete outside the user's org unit, with the same leaf and no-users rules", async () => {
             userPermissions = [
                 orgUnitPermission(true),
                 {
@@ -542,16 +565,17 @@ describe("Org unit API router: org unit constrained permissions (integration, re
                     operations: [{ uri: "authObject/orgUnit/delete" }]
                 }
             ];
-            // the user's own org unit, with children and a user: unconstrained behaviour
-            await setUserOrgUnit(OTHER_USER_ID, ids.teamA);
-            let res = await request(app).delete(`/${ids.teamA}`);
+            // outside the user's org unit: the unconstrained grant applies
+            let res = await request(app).delete(`/${ids.other1}`);
             expect(res.status).to.equal(200);
-            expect(await exists(ids.teamA)).to.equal(false);
-            expect(await parentNameOf(ids.teamA1)).to.equal("divisionA");
-            expect(await orgUnitOfUser(OTHER_USER_ID)).to.equal(null);
-
-            res = await request(app).delete(`/${ids.other}`);
-            expect(res.status).to.equal(200);
+            // the user's own org unit has org units below it and a user
+            res = await request(app).delete(`/${ids.divisionA}`);
+            expect(res.status).to.equal(409);
+            res = await request(app).delete(`/${ids.teamA}`);
+            expect(res.status).to.equal(409);
+            expect(await exists(ids.divisionA)).to.equal(true);
+            expect(await exists(ids.teamA)).to.equal(true);
+            expect(await orgUnitOfUser(USER_ID)).to.equal(ids.divisionA);
             await expectValidTree();
         });
     });
@@ -598,31 +622,70 @@ describe("Org unit API router: org unit constrained permissions (integration, re
             expect(await parentNameOf(ids.divisionA)).to.equal("other1");
         });
 
-        it("can delete an org unit and a sub tree", async () => {
-            let res = await request(app).delete(`/${ids.teamA}`);
+        it("can delete an empty leaf org unit anywhere, and a sub tree with no users", async () => {
+            let res = await request(app).delete(`/${ids.teamA1}`);
+            expect(res.status).to.equal(200);
+            expect(await exists(ids.teamA1)).to.equal(false);
+            res = await request(app).delete(`/${ids.other1}`);
+            expect(res.status).to.equal(200);
+
+            res = await request(app).delete(`/${ids.teamA}/subtree`);
             expect(res.status).to.equal(200);
             expect(await exists(ids.teamA)).to.equal(false);
-            // its children move up to its parent
-            expect(await parentNameOf(ids.teamA1)).to.equal("divisionA");
-
-            res = await request(app).delete(`/${ids.other}/subtree`);
-            expect(res.status).to.equal(200);
-            expect(await exists(ids.other)).to.equal(false);
-            expect(await exists(ids.other1)).to.equal(false);
+            expect(await parentNameOf(ids.teamB)).to.equal("divisionA");
             await expectValidTree();
         });
 
-        it("can delete the user's own org unit and org units with users; their users are left with no org unit", async () => {
-            await setUserOrgUnit(OTHER_USER_ID, ids.teamB);
-            let res = await request(app).delete(`/${ids.teamB}`);
-            expect(res.status).to.equal(200);
-            expect(await orgUnitOfUser(OTHER_USER_ID)).to.equal(null);
+        it("can't delete an org unit with org units below it: its children don't move up any more (#4017)", async () => {
+            for (const id of [ids.teamA, ids.other]) {
+                const res = await request(app).delete(`/${id}`);
+                expect(res.status).to.equal(409);
+                expect(res.body.errorMessage).to.contain(
+                    "it has org units below it"
+                );
+                expect(await exists(id)).to.equal(true);
+            }
+            expect(await parentNameOf(ids.teamA1)).to.equal("teamA");
+            expect(await parentNameOf(ids.other1)).to.equal("other");
+        });
 
-            res = await request(app).delete(`/${ids.divisionA}`);
-            expect(res.status).to.equal(200);
-            expect(await orgUnitOfUser(USER_ID)).to.equal(null);
-            expect(await parentNameOf(ids.teamA)).to.equal("root");
+        it("can't delete an org unit with users assigned: users aren't left with no org unit (#4017)", async () => {
+            await setUserOrgUnit(OTHER_USER_ID, ids.teamB);
+            const res = await request(app).delete(`/${ids.teamB}`);
+            expect(res.status).to.equal(409);
+            expect(res.body.errorMessage).to.contain(
+                "1 user(s) are assigned to it"
+            );
+            expect(await exists(ids.teamB)).to.equal(true);
+            expect(await orgUnitOfUser(OTHER_USER_ID)).to.equal(ids.teamB);
+        });
+
+        it("can't delete a sub tree with users assigned to any org unit in it (#4017)", async () => {
+            await setUserOrgUnit(OTHER_USER_ID, ids.teamA1);
+            for (const id of [ids.teamA, ids.divisionA, ids.root]) {
+                const res = await request(app).delete(`/${id}/subtree`);
+                expect(res.status).to.equal(409);
+                expect(res.body.errorMessage).to.contain("are assigned to it");
+            }
+            // the user's own org unit, divisionA, too
+            await setUserOrgUnit(OTHER_USER_ID, null);
+            const res = await request(app).delete(`/${ids.divisionA}/subtree`);
+            expect(res.status).to.equal(409);
+            expect(res.body.errorMessage).to.contain(
+                "1 user(s) are assigned to it"
+            );
+            for (const id of [ids.divisionA, ids.teamA, ids.teamA1]) {
+                expect(await exists(id)).to.equal(true);
+            }
+            expect(await orgUnitOfUser(USER_ID)).to.equal(ids.divisionA);
             await expectValidTree();
+        });
+
+        it("gets 404 when deleting a sub tree that doesn't exist", async () => {
+            const res = await request(app).delete(
+                `/00000000-0000-4000-8000-00000000dead/subtree`
+            );
+            expect(res.status).to.equal(404);
         });
 
         it("can't delete the root with DELETE /:nodeId", async () => {
@@ -638,20 +701,35 @@ describe("Org unit API router: org unit constrained permissions (integration, re
                 logged.push(args.join(" "));
             };
             try {
-                const res = await request(app).delete(`/${ids.teamA}`);
+                let res = await request(app).delete(`/${ids.teamB}`);
+                expect(res.status).to.equal(200);
+                res = await request(app).delete(`/${ids.other}/subtree`);
                 expect(res.status).to.equal(200);
             } finally {
                 console.log = log;
             }
-            const event = logged
+            const events = logged
                 .filter((line) => line.includes('"orgUnitDeleted"'))
-                .map((line) => JSON.parse(line))[0];
-            expect(event).to.include({
+                .map((line) => JSON.parse(line));
+            expect(events).to.have.length(2);
+            expect(events[0]).to.include({
                 grant: "unconstrained",
+                subTree: false,
                 actorId: USER_ID,
-                orgUnitId: ids.teamA,
+                orgUnitId: ids.teamB,
                 parentOrgUnitId: ids.divisionA
             });
+            expect(events[0].deletedOrgUnitIds).to.deep.equal([ids.teamB]);
+            expect(events[1]).to.include({
+                grant: "unconstrained",
+                subTree: true,
+                orgUnitId: ids.other,
+                parentOrgUnitId: ids.root
+            });
+            expect(events[1].deletedOrgUnitIds).to.have.members([
+                ids.other,
+                ids.other1
+            ]);
         });
 
         it("creates a root org unit with a generated id only: a caller-supplied id isn't used (#4017)", async () => {
@@ -672,15 +750,15 @@ describe("Org unit API router: org unit constrained permissions (integration, re
         });
     });
 
-    describe("concurrency of org unit constrained deletion (#4017)", () => {
-        // A deferred gate: the decision endpoint holds the delete's in-transaction decision on
-        // `orgUnitId` until `release` is called. The delete then holds its locks meanwhile.
-        function holdDecisionOn(orgUnitId: string) {
+    describe("concurrency of org unit deletion (#4017)", () => {
+        // A deferred gate: a delete of `orgUnitId` waits, after its checks and with its locks held,
+        // until `release` is called (see `createQueryer`).
+        function holdDeleteOf(orgUnitId: string) {
             let release: () => void;
             const promise = new Promise<void>((resolve) => {
                 release = resolve;
             });
-            decisionGate = { orgUnitId, promise };
+            deleteGate = { orgUnitId, promise };
             return () => release();
         }
 
@@ -695,16 +773,36 @@ describe("Org unit API router: org unit constrained permissions (integration, re
             return settled;
         }
 
-        // wait until a backend is waiting for a lock
-        async function waitForLockWaiters(count: number) {
-            for (let i = 0; i < 100; i++) {
+        // wait until `count` backends are waiting for a lock; `pending`, if given, is a request
+        // that should be one of them: report how it ended if it didn't wait
+        async function waitForLockWaiters(
+            count: number,
+            pending?: Promise<request.Response>
+        ) {
+            let settled: request.Response | Error = null;
+            pending?.then(
+                (res) => (settled = res),
+                (e) => (settled = e)
+            );
+            for (let i = 0; i < 500; i++) {
                 const result = await pool.query(
                     `SELECT COUNT(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`
                 );
                 if (result.rows[0].n >= count) return;
+                if (settled) break;
                 await new Promise((resolve) => setTimeout(resolve, 20));
             }
-            throw new Error(`no ${count} backend(s) waiting for a lock`);
+            const outcome =
+                settled instanceof Error
+                    ? `${settled}`
+                    : settled
+                    ? `${(settled as request.Response).status} ${JSON.stringify(
+                          (settled as request.Response).body
+                      )}`
+                    : "still pending";
+            throw new Error(
+                `no ${count} backend(s) waiting for a lock; the request: ${outcome}`
+            );
         }
 
         it("a user assignment that started first: the delete waits for it, then refuses (409)", async () => {
@@ -716,12 +814,14 @@ describe("Org unit API router: org unit constrained permissions (integration, re
                     [ids.teamB, OTHER_USER_ID]
                 );
                 const deletion = request(app).delete(`/${ids.teamB}`).then();
-                await waitForLockWaiters(1);
+                await waitForLockWaiters(1, deletion);
                 expect(await settlesWithin(deletion, 200)).to.equal(false);
                 await client.query("COMMIT");
                 const res = await deletion;
                 expect(res.status).to.equal(409);
             } finally {
+                // a no-op after COMMIT; ends the transaction when the test failed before it
+                await client.query("ROLLBACK");
                 client.release();
             }
             expect(await exists(ids.teamB)).to.equal(true);
@@ -729,7 +829,7 @@ describe("Org unit API router: org unit constrained permissions (integration, re
         });
 
         it("a user assignment, a new child org unit and a move made during the delete: they wait, then fail; no user is left dangling", async () => {
-            const release = holdDecisionOn(ids.teamB);
+            const release = holdDeleteOf(ids.teamB);
             const deletion = request(app).delete(`/${ids.teamB}`).then();
             // the delete now holds the tree lock and teamB's row lock
             await new Promise((resolve) => setTimeout(resolve, 200));
@@ -780,7 +880,7 @@ describe("Org unit API router: org unit constrained permissions (integration, re
                     `LOCK TABLE "org_units" IN SHARE ROW EXCLUSIVE MODE`
                 );
                 const deletion = request(app).delete(`/${ids.teamB}`).then();
-                await waitForLockWaiters(1);
+                await waitForLockWaiters(1, deletion);
                 // insert teamB1 under teamB, as NestedSetModelQueryer.insertNode does
                 const parent = await client.query(
                     `SELECT "right" FROM "org_units" WHERE "id" = $1`,
@@ -805,6 +905,8 @@ describe("Org unit API router: org unit constrained permissions (integration, re
                     "it has org units below it"
                 );
             } finally {
+                // a no-op after COMMIT; ends the transaction when the test failed before it
+                await client.query("ROLLBACK");
                 client.release();
             }
             expect(await exists(ids.teamB)).to.equal(true);
@@ -820,18 +922,20 @@ describe("Org unit API router: org unit constrained permissions (integration, re
                     [ids.other, USER_ID]
                 );
                 const deletion = request(app).delete(`/${ids.teamB}`).then();
-                await waitForLockWaiters(1);
+                await waitForLockWaiters(1, deletion);
                 await client.query("COMMIT");
                 const res = await deletion;
                 expect(res.status).to.equal(403);
             } finally {
+                // a no-op after COMMIT; ends the transaction when the test failed before it
+                await client.query("ROLLBACK");
                 client.release();
             }
             expect(await exists(ids.teamB)).to.equal(true);
         });
 
         it("the user's org unit can't change until the delete commits", async () => {
-            const release = holdDecisionOn(ids.teamB);
+            const release = holdDeleteOf(ids.teamB);
             const deletion = request(app).delete(`/${ids.teamB}`).then();
             await new Promise((resolve) => setTimeout(resolve, 200));
             const reassignment = pool.query(
@@ -855,6 +959,187 @@ describe("Org unit API router: org unit constrained permissions (integration, re
             ).map((res) => res.status);
             expect(statuses.sort()).to.deep.equal([200, 404]);
             await expectValidTree();
+        });
+
+        it("the tree changes between the policy decision and the delete's locks: the delete decides again, and succeeds", async () => {
+            const client = await pool.connect();
+            let res: request.Response;
+            try {
+                await client.query("BEGIN");
+                await client.query(
+                    `LOCK TABLE "org_units" IN SHARE ROW EXCLUSIVE MODE`
+                );
+                // the delete makes its decision (with divisionA's current bounds), then waits for the lock
+                const deletion = request(app).delete(`/${ids.teamB}`).then();
+                await waitForLockWaiters(1, deletion);
+                // insert teamA2 under teamA, as NestedSetModelQueryer.insertNode does: teamB and the
+                // right bound of divisionA move by 2, so the decision's bounds are out of date
+                const parent = await client.query(
+                    `SELECT "right" FROM "org_units" WHERE "id" = $1`,
+                    [ids.teamA]
+                );
+                const parentRight = parent.rows[0].right;
+                await client.query(
+                    `UPDATE "org_units" SET
+                        "left" = CASE WHEN "left" > $1 THEN "left" + 2 ELSE "left" END,
+                        "right" = CASE WHEN "right" >= $1 THEN "right" + 2 ELSE "right" END
+                    WHERE "right" >= $1`,
+                    [parentRight]
+                );
+                await client.query(
+                    `INSERT INTO "org_units" ("name", "left", "right") VALUES ('teamA2', $1, $2)`,
+                    [parentRight, parentRight + 1]
+                );
+                await client.query("COMMIT");
+                res = await deletion;
+            } finally {
+                // a no-op after COMMIT; ends the transaction when the test failed before it
+                await client.query("ROLLBACK");
+                client.release();
+            }
+            expect(res.status).to.equal(200);
+            expect(await exists(ids.teamB)).to.equal(false);
+            await expectValidTree();
+        });
+
+        it("a sub tree delete with a user assignment pending in it: the delete waits for it, then refuses (409)", async () => {
+            userPermissions = [orgUnitPermission(false)];
+            const client = await pool.connect();
+            try {
+                await client.query("BEGIN");
+                await client.query(
+                    `UPDATE "users" SET "orgUnitId" = $1 WHERE "id" = $2`,
+                    [ids.teamA1, OTHER_USER_ID]
+                );
+                const deletion = request(app)
+                    .delete(`/${ids.teamA}/subtree`)
+                    .then();
+                await waitForLockWaiters(1);
+                expect(await settlesWithin(deletion, 200)).to.equal(false);
+                await client.query("COMMIT");
+                const res = await deletion;
+                expect(res.status).to.equal(409);
+            } finally {
+                // a no-op after COMMIT; ends the transaction when the test failed before it
+                await client.query("ROLLBACK");
+                client.release();
+            }
+            expect(await exists(ids.teamA1)).to.equal(true);
+            expect(await orgUnitOfUser(OTHER_USER_ID)).to.equal(ids.teamA1);
+        });
+
+        it("a user assigned into a sub tree while it's deleted: the assignment waits, then fails; no user is left dangling", async () => {
+            userPermissions = [orgUnitPermission(false)];
+            const release = holdDeleteOf(ids.teamA);
+            const deletion = request(app)
+                .delete(`/${ids.teamA}/subtree`)
+                .then();
+            await new Promise((resolve) => setTimeout(resolve, 200));
+            const assignment = pool
+                .query(`UPDATE "users" SET "orgUnitId" = $1 WHERE "id" = $2`, [
+                    ids.teamA1,
+                    OTHER_USER_ID
+                ])
+                .then(
+                    () => ({ ok: true } as any),
+                    (error) => ({ ok: false, error } as any)
+                );
+            await waitForLockWaiters(1);
+            expect(await settlesWithin(assignment, 200)).to.equal(false);
+            release();
+            expect((await deletion).status).to.equal(200);
+            const assigned = await assignment;
+            expect(assigned.ok).to.equal(false);
+            expect(assigned.error.code).to.equal("23503");
+            expect(await exists(ids.teamA1)).to.equal(false);
+            expect(await orgUnitOfUser(OTHER_USER_ID)).to.equal(null);
+            await expectValidTree();
+        });
+
+        it("many concurrent deletes and inserts with a small connection pool all complete: a delete never needs a second connection while it holds the tree lock", async function (this: Mocha.Context) {
+            this.timeout(60000);
+            const smallPool = new pg.Pool({
+                ...dbConfig,
+                database: testDbName,
+                max: 3
+            });
+            let finished = false;
+            try {
+                const stack = await createStack(smallPool);
+                const leaves: string[] = [];
+                for (let i = 0; i < 6; i++) {
+                    leaves.push(
+                        await orgQueryer.insertNode(ids.divisionA, {
+                            name: `leaf${i}`
+                        })
+                    );
+                }
+                const requests = [
+                    ...leaves.map((id) =>
+                        request(stack.app)
+                            .delete(`/${id}`)
+                            .then((res) => res.status)
+                    ),
+                    ...[0, 1, 2].map((i) =>
+                        request(stack.app)
+                            .post(`/${ids.teamB}/insert`)
+                            .send({ name: `new${i}` })
+                            .then((res) => res.status)
+                    )
+                ];
+                const outcome = await Promise.race([
+                    Promise.all(requests),
+                    new Promise((resolve) =>
+                        setTimeout(() => resolve("timed out"), 20000)
+                    )
+                ]);
+                expect(outcome).to.deep.equal([
+                    200,
+                    200,
+                    200,
+                    200,
+                    200,
+                    200,
+                    200,
+                    200,
+                    200
+                ]);
+                for (const id of leaves) {
+                    expect(await exists(id)).to.equal(false);
+                }
+                await expectValidTree();
+                finished = true;
+            } finally {
+                // a stalled pool never ends: don't wait for it then
+                if (finished) await smallPool.end();
+                else smallPool.end().catch((): void => undefined);
+            }
+        });
+
+        it("a delete that waits too long for the tree lock fails with 503 and changes nothing", async () => {
+            const smallPool = new pg.Pool({
+                ...dbConfig,
+                database: testDbName,
+                max: 3
+            });
+            const client = await pool.connect();
+            try {
+                const stack = await createStack(smallPool, {
+                    deleteLockTimeoutMs: 300
+                });
+                await client.query("BEGIN");
+                await client.query(
+                    `LOCK TABLE "org_units" IN SHARE ROW EXCLUSIVE MODE`
+                );
+                const res = await request(stack.app).delete(`/${ids.teamB}`);
+                expect(res.status).to.equal(503);
+                expect(res.body.errorMessage).to.contain("Try again later");
+            } finally {
+                await client.query("ROLLBACK");
+                client.release();
+                await smallPool.end();
+            }
+            expect(await exists(ids.teamB)).to.equal(true);
         });
     });
 

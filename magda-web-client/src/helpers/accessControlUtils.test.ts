@@ -172,14 +172,26 @@ describe("getOrgUnitDeleteOptions (#4017)", () => {
     );
     const unconstrainedUser = inOrgUnit(user([permission({}, [DELETE])]));
 
-    it("offers Delete and Delete Sub Tree with an unconstrained permission, except on the tree root", () => {
+    it("offers Delete and Delete Sub Tree with an unconstrained permission, except on the tree root; Delete only on leaf org units", () => {
         expect(
-            getOrgUnitDeleteOptions(divisionA, false, true, unconstrainedUser)
+            getOrgUnitDeleteOptions(teamA, false, false, unconstrainedUser)
         ).toEqual({
             canDelete: true,
             canDeleteSubTree: true,
             constrained: false
         });
+        // not a leaf, known from the children shown or from left / right: Delete Sub Tree only (#4017)
+        expect(
+            getOrgUnitDeleteOptions(divisionA, false, true, unconstrainedUser)
+        ).toEqual({
+            canDelete: false,
+            canDeleteSubTree: true,
+            constrained: false
+        });
+        expect(
+            getOrgUnitDeleteOptions(divisionA, false, false, unconstrainedUser)
+                .canDelete
+        ).toBe(false);
         expect(
             getOrgUnitDeleteOptions(divisionA, true, true, unconstrainedUser)
         ).toEqual({

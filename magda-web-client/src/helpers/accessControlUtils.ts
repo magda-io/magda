@@ -93,12 +93,12 @@ export type OrgUnitDeleteOptions = {
 };
 
 /**
- * Which delete actions the Org Units page offers on an org unit.
+ * Which delete actions the Org Units page offers on an org unit (#4017). **Delete** is offered only on
+ * org units with no org units below them; the server also requires that no users are assigned, and decides.
  * - With an unconstrained `authObject/orgUnit/delete` (or as an administrator): **Delete** and
  *   **Delete Sub Tree** on any org unit but the tree's root.
  * - With an org unit constrained one: **Delete** only, on org units below the user's own org unit
- *   (the page's tree root) that have no org units below them. The server also requires that no users
- *   are assigned to it, and decides.
+ *   (the page's tree root).
  *
  * @export
  * @param {OrgUnit} node the org unit; its `left` / `right`, when known, tell whether it's a leaf
@@ -122,8 +122,17 @@ export function getOrgUnitDeleteOptions(
     if (isTreeRoot || !node?.id) {
         return none;
     }
+    const knownNonLeaf =
+        hasLoadedChildren ||
+        (typeof node.left === "number" &&
+            typeof node.right === "number" &&
+            node.right - node.left !== 1);
     if (hasUnconstrainedPermission(operationUri, user)) {
-        return { canDelete: true, canDeleteSubTree: true, constrained: false };
+        return {
+            canDelete: !knownNonLeaf,
+            canDeleteSubTree: true,
+            constrained: false
+        };
     }
     if (
         !user?.orgUnit?.id ||
@@ -131,11 +140,6 @@ export function getOrgUnitDeleteOptions(
     ) {
         return none;
     }
-    const knownNonLeaf =
-        hasLoadedChildren ||
-        (typeof node.left === "number" &&
-            typeof node.right === "number" &&
-            node.right - node.left !== 1);
     return {
         canDelete: !knownNonLeaf,
         canDeleteSubTree: false,

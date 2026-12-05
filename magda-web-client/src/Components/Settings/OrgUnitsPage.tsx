@@ -8,6 +8,7 @@ import SideNavigation from "./SideNavigation";
 import Breadcrumb from "./Breadcrumb";
 import {
     getRootNode,
+    getOrgUnitById,
     getImmediateChildren,
     moveSubTree,
     deleteNode,
@@ -128,6 +129,27 @@ const OrgUnitsPage: FunctionComponent<PropsType> = (props) => {
 
     const [isDataLoading, setIsDataLoading] = useState<boolean>(false);
 
+    /**
+     * Re-read org units after a change to the tree, and update them in memory. A change shifts other
+     * org units' `left` / `right`, which tell whether an org unit has org units below it (and so
+     * whether it can be deleted), e.g. a parent whose last child was deleted becomes a leaf.
+     * A failure is ignored: the server checks deletions anyway.
+     */
+    const refreshNodesData = async (nodeIds: (string | undefined)[]) => {
+        for (const id of nodeIds) {
+            if (!id) continue;
+            try {
+                const freshNode = await getOrgUnitById(id, true);
+                const { node } = searchNodeById(id);
+                if (freshNode && node) {
+                    node.rawData = { ...node.rawData, ...freshNode };
+                }
+            } catch (e) {
+                console.warn(`Failed to refresh org unit ${id}: ${e}`);
+            }
+        }
+    };
+
     const getChildrenHandler = useCallback(
         async (activeNode) => {
             try {
@@ -160,68 +182,34 @@ const OrgUnitsPage: FunctionComponent<PropsType> = (props) => {
                 return;
             }
             ConfirmDialog.open({
-                confirmMsg: constrained
-                    ? `Please confirm the deletion of org unit "${nodeName}"?
-            You can delete only an org unit below your own org unit that has no org units below it and no users assigned to it.
-            ${RESOURCES_WARNING}`
-                    : `Please confirm the deletion of org unit "${nodeName}"?
-            Only this Org Unit will be deleted and all sub trees belong to it will be moved to its parent Org Unit.
-            Users assigned to it will have no org unit. ${RESOURCES_WARNING}`,
+                confirmMsg: `Please confirm the deletion of org unit "${nodeName}"?
+            Only an org unit with no org units below it and no users assigned to it can be deleted${
+                constrained ? ", and only below your own org unit" : ""
+            }. ${RESOURCES_WARNING}`,
                 confirmHandler: async () => {
                     try {
                         if (!nodeId) {
                             throw new Error("Invalid empty org unit id!");
                         }
-                        const {
-                            node: currentNode,
-                            parentNode
-                        } = searchNodeById(nodeId);
+                        const { parentNode } = searchNodeById(nodeId);
                         if (!parentNode) {
                             throw new Error(
                                 "Cannot refresh in-memory data. Cannot locate parentNode of node:" +
                                     nodeName
                             );
                         }
-                        if (!currentNode) {
-                            throw new Error(
-                                "Cannot refresh in-memory data. Cannot locate node:" +
-                                    nodeName
-                            );
-                        }
-                        let children: ItemType[];
-                        if (expandItemValues.indexOf(nodeId as any) !== -1) {
-                            // deleted node has already been expanded
-                            // save current children now
-                            children = currentNode?.children?.length
-                                ? currentNode.children
-                                : [];
-                        } else {
-                            // deleted node has not been expanded yet
-                            // retrieve children now
-                            // if we do it after the deletion, the server will respond [] as the node is deleted already.
-                            children = await getChildrenHandler(currentNode);
-                        }
-                        // delete the node now
+                        // the server deletes only an org unit with no org units below it
                         await deleteNode(nodeId);
-                        if (!parentNode?.children?.length) {
-                            parentNode.children = [];
-                        }
-                        parentNode.children = parentNode.children.filter(
-                            (item) => item.rawData.id !== nodeId
+                        parentNode.children = (
+                            parentNode?.children || []
+                        ).filter((item) => item.rawData.id !== nodeId);
+                        setExpandItemValues((itemValues) =>
+                            itemValues.filter(
+                                (item) => item !== (nodeId as any)
+                            )
                         );
-                        if (expandItemValues.indexOf(nodeId as any) !== -1) {
-                            // deleted node has already been expanded
-                            // remove it from setExpandItemValues as well
-                            setExpandItemValues((itemValues) =>
-                                itemValues.filter(
-                                    (item) => item !== (nodeId as any)
-                                )
-                            );
-                        }
-                        parentNode.children = [
-                            ...parentNode.children,
-                            ...children
-                        ];
+                        // the parent may have become a leaf
+                        await refreshNodesData([parentNode.rawData.id]);
                         setData((data) => [...data]);
                     } catch (e) {
                         reportError(
@@ -246,7 +234,7 @@ const OrgUnitsPage: FunctionComponent<PropsType> = (props) => {
             }
             ConfirmDialog.open({
                 confirmMsg: `Please confirm the deletion of org unit sub tree starting with org unit "${nodeName}"?
-                All org units nodes belongs to the sub tree will be deleted. Users assigned to them will have no org unit.
+                All org units in the sub tree will be deleted. It can be deleted only if no users are assigned to any of them.
                 ${RESOURCES_WARNING}`,
                 confirmHandler: async () => {
                     try {
@@ -267,6 +255,8 @@ const OrgUnitsPage: FunctionComponent<PropsType> = (props) => {
                         parentNode.children = parentNode?.children?.filter(
                             (item) => item.rawData.id !== nodeId
                         );
+                        // the parent may have become a leaf
+                        await refreshNodesData([parentNode.rawData.id]);
                         setData((data) => [...data]);
                         setExpandItemValues((itemValues) =>
                             itemValues.filter(
@@ -321,6 +311,7 @@ const OrgUnitsPage: FunctionComponent<PropsType> = (props) => {
                 );
                 parentNode.children = nodes;
             }
+            await refreshNodesData([parentNode.rawData.id]);
             setData((data) => [...data]);
         },
         [data, expandItemValues, getChildrenHandler]
@@ -508,6 +499,11 @@ const OrgUnitsPage: FunctionComponent<PropsType> = (props) => {
                 );
 
                 dropNode.children = dropNodeChildren.concat([dragNode]);
+                // the old parent may have become a leaf, and the new one isn't one any more
+                await refreshNodesData([
+                    dragNodeParentNode?.rawData?.id,
+                    dropNode?.rawData?.id
+                ]);
                 setData((data) => data.concat([]));
                 if (
                     expandItemValues.indexOf(dropNode?.rawData?.id as any) ===
