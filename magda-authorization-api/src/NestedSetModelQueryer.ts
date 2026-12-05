@@ -2,7 +2,10 @@ import pg from "pg";
 import _ from "lodash";
 import { Maybe } from "@magda/tsmonad";
 import SQLSyntax, { sqls } from "sql-syntax";
-import { escapeIdentifier } from "magda-typescript-common/src/SQLUtils.js";
+import {
+    escapeIdentifier,
+    escapeIdentifierStr
+} from "magda-typescript-common/src/SQLUtils.js";
 import AuthDecision, {
     UnconditionalTrueDecision
 } from "magda-typescript-common/src/opa/AuthDecision.js";
@@ -403,7 +406,7 @@ class NestedSetModelQueryer {
     async getImmediateParent(
         childNodeId: string,
         fields: string[] = null,
-        client: pg.Client = null,
+        client: pg.Client | pg.PoolClient = null,
         authDecision: AuthDecision = UnconditionalTrueDecision
     ): Promise<Maybe<NodeRecord>> {
         const authConditions = authDecision.toSql({
@@ -762,6 +765,94 @@ class NestedSetModelQueryer {
     }
 
     /**
+     * Lock the whole tree for a mutation, until the end of the current transaction.
+     *
+     * Nested set mutations read `left` / `right` and then update many rows' `left` / `right`.
+     * Two concurrent mutations would each work from values the other changes, and corrupt the tree,
+     * so every mutation takes this lock first, right after `BEGIN`.
+     * `SHARE ROW EXCLUSIVE` conflicts with itself and with row changes (`INSERT` / `UPDATE` / `DELETE`),
+     * but not with reads or row locks (`SELECT ... FOR UPDATE` / `FOR KEY SHARE`), e.g. the foreign key
+     * checks of other tables that reference the tree's rows.
+     *
+     * @private
+     * @param {pg.PoolClient} client a client in a transaction
+     * @memberof NestedSetModelQueryer
+     */
+    private async lockTree(client: pg.PoolClient): Promise<void> {
+        await client.query(
+            `LOCK TABLE ${escapeIdentifierStr(
+                this.tableName
+            )} IN SHARE ROW EXCLUSIVE MODE`
+        );
+    }
+
+    /**
+     * Run `fn` in a transaction that holds the tree lock (see `lockTree`): the tree can't change,
+     * except through `client`, until `fn` returns.
+     * Commits when `fn` resolves, and rolls back when it throws.
+     *
+     * @template T
+     * @param {(client: pg.PoolClient) => Promise<T>} fn
+     * @returns {Promise<T>} what `fn` returns
+     * @memberof NestedSetModelQueryer
+     */
+    async runInTreeTransaction<T>(
+        fn: (client: pg.PoolClient) => Promise<T>
+    ): Promise<T> {
+        const client = await this.pool.connect();
+        try {
+            await client.query("BEGIN");
+            await this.lockTree(client);
+            const result = await fn(client);
+            await client.query("COMMIT");
+            return result;
+        } catch (e) {
+            await client.query("ROLLBACK");
+            throw e;
+        } finally {
+            client.release();
+        }
+    }
+
+    /**
+     * Read a node and lock its row (`SELECT ... FOR UPDATE`) until the end of the current transaction.
+     * The lock waits for, and then blocks, other transactions that lock or change the row, including
+     * foreign key checks of rows (e.g. users) that start referencing it.
+     *
+     * @param {pg.PoolClient} client a client in a transaction
+     * @param {string} nodeId
+     * @param {string[]} [fields=null] Selected Fields; If null, use this.defaultSelectFieldList
+     * @returns {Promise<NodeRecord>}
+     * @throws NodeNotFoundError If the node can't be found in the tree
+     * @memberof NestedSetModelQueryer
+     */
+    async lockNodeWithinTx(
+        client: pg.PoolClient,
+        nodeId: string,
+        fields: string[] = null
+    ): Promise<NodeRecord> {
+        if (!isUuid(nodeId)) {
+            throw new NodeNotFoundError(
+                `Cannot locate tree node record with id: ${nodeId}`
+            );
+        }
+        const result = await client.query(
+            ...sqls`SELECT ${this.selectFields(
+                "",
+                fields
+            )} FROM ${escapeIdentifier(
+                this.tableName
+            )} WHERE "id" = ${nodeId} FOR UPDATE`.toQuery()
+        );
+        if (!result?.rows?.length) {
+            throw new NodeNotFoundError(
+                `Cannot locate tree node record with id: ${nodeId}`
+            );
+        }
+        return result.rows[0];
+    }
+
+    /**
      * Create the root node of the tree.
      * If a root node already exists, an error will be thrown.
      *
@@ -787,6 +878,7 @@ class NestedSetModelQueryer {
         let nodeId: string;
         try {
             await client.query("BEGIN");
+            await this.lockTree(client);
             let result = await client.query(
                 `SELECT "id" FROM "${tbl}" WHERE "left" = 1 LIMIT 1`
             );
@@ -878,6 +970,7 @@ class NestedSetModelQueryer {
         let nodeId: string;
         try {
             await client.query("BEGIN");
+            await this.lockTree(client);
             const {
                 right: parentRight
             } = await this.getNodeDataWithinTx(client, parentNodeId, ["right"]);
@@ -949,6 +1042,7 @@ class NestedSetModelQueryer {
         let nodeId: string;
         try {
             await client.query("BEGIN");
+            await this.lockTree(client);
             const {
                 left: siblingLeft,
                 right: siblingRight
@@ -1027,6 +1121,7 @@ class NestedSetModelQueryer {
         const client = await this.pool.connect();
         try {
             await client.query("BEGIN");
+            await this.lockTree(client);
             const comparisonResult = await this.compareNodes(
                 subTreeRootNodeId,
                 newParentId,
@@ -1123,6 +1218,7 @@ class NestedSetModelQueryer {
         const client = await this.pool.connect();
         try {
             await client.query("BEGIN");
+            await this.lockTree(client);
             const {
                 left: subTreeRootLeft,
                 right: subTreeRootRight
@@ -1180,52 +1276,60 @@ class NestedSetModelQueryer {
         if (!nodeId) {
             throw new Error("`nodeId` cannot be empty!");
         }
-        const tbl = this.tableName;
-        const client = await this.pool.connect();
-        try {
-            await client.query("BEGIN");
-            const {
-                left: subTreeRootLeft,
-                right: subTreeRootRight
-            } = await this.getNodeDataWithinTx(client, nodeId, [
-                "left",
-                "right"
-            ]);
+        await this.runInTreeTransaction((client) =>
+            this.deleteNodeWithinTx(client, nodeId)
+        );
+    }
 
-            if (subTreeRootLeft === 1) {
-                throw new Error("Delete a root node is not allowed!");
-            }
-
-            // --- delete the node
-            // --- In nested set model, children are still bind to the deleted node's parent after deletion
-            await client.query(`DELETE FROM "${tbl}" WHERE "id" = $1`, [
-                nodeId
-            ]);
-            // --- closing the gap after deletion
-            await client.query(
-                `
-                UPDATE "${tbl}"
-                SET "left" = CASE
-                        WHEN "left" > $1 AND "right" < $2
-                            THEN "left" - 1
-                        WHEN "left" > $1 AND "right" > $2
-                            THEN "left" - 2
-                        ELSE "left" END, 
-                    "right" = CASE
-                        WHEN "left" > $1 AND "right" < $2
-                            THEN "right" - 1
-                        ELSE ("right" - 2) END
-                WHERE "left" > $1 OR "right" > $1
-                `,
-                [subTreeRootLeft, subTreeRootRight]
-            );
-            await client.query("COMMIT");
-        } catch (e) {
-            await client.query("ROLLBACK");
-            throw e;
-        } finally {
-            client.release();
+    /**
+     * Delete a single node from the tree, in the caller's transaction.
+     * Same as `deleteNode`, but the caller must have started the transaction and taken the tree lock,
+     * e.g. with `runInTreeTransaction`.
+     *
+     * @param {pg.PoolClient} client a client in a transaction that holds the tree lock
+     * @param {string} nodeId
+     * @returns {Promise<void>}
+     * @throws NodeNotFoundError If the node can't be found in the tree
+     * @memberof NestedSetModelQueryer
+     */
+    async deleteNodeWithinTx(
+        client: pg.PoolClient,
+        nodeId: string
+    ): Promise<void> {
+        if (!nodeId) {
+            throw new Error("`nodeId` cannot be empty!");
         }
+        const tbl = this.tableName;
+        const {
+            left: subTreeRootLeft,
+            right: subTreeRootRight
+        } = await this.getNodeDataWithinTx(client, nodeId, ["left", "right"]);
+
+        if (subTreeRootLeft === 1) {
+            throw new Error("Delete a root node is not allowed!");
+        }
+
+        // --- delete the node
+        // --- In nested set model, children are still bind to the deleted node's parent after deletion
+        await client.query(`DELETE FROM "${tbl}" WHERE "id" = $1`, [nodeId]);
+        // --- closing the gap after deletion
+        await client.query(
+            `
+            UPDATE "${tbl}"
+            SET "left" = CASE
+                    WHEN "left" > $1 AND "right" < $2
+                        THEN "left" - 1
+                    WHEN "left" > $1 AND "right" > $2
+                        THEN "left" - 2
+                    ELSE "left" END, 
+                "right" = CASE
+                    WHEN "left" > $1 AND "right" < $2
+                        THEN "right" - 1
+                    ELSE ("right" - 2) END
+            WHERE "left" > $1 OR "right" > $1
+            `,
+            [subTreeRootLeft, subTreeRootRight]
+        );
     }
 
     /**

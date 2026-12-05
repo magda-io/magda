@@ -1,4 +1,6 @@
 import express, { Request, Response } from "express";
+import type pg from "pg";
+import type { NodeRecord } from "../NestedSetModelQueryer.js";
 import Database from "../Database.js";
 import respondWithError from "../respondWithError.js";
 import handleMaybePromise from "../handleMaybePromise.js";
@@ -11,16 +13,26 @@ import {
 import { requireObjectPermission } from "../recordAuthMiddlewares.js";
 import ServerError from "magda-typescript-common/src/ServerError.js";
 import isUuid from "magda-typescript-common/src/util/isUuid.js";
+import { isTrueEquivalent } from "magda-typescript-common/src/opa/AuthDecision.js";
+import { getUserId } from "magda-typescript-common/src/session/GetUserId.js";
 
 export interface ApiRouterOptions {
     database: Database;
     authDecisionClient: AuthDecisionQueryClient;
+    /**
+     * Identifies the user deleting an org unit: their user record is locked while an org unit
+     * constrained delete is decided, and their id is logged with the deletion.
+     */
+    jwtSecret?: string;
 }
+
+const DELETE_OPERATION = "authObject/orgUnit/delete";
 
 export default function createOrgUnitApiRouter(options: ApiRouterOptions) {
     const database = options.database;
     const orgQueryer = database.getOrgQueryer();
     const authDecisionClient = options.authDecisionClient;
+    const jwtSecret = options.jwtSecret;
 
     const router: express.Router = express.Router();
 
@@ -59,19 +71,168 @@ export default function createOrgUnitApiRouter(options: ApiRouterOptions) {
         );
 
     /**
-     * Deleting org units needs an `authObject/orgUnit/delete` permission with no constraint:
-     * deleting doesn't reassign the users and records that belong to the deleted org units.
-     * The policy never allows delete under the org unit ownership constraint, so no record is needed.
+     * Deleting a sub tree needs an `authObject/orgUnit/delete` permission with no constraint:
+     * it deletes the sub tree's org units whatever users belong to them.
+     * The decision is made without an org unit record, so the policy's org unit constrained delete rule
+     * (which needs the record) never allows it.
      */
     const requireUnconstrainedDeletePermission = requirePermission(
         authDecisionClient,
-        "authObject/orgUnit/delete",
+        DELETE_OPERATION,
         undefined,
         {
             forbiddenMessage:
-                "you are not permitted to perform `authObject/orgUnit/delete`: deleting org units requires an `authObject/orgUnit/delete` permission with no constraint (an org unit ownership constraint is not enough)."
+                "you are not permitted to perform `authObject/orgUnit/delete`: deleting an org unit sub tree requires an `authObject/orgUnit/delete` permission with no constraint (an org unit ownership constraint is not enough)."
         }
     );
+
+    const constrainedDeleteForbiddenMessage =
+        "you are not permitted to perform `authObject/orgUnit/delete` on this org unit: with an org unit ownership constraint, you can delete only org units below your own org unit.";
+
+    type DeletedOrgUnit = {
+        node: Record<string, any>;
+        parent: Record<string, any> | null;
+    };
+
+    /**
+     * Log a deleted org unit: who deleted it, its id and name, its parent, and when.
+     */
+    function logOrgUnitDeletion(
+        req: Request,
+        deleted: DeletedOrgUnit,
+        grant: "unconstrained" | "orgUnitConstrained"
+    ) {
+        const actorId = jwtSecret
+            ? getUserId(req, jwtSecret).valueOr(null)
+            : null;
+        console.log(
+            JSON.stringify({
+                event: "orgUnitDeleted",
+                time: new Date().toISOString(),
+                actorId,
+                grant,
+                orgUnitId: deleted.node.id,
+                orgUnitName: deleted.node.name,
+                parentOrgUnitId: deleted.parent?.id ?? null,
+                parentOrgUnitName: deleted.parent?.name ?? null
+            })
+        );
+    }
+
+    type DeleteOrgUnitHooks = {
+        /** runs first in the transaction, after the tree lock and before the org unit's row lock */
+        lockFirst?: (client: pg.PoolClient) => Promise<void>;
+        /** runs after the locks, before the deletion; throw to refuse it */
+        check?: (
+            client: pg.PoolClient,
+            node: Record<string, any>
+        ) => Promise<void>;
+    };
+
+    /**
+     * Delete one org unit in a transaction that holds the tree lock and the org unit's row lock.
+     * `hooks.check` runs in the same transaction, after the locks and before the deletion: the tree,
+     * the org unit and the users assigned to it can't change until the transaction ends.
+     * Children of the org unit (if any) move up to its parent; deleting the root is refused.
+     */
+    function deleteOrgUnit(
+        nodeId: string,
+        hooks: DeleteOrgUnitHooks = {}
+    ): Promise<DeletedOrgUnit> {
+        return orgQueryer.runInTreeTransaction(async (client) => {
+            if (hooks.lockFirst) {
+                await hooks.lockFirst(client);
+            }
+            const node = await orgQueryer.lockNodeWithinTx(client, nodeId);
+            if (hooks.check) {
+                await hooks.check(client, node);
+            }
+            if (node.left === 1) {
+                throw new ServerError(
+                    `Cannot delete org unit "${node.name}" (${nodeId}): it's the root of the org unit tree.`,
+                    400
+                );
+            }
+            const parent = (
+                await orgQueryer.getImmediateParent(
+                    nodeId,
+                    ["id", "name"],
+                    client
+                )
+            ).valueOr(null);
+            await orgQueryer.deleteNodeWithinTx(client, nodeId);
+            return { node, parent };
+        });
+    }
+
+    /**
+     * Delete an org unit with an org unit constrained `authObject/orgUnit/delete` permission (#4017).
+     * The org unit must be strictly below the user's own org unit (the policy decides), be a leaf and
+     * have no users assigned. All of these are checked in the delete transaction, after the locks:
+     * - the tree lock stops concurrent hierarchy changes (moves, new child org units, other deletions);
+     * - the org unit's row lock stops users being assigned to it, because the users table's foreign key
+     *   check locks the org unit's row too; an assignment waits and then fails, as the org unit is gone;
+     * - the user's own record is locked first, so their org unit can't change before the deletion
+     *   commits. The decision reads their org unit and permissions when it's made, as for any request.
+     */
+    function deleteOrgUnitUnderConstraint(
+        req: Request,
+        nodeId: string,
+        jwtToken: string
+    ): Promise<DeletedOrgUnit> {
+        const actorId = jwtSecret
+            ? getUserId(req, jwtSecret).valueOr(null)
+            : null;
+        return deleteOrgUnit(nodeId, {
+            // before the org unit's row lock: a concurrent update of the user's org unit locks the
+            // user's record and then the org unit's row, so the same order can't deadlock with it
+            lockFirst: async (client) => {
+                if (actorId) {
+                    await client.query(
+                        `SELECT 1 FROM "users" WHERE "id" = $1 FOR SHARE`,
+                        [actorId]
+                    );
+                }
+            },
+            check: async (client, node) => {
+                const decision = await authDecisionClient.getAuthDecision(
+                    {
+                        operationUri: DELETE_OPERATION,
+                        unknowns: [],
+                        input: { authObject: { orgUnit: node } }
+                    },
+                    jwtToken
+                );
+                if (
+                    decision?.hasResidualRules !== false ||
+                    !isTrueEquivalent(decision?.result)
+                ) {
+                    throw new ServerError(
+                        constrainedDeleteForbiddenMessage,
+                        403
+                    );
+                }
+
+                if (node.right - node.left !== 1) {
+                    throw new ServerError(
+                        `Cannot delete org unit "${node.name}" (${nodeId}): it has org units below it. With an org unit ownership constraint, you can delete only org units with no org units below them.`,
+                        409
+                    );
+                }
+
+                const result = await client.query(
+                    `SELECT EXISTS (SELECT 1 FROM "users" WHERE "orgUnitId" = $1) AS "hasUsers"`,
+                    [nodeId]
+                );
+                if (result?.rows?.[0]?.hasUsers) {
+                    throw new ServerError(
+                        `Cannot delete org unit "${node.name}" (${nodeId}): users are assigned to it. With an org unit ownership constraint, you can delete only org units with no users. Assign the users to other org units first.`,
+                        409
+                    );
+                }
+            }
+        });
+    }
 
     /**
      * @apiGroup Auth OrgUnits
@@ -309,11 +470,12 @@ export default function createOrgUnitApiRouter(options: ApiRouterOptions) {
     /**
      * @apiGroup Auth OrgUnits
      * @api {post} /v0/auth/orgunits/root Create root organisation
-     * @apiDescription Creates the root organisation unit (top of the tree).
+     * @apiDescription Creates the root organisation unit (top of the tree), when the tree is empty.
+     * Only `name` (required) and `description` are taken from the body: the id is always generated,
+     * so the id of a deleted org unit is never reused.
      *
      * @apiParamExample (Body) {json}:
      *     {
-     *       id: "e5f0ed5f-aa97-4e49-89a6-3f044aecc3f7"
      *       name: "other-team"
      *       description: "The other teams"
      *     }
@@ -335,7 +497,19 @@ export default function createOrgUnitApiRouter(options: ApiRouterOptions) {
         requirePermission(authDecisionClient, "authObject/orgUnit/create"),
         async (req, res) => {
             try {
-                const nodeId = await orgQueryer.createRootNode(req.body);
+                if (!req?.body?.name || typeof req.body.name !== "string") {
+                    throw new ServerError(
+                        "Failed to create the root node: name cannot be empty!",
+                        400
+                    );
+                }
+                const newNodeData: NodeRecord = {
+                    name: req.body.name
+                };
+                if (typeof req?.body?.description === "string") {
+                    newNodeData.description = req.body.description;
+                }
+                const nodeId = await orgQueryer.createRootNode(newNodeData);
                 res.status(200).json({ nodeId: nodeId });
             } catch (e) {
                 respondWithError("POST /public/orgunits/root", res, e);
@@ -627,7 +801,8 @@ export default function createOrgUnitApiRouter(options: ApiRouterOptions) {
      * @apiGroup Auth OrgUnits
      * @api {delete} /v0/auth/orgunits/:nodeId/subtree Delete subtree
      * @apiDescription Deletes a node and all its children. Will delete the root node if that is the one specified in nodeId.
-     * Requires an `authObject/orgUnit/delete` permission with no constraint: users and records that belong to deleted nodes aren't reassigned.
+     * Requires an `authObject/orgUnit/delete` permission with no constraint: users assigned to the deleted nodes are left with no org unit,
+     * and records that belong to them aren't reassigned. An org unit ownership constraint isn't enough, even below your own org unit.
      *
      * @apiParam {string} nodeId id of the node to delete
      *
@@ -663,33 +838,75 @@ export default function createOrgUnitApiRouter(options: ApiRouterOptions) {
      * @apiGroup Auth OrgUnits
      * @api {delete} /v0/auth/orgunits/:nodeId Delete an org unit node
      * @apiDescription Delete an org unit node. You can't delete a root node with this API.
-     * Requires an `authObject/orgUnit/delete` permission with no constraint: users and records that belong to the deleted node aren't reassigned.
+     * Requires an `authObject/orgUnit/delete` permission:
+     * - With no constraint: any org unit but the root. Its children move up to its parent, and users
+     *   assigned to it are left with no org unit.
+     * - With an org unit ownership constraint: only an org unit strictly below your own org unit
+     *   (not your own org unit), with no org units below it and no users assigned to it.
+     *   Otherwise the request is refused: 403 for an org unit outside that scope, 409 for one with
+     *   org units below it or users assigned to it.
+     *
+     * Records and other resources that belong to the deleted org unit aren't changed or deleted: they keep
+     * its id. A permission with an org unit ownership constraint no longer reaches them (no one's org unit
+     * is the deleted one or above it), and they aren't treated as having no org unit. Users with other
+     * permissions (e.g. no constraint, or as their owner) can still reach them and assign them to another
+     * org unit. Deleted org unit ids aren't reused.
      *
      * @apiParam (Path) {string} nodeId The id of the node to be deleted.
      *
      * @apiSuccessExample {string} 200
      *     true
      *
-     * @apiErrorExample {json} 401/404/500
+     * @apiErrorExample {json} 400/403/404/409/500
      *    {
      *      "isError": true,
-     *      "errorCode": 403, //--- or 404, 500 depends on error type
-     *      "errorMessage": "Not authorized"
+     *      "errorCode": 409, //--- or 400, 403, 404, 500 depends on error type
+     *      "errorMessage": "Cannot delete org unit ...: users are assigned to it. ..."
      *    }
      */
-    router.delete(
-        "/:nodeId",
-        requireUnconstrainedDeletePermission,
-        async (req, res) => {
-            try {
-                const nodeId = req.params.nodeId;
-                await orgQueryer.deleteNode(nodeId);
-                res.status(200).json(true);
-            } catch (e) {
-                respondWithError("DELETE /public/orgunits/:nodeId", res, e);
+    router.delete("/:nodeId", async (req, res) => {
+        try {
+            const nodeId = req.params.nodeId;
+            if (!isUuid(nodeId)) {
+                throw new ServerError(
+                    `Invalid org unit id: ${nodeId}. It must be a UUID.`,
+                    400
+                );
             }
+            const jwtToken = req.get("X-Magda-Session");
+            // Which grant applies: decide with the org unit unknown.
+            // - unconditional true: a permission with no constraint;
+            // - unconditional false: no delete permission that could apply to any org unit;
+            // - conditional: an org unit constrained permission, decided on the org unit below.
+            const decision = await authDecisionClient.getAuthDecision(
+                {
+                    operationUri: DELETE_OPERATION,
+                    unknowns: ["input.authObject.orgUnit"]
+                },
+                jwtToken
+            );
+            if (decision?.hasResidualRules === false) {
+                if (!isTrueEquivalent(decision?.result)) {
+                    throw new ServerError(
+                        "you are not permitted to perform `authObject/orgUnit/delete`.",
+                        403
+                    );
+                }
+                const deleted = await deleteOrgUnit(nodeId);
+                logOrgUnitDeletion(req, deleted, "unconstrained");
+            } else {
+                const deleted = await deleteOrgUnitUnderConstraint(
+                    req,
+                    nodeId,
+                    jwtToken
+                );
+                logOrgUnitDeletion(req, deleted, "orgUnitConstrained");
+            }
+            res.status(200).json(true);
+        } catch (e) {
+            respondWithError("DELETE /public/orgunits/:nodeId", res, e);
         }
-    );
+    });
 
     /**
      * @apiGroup Auth OrgUnits

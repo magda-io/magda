@@ -39,7 +39,7 @@ import OrgUnitFormPopUp, {
     RefType as OrgUnitFormPopUpRefType
 } from "./OrgUnitFormPopUp";
 import ConfirmDialog from "./ConfirmDialog";
-import { hasUnconstrainedPermission } from "../../helpers/accessControlUtils";
+import { getOrgUnitDeleteOptions } from "../../helpers/accessControlUtils";
 
 interface ItemType extends ItemDataType {
     rawData: OrgUnit;
@@ -90,15 +90,27 @@ function searchNodeByIdRecursive(
     return {};
 }
 
+// the `errorMessage` of an Authorization API error response, e.g. why a delete was refused (403 / 409)
+function errorMessageOf(e: any): string {
+    try {
+        const errorMessage = JSON.parse(e?.message)?.errorMessage;
+        if (typeof errorMessage === "string" && errorMessage) {
+            return errorMessage;
+        }
+    } catch (parseError) {
+        // not a JSON error response
+    }
+    return `${e}`;
+}
+
+// shown when deleting org units: resources keep the deleted org unit's id (#4017)
+const RESOURCES_WARNING = `Datasets and other resources assigned to a deleted org unit are not deleted or reassigned: they keep its id.
+            Access granted through the org unit (e.g. to managers of the org units above it) stops, and the resources can't be managed that way any more.
+            A user with wider permissions, e.g. an administrator, can assign them to another org unit.`;
+
 const OrgUnitsPage: FunctionComponent<PropsType> = (props) => {
     const userData = useSelector<any, User>(
         (state) => state?.userManagement?.user
-    );
-    // deleting org units needs a permission with no constraint: a permission with
-    // an org unit ownership constraint can create, update and move, but not delete
-    const canDeleteOrgUnits = hasUnconstrainedPermission(
-        "authObject/orgUnit/delete",
-        userData
     );
     const [data, setData] = useState<ItemType[]>([]);
     const searchNodeById = useCallback(
@@ -137,14 +149,24 @@ const OrgUnitsPage: FunctionComponent<PropsType> = (props) => {
     );
 
     const deleteNodeHandler = useCallback(
-        (nodeId: string, nodeName: string, isRoot: boolean) => {
+        (
+            nodeId: string,
+            nodeName: string,
+            isRoot: boolean,
+            constrained: boolean
+        ) => {
             if (isRoot) {
                 reportError("Cannot delete root node: " + nodeName);
                 return;
             }
             ConfirmDialog.open({
-                confirmMsg: `Please confirm the deletion of org unit "${nodeName}"?
-            Only this Org Unit will be deleted and all sub trees belong to it will be moved to its parent Org Unit.`,
+                confirmMsg: constrained
+                    ? `Please confirm the deletion of org unit "${nodeName}"?
+            You can delete only an org unit below your own org unit that has no org units below it and no users assigned to it.
+            ${RESOURCES_WARNING}`
+                    : `Please confirm the deletion of org unit "${nodeName}"?
+            Only this Org Unit will be deleted and all sub trees belong to it will be moved to its parent Org Unit.
+            Users assigned to it will have no org unit. ${RESOURCES_WARNING}`,
                 confirmHandler: async () => {
                     try {
                         if (!nodeId) {
@@ -202,7 +224,9 @@ const OrgUnitsPage: FunctionComponent<PropsType> = (props) => {
                         ];
                         setData((data) => [...data]);
                     } catch (e) {
-                        reportError(`Failed to delete the node: ${e}`);
+                        reportError(
+                            `Failed to delete the node: ${errorMessageOf(e)}`
+                        );
                     }
                 }
             });
@@ -222,7 +246,8 @@ const OrgUnitsPage: FunctionComponent<PropsType> = (props) => {
             }
             ConfirmDialog.open({
                 confirmMsg: `Please confirm the deletion of org unit sub tree starting with org unit "${nodeName}"?
-                All org units nodes belongs to the sub tree will be deleted.`,
+                All org units nodes belongs to the sub tree will be deleted. Users assigned to them will have no org unit.
+                ${RESOURCES_WARNING}`,
                 confirmHandler: async () => {
                     try {
                         if (!nodeId) {
@@ -249,7 +274,11 @@ const OrgUnitsPage: FunctionComponent<PropsType> = (props) => {
                             )
                         );
                     } catch (e) {
-                        reportError(`Failed to delete the sub tree: ${e}`);
+                        reportError(
+                            `Failed to delete the sub tree: ${errorMessageOf(
+                                e
+                            )}`
+                        );
                     }
                 }
             });
@@ -300,6 +329,13 @@ const OrgUnitsPage: FunctionComponent<PropsType> = (props) => {
     const renderTreeNode = (nodeData: ItemType) => {
         const node = nodeData.rawData;
         const isRoot = nodeData.isRootNode;
+        // with an org unit ownership constraint: Delete only, on empty leaf org units below the user's own
+        const deleteOptions = getOrgUnitDeleteOptions(
+            node,
+            !!isRoot,
+            !!nodeData.children?.length,
+            userData
+        );
         return (
             <Dropdown
                 title={<span className="node-title">{node.name}</span>}
@@ -360,30 +396,35 @@ const OrgUnitsPage: FunctionComponent<PropsType> = (props) => {
                         View Details
                     </span>
                 </Dropdown.Item>
-                {isRoot || !canDeleteOrgUnits ? null : (
-                    <>
-                        <Dropdown.Item
-                            icon={<MdDeleteForever />}
-                            onClick={() =>
-                                deleteNodeHandler(node.id, node.name, isRoot)
-                            }
-                        >
-                            <span className="node-dropdown-menu-item-text">
-                                Delete
-                            </span>
-                        </Dropdown.Item>
-                        <Dropdown.Item
-                            icon={<MdDeleteForever />}
-                            onClick={() =>
-                                deleteSubTreeHandler(node.id, node.name, isRoot)
-                            }
-                        >
-                            <span className="node-dropdown-menu-item-text">
-                                Delete Sub Tree
-                            </span>
-                        </Dropdown.Item>
-                    </>
-                )}
+                {deleteOptions.canDelete ? (
+                    <Dropdown.Item
+                        icon={<MdDeleteForever />}
+                        onClick={() =>
+                            deleteNodeHandler(
+                                node.id,
+                                node.name,
+                                isRoot,
+                                deleteOptions.constrained
+                            )
+                        }
+                    >
+                        <span className="node-dropdown-menu-item-text">
+                            Delete
+                        </span>
+                    </Dropdown.Item>
+                ) : null}
+                {deleteOptions.canDeleteSubTree ? (
+                    <Dropdown.Item
+                        icon={<MdDeleteForever />}
+                        onClick={() =>
+                            deleteSubTreeHandler(node.id, node.name, isRoot)
+                        }
+                    >
+                        <span className="node-dropdown-menu-item-text">
+                            Delete Sub Tree
+                        </span>
+                    </Dropdown.Item>
+                ) : null}
             </Dropdown>
         );
     };

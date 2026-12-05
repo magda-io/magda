@@ -12,8 +12,7 @@ allow {
 
 # verify the user's permission with Org Unit Constaint
 # the user should allow to perform the operation on the user's current org unit and any children
-# Deleting an org unit is never allowed under the org unit constraint: deleting doesn't reassign
-# the users or records that belong to the deleted org units, so it needs a permission with no constraint.
+# Delete has its own rule below.
 allow {
     input.operationUri != "authObject/orgUnit/delete"
     hasOrgUnitConstraintPermission(input.operationUri)
@@ -22,4 +21,19 @@ allow {
     # children's left is >= than parent's left but <= parent's right
     input.authObject.orgUnit.left >= input.user.orgUnit.left
     input.authObject.orgUnit.right <= input.user.orgUnit.right
+}
+
+# Delete under the Org Unit Constraint (#4017): only org units strictly below the user's org unit,
+# so never the user's own org unit or its ancestors.
+# The policy doesn't check the rest: the Authorization API also requires the org unit to be a leaf
+# (no children) with no users assigned, checked in the delete transaction. Sub tree deletion
+# (`DELETE /v0/auth/orgunits/:nodeId/subtree`) is decided without an org unit record, so this rule
+# never allows it.
+allow {
+    input.operationUri == "authObject/orgUnit/delete"
+    hasOrgUnitConstraintPermission(input.operationUri)
+    input.user.orgUnit.id
+    # strict descendant: left / right are inside the user's org unit's, never equal
+    input.authObject.orgUnit.left > input.user.orgUnit.left
+    input.authObject.orgUnit.right < input.user.orgUnit.right
 }

@@ -103,6 +103,24 @@ export interface UpdatePermissionOptions {
     editBy?: string | null;
 }
 
+/**
+ * A user's `orgUnitId` must be an existing org unit (a foreign key). Turn the foreign key violation
+ * (e.g. for an org unit that has been deleted) into a 400 error; return any other error as it is.
+ */
+function toMissingOrgUnitError(e: any, orgUnitId: unknown) {
+    if (
+        e?.code === "23503" &&
+        typeof e?.detail === "string" &&
+        e.detail.includes("orgUnitId")
+    ) {
+        return new ServerError(
+            `Cannot assign the user to org unit ${orgUnitId}: the org unit doesn't exist.`,
+            400
+        );
+    }
+    return e;
+}
+
 export default class Database {
     private pool: pg.Pool;
     private orgQueryer: NestedSetModelQueryer;
@@ -613,12 +631,16 @@ export default class Database {
             );
         });
 
-        await this.pool.query(
-            ...sqls`UPDATE users SET ${SQLSyntax.join(
-                updates,
-                sqls`,`
-            )} WHERE id = ${userId}`.toQuery()
-        );
+        await this.pool
+            .query(
+                ...sqls`UPDATE users SET ${SQLSyntax.join(
+                    updates,
+                    sqls`,`
+                )} WHERE id = ${userId}`.toQuery()
+            )
+            .catch((e) => {
+                throw toMissingOrgUnitError(e, update?.orgUnitId);
+            });
 
         const fetchUserResult = await this.pool.query(
             ...sqls`SELECT * FROM users WHERE id = ${userId}`.toQuery()
@@ -730,12 +752,16 @@ export default class Database {
             );
         }
 
-        await this.pool.query(
-            ...sqls`INSERT INTO users 
+        await this.pool
+            .query(
+                ...sqls`INSERT INTO users 
             (${SQLSyntax.join(insertFields, sqls`,`)}) 
             VALUES 
             (${SQLSyntax.join(values, sqls`,`)})`.toQuery()
-        );
+            )
+            .catch((e) => {
+                throw toMissingOrgUnitError(e, user?.orgUnitId);
+            });
 
         const fetchUserResult = await this.pool.query(
             ...sqls`SELECT * FROM users WHERE id = ${userId}`.toQuery()
