@@ -362,6 +362,16 @@ describe("agentWorkspace/access on the DSH runtime proxy", () => {
                 req.resume();
                 return;
             }
+            if (req.url?.startsWith("/api/commands/execute")) {
+                // DSH's slash-command route: /compact answers only once the
+                // summary is written, and DSH reports no running turn meanwhile.
+                req.resume();
+                setTimeout(() => {
+                    res.writeHead(200, { "content-type": "application/json" });
+                    res.end('{"kind":"success"}');
+                }, 2600);
+                return;
+            }
             if (req.url?.startsWith("/api/slow")) {
                 // A command that answers only when its work is done, such
                 // as DSH's Compact command.
@@ -1262,6 +1272,84 @@ describe("agentWorkspace/access on the DSH runtime proxy", () => {
             });
         } finally {
             console.error = originalError;
+        }
+    });
+
+    it("renews activity while a slash command such as /compact is pending, then stops", async function () {
+        this.timeout(10_000);
+        // idleSuspendSeconds 3 gives a 1-second renewal interval.
+        const activity: number[] = [];
+        const commandProxy = new RuntimeProxy(
+            config({
+                sandboxPort,
+                runtimeAuthRecheckSeconds: 3600,
+                idleSuspendSeconds: 3
+            }),
+            kubernetes,
+            async (userId) => {
+                if (userId === bob) activity.push(Date.now());
+            }
+        );
+        const commandServer = createManagerServer(
+            "/v0/runtime",
+            (_req, res) => res.end(),
+            commandProxy
+        );
+        await new Promise<void>((resolve) =>
+            commandServer.listen(0, "127.0.0.1", resolve)
+        );
+        try {
+            auth.granted.add(bob);
+            const started = Date.now();
+            const response = await new Promise<{
+                status: number;
+                body: string;
+            }>((resolve, reject) => {
+                const request = http.request(
+                    {
+                        host: "127.0.0.1",
+                        port: (commandServer.address() as AddressInfo).port,
+                        method: "POST",
+                        path: "/v0/runtime/api/commands/execute",
+                        headers: {
+                            "X-Magda-Session": token(bob),
+                            "content-type": "application/json"
+                        }
+                    },
+                    (res) => {
+                        let body = "";
+                        res.on("data", (chunk) => (body += chunk));
+                        res.on("end", () =>
+                            resolve({ status: res.statusCode || 0, body })
+                        );
+                    }
+                );
+                request.on("error", reject);
+                request.end(JSON.stringify(["session-1", "/compact", []]));
+            });
+            const answered = Date.now();
+            expect(response).to.deep.equal({
+                status: 200,
+                body: '{"kind":"success"}'
+            });
+            // Recorded before the command was forwarded...
+            expect(activity[0] - started).to.be.below(500);
+            // ...and renewed while it was pending, with no gap longer than
+            // the renewal interval (plus scheduling slack).
+            const during = activity.filter((at) => at <= answered);
+            expect(during.length).to.be.at.least(3);
+            for (let i = 1; i < during.length; i += 1) {
+                expect(during[i] - during[i - 1]).to.be.below(1500);
+            }
+            // Renewal stops with the response.
+            const count = activity.length;
+            await wait(1500);
+            expect(activity.length).to.equal(count);
+        } finally {
+            commandProxy.closeAll();
+            await new Promise<void>((resolve) =>
+                commandServer.close(() => resolve())
+            );
         }
     });
 

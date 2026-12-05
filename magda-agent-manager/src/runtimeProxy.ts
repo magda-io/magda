@@ -202,6 +202,8 @@ interface RuntimeTarget {
 
 const MEANINGFUL_RPC_OPERATIONS = new Set([
     "$events/result",
+    // A slash command the user typed, such as /compact.
+    "commands/execute",
     "attachment",
     "cancel",
     "close",
@@ -235,7 +237,7 @@ export function isMeaningfulRuntimeRequest(
         ? pathname.slice("/api/".length)
         : "";
     const operation =
-        endpoint === "$events/result"
+        endpoint === "$events/result" || endpoint === "commands/execute"
             ? endpoint
             : endpoint.split("/").at(-1) || "";
     return MEANINGFUL_RPC_OPERATIONS.has(operation);
@@ -287,6 +289,8 @@ export class RuntimeProxy {
     private readonly activityWrites = new Map<string, Promise<void>>();
     private readonly authOptions: AuthOptions;
     private readonly foregroundActivity: ForegroundActivityTracker;
+    // How often a running turn or a pending meaningful request renews activity.
+    private readonly renewalIntervalMs: number;
     // Browser-side WebSocket or SSE response -> the user whose
     // `agentWorkspace/access` admitted it. Long-lived streams are re-authorized
     // periodically so revocation (or a deleted user) closes them, not only new
@@ -310,13 +314,13 @@ export class RuntimeProxy {
             jwtSecret: config.jwtSecret,
             authApiUrl: config.authApiUrl
         };
-        const renewalIntervalMs = Math.max(
+        this.renewalIntervalMs = Math.max(
             1_000,
             Math.min(60_000, (config.idleSuspendSeconds * 1000) / 3)
         );
         this.foregroundActivity = new ForegroundActivityTracker(
             onMeaningfulActivity,
-            renewalIntervalMs,
+            this.renewalIntervalMs,
             undefined,
             undefined,
             (message) => console.info(message)
@@ -468,13 +472,32 @@ export class RuntimeProxy {
         return status === 401 ? this.cookie(target, true) : cached;
     }
 
+    /**
+     * Keep renewing activity while a meaningful request waits for its answer.
+     * Some answer only when their work is done, such as the Compact command,
+     * which DSH runs outside a turn, so no running status renews it. Renewal
+     * ends with the response: when it finishes, when the client leaves, or
+     * when the idle timeout ends the request.
+     */
+    private renewWhilePending(userId: string, res: ServerResponse) {
+        const timer = setInterval(
+            () => void this.touchActivity(userId).catch(() => undefined),
+            this.renewalIntervalMs
+        );
+        timer.unref?.();
+        const stop = () => clearInterval(timer);
+        res.once("finish", stop);
+        res.once("close", stop);
+    }
+
     private touchActivity(userId: string): Promise<void> {
         const now = Date.now();
         const existing = this.activityWrites.get(userId);
         if (
             !existing &&
             !this.pendingActivityWrite.has(userId) &&
-            now - (this.lastActivityWrite.get(userId) || 0) < 30_000
+            now - (this.lastActivityWrite.get(userId) || 0) <
+                Math.min(30_000, this.renewalIntervalMs)
         ) {
             return Promise.resolve();
         }
@@ -884,6 +907,7 @@ export class RuntimeProxy {
             // still in flight. If persistence fails, reject without executing.
             if (meaningful) await this.touchActivity(auth.user.id);
             const cookie = await this.cookie(auth.target);
+            if (meaningful) this.renewWhilePending(auth.user.id, res);
             this.forwardHttp(req, res, auth, body, cookie, snapshotToken);
         } catch (error) {
             if (snapshotUserId) {
