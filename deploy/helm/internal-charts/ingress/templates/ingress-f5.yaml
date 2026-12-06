@@ -1,0 +1,178 @@
+{{- /*
+Ingresses for the F5 NGINX Ingress Controller (nginx/kubernetes-ingress).
+
+F5 accepts one Ingress per host unless they're mergeable, so the host and TLS
+go on a master (`ingress`) and each path group is a minion with its own
+`nginx.org/*` annotations. Operators can add their own minions for the host.
+
+- `ingress-main`: `/`, with proxyBodySize and clientBodyBufferSize, which the
+  Workspace and LLM minions also get (request bodies up to it stay in memory).
+  Response buffering is off on every minion, as ingress-nginx's default: F5
+  would otherwise spill large responses (e.g. dataset downloads) to the
+  controller's disk.
+- `ingress-agent` (Agent Workspace): `/api/v0/agent/`, DSH Web's WebSocket and
+  event streams. F5 adds the Upgrade/Connection headers only for the Services
+  in `nginx.org/websocket-services`, and buffers responses unless told not to.
+- `ingress-llm` (LLM Services): `/api/v0/llm/`, model streams, unbuffered.
+- `ingress-agent-upload` (Agent Workspace): the exact upload route, up to
+  global.agentWorkspace.maxUploadBytes. F5 turns request buffering off only
+  through a snippet, which the controller rejects unless it runs with
+  `controller.enableSnippets`; without it, nginx buffers each upload to the
+  controller's disk before forwarding it.
+
+The Workspace and LLM minions get proxyReadTimeout/proxySendTimeout, default
+3600 s; `/` gets them only when they're set.
+*/ -}}
+{{- if include "magda.ingress.isF5" . }}
+{{- $domain := include "magda.getExternalDomain" . }}
+{{- $host := .Values.hostname | default $domain }}
+{{- $service := .Values.targetService | default "gateway" }}
+{{- $bodySize := .Values.proxyBodySize | default "200M" }}
+{{- $bodyBufferSize := .Values.clientBodyBufferSize | default "200M" }}
+{{- $readTimeout := .Values.proxyReadTimeout | default 3600 }}
+{{- $sendTimeout := .Values.proxySendTimeout | default 3600 }}
+{{- $agentWorkspace := dig "agentWorkspace" "enabled" false .Values.global }}
+{{- $llmServices := or $agentWorkspace (dig "llmServices" "enabled" false .Values.global) }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: ingress
+  annotations:
+    nginx.org/mergeable-ingress-type: "master"
+    {{- if .Values.ipName }}
+    kubernetes.io/ingress.global-static-ip-name: {{ .Values.ipName }}
+    {{- end }}
+spec:
+  {{- if .Values.ingressClass }}
+  ingressClassName: {{ .Values.ingressClass | quote }}
+  {{- end }}
+  {{- if .Values.enableTls }}
+  tls:
+  - hosts:
+    - {{ $host | quote }}
+    {{- if not .Values.useDefaultCertificate }}
+    secretName: {{ .Values.tlsSecretName | default "magda-cert-tls" }}
+    {{- end }}
+  {{- end }}
+  rules:
+  - host: {{ $host | quote }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: ingress-main
+  annotations:
+    nginx.org/mergeable-ingress-type: "minion"
+    nginx.org/client-max-body-size: {{ $bodySize | quote }}
+    nginx.org/client-body-buffer-size: {{ $bodyBufferSize | quote }}
+    nginx.org/proxy-buffering: "false"
+    {{- if .Values.proxyReadTimeout }}
+    nginx.org/proxy-read-timeout: {{ .Values.proxyReadTimeout | quote }}
+    {{- end }}
+    {{- if .Values.proxySendTimeout }}
+    nginx.org/proxy-send-timeout: {{ .Values.proxySendTimeout | quote }}
+    {{- end }}
+spec:
+  {{- if .Values.ingressClass }}
+  ingressClassName: {{ .Values.ingressClass | quote }}
+  {{- end }}
+  rules:
+  - host: {{ $host | quote }}
+    http:
+      paths:
+      - pathType: Prefix
+        path: /
+        backend:
+          service:
+            name: {{ $service }}
+            port:
+              number: 80
+{{- if $agentWorkspace }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: ingress-agent
+  annotations:
+    nginx.org/mergeable-ingress-type: "minion"
+    nginx.org/websocket-services: {{ $service | quote }}
+    nginx.org/client-max-body-size: {{ $bodySize | quote }}
+    nginx.org/client-body-buffer-size: {{ $bodyBufferSize | quote }}
+    nginx.org/proxy-read-timeout: {{ $readTimeout | quote }}
+    nginx.org/proxy-send-timeout: {{ $sendTimeout | quote }}
+    nginx.org/proxy-buffering: "false"
+spec:
+  {{- if .Values.ingressClass }}
+  ingressClassName: {{ .Values.ingressClass | quote }}
+  {{- end }}
+  rules:
+  - host: {{ $host | quote }}
+    http:
+      paths:
+      - pathType: Prefix
+        path: /api/v0/agent/
+        backend:
+          service:
+            name: {{ $service }}
+            port:
+              number: 80
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: ingress-agent-upload
+  annotations:
+    nginx.org/mergeable-ingress-type: "minion"
+    nginx.org/client-max-body-size: {{ dig "agentWorkspace" "maxUploadBytes" 1073741824 .Values.global | int64 | quote }}
+    nginx.org/proxy-read-timeout: {{ $readTimeout | quote }}
+    nginx.org/proxy-send-timeout: {{ $sendTimeout | quote }}
+    nginx.org/proxy-buffering: "false"
+    {{- if .Values.f5Nginx.enableSnippets }}
+    nginx.org/location-snippets: "proxy_request_buffering off;"
+    {{- end }}
+spec:
+  {{- if .Values.ingressClass }}
+  ingressClassName: {{ .Values.ingressClass | quote }}
+  {{- end }}
+  rules:
+  - host: {{ $host | quote }}
+    http:
+      paths:
+      - pathType: Exact
+        path: /api/v0/agent/runtime/api/session/uploadFileBinary
+        backend:
+          service:
+            name: {{ $service }}
+            port:
+              number: 80
+{{- end }}
+{{- if $llmServices }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: ingress-llm
+  annotations:
+    nginx.org/mergeable-ingress-type: "minion"
+    nginx.org/client-max-body-size: {{ $bodySize | quote }}
+    nginx.org/client-body-buffer-size: {{ $bodyBufferSize | quote }}
+    nginx.org/proxy-read-timeout: {{ $readTimeout | quote }}
+    nginx.org/proxy-send-timeout: {{ $sendTimeout | quote }}
+    nginx.org/proxy-buffering: "false"
+spec:
+  {{- if .Values.ingressClass }}
+  ingressClassName: {{ .Values.ingressClass | quote }}
+  {{- end }}
+  rules:
+  - host: {{ $host | quote }}
+    http:
+      paths:
+      - pathType: Prefix
+        path: /api/v0/llm/
+        backend:
+          service:
+            name: {{ $service }}
+            port:
+              number: 80
+{{- end }}
+{{- end }}

@@ -144,7 +144,18 @@ kasValidation:
     tag: 1.31.5
     pullPolicy: IfNotPresent
 
+# The ingress controller's Pods, which the Workspace NetworkPolicy lets Sandboxes
+# reach on TCP 80/443: a Workspace calls Magda through `global.externalUrl`, and
+# kube-proxy sends that traffic straight to these Pods. The defaults select the
+# F5 NGINX Ingress Controller installed by its Helm chart (`nginx-stable/nginx-ingress`)
+# in namespace `nginx-ingress`, whatever its release name. For community ingress-nginx,
+# use namespace `ingress-nginx`, set `app.kubernetes.io/name: null` (Helm merges maps)
+# and add `app.kubernetes.io/component: controller`. If these don't match the Pods'
+# labels (`kubectl -n <namespace> get pods --show-labels`), every Workspace request
+# to Magda times out.
 ingressController:
-  namespace: ingress-nginx
+  # -- Namespace of the ingress controller's Pods.
+  namespace: nginx-ingress
+  # -- Labels that select the ingress controller's Pods.
   podLabels:
-    app.kubernetes.io/component: controller
+    app.kubernetes.io/name: nginx-ingress

@@ -31,7 +31,7 @@ Note:
   - Anything else means NetworkPolicy objects are accepted but **not enforced**: see [step 2](#2-enforce-networkpolicy).
 - **The public control-plane endpoint** (`endpoint`). Workspaces must be denied it: see [step 5](#5-chart-values-that-depend-on-the-cluster).
 - **The Pod and Service ranges.** GKE may allocate the Service range from public-looking space (e.g. `34.118.224.0/20`). Don't deny it, as [step 5](#5-chart-values-that-depend-on-the-cluster) explains.
-- **The ingress controller.** The controller column shows which one owns each IngressClass. A class named `nginx` may belong to F5 NGINX (`nginx.org/ingress-controller`) rather than community ingress-nginx (`k8s.io/ingress-nginx`). The chart's network policy and annotations assume the latter, so see [step 5](#5-chart-values-that-depend-on-the-cluster) and the [F5 guide](./f5-nginx-ingress.md) if it's F5.
+- **The ingress controller.** The controller column shows which one owns each IngressClass. A class named `nginx` may belong to F5 NGINX (`nginx.org/ingress-controller`) or to the retired community ingress-nginx (`k8s.io/ingress-nginx`). Magda's ingress chart and the Workspace network policy target F5 by default: see the [F5 guide](./f5-nginx-ingress.md) to install it, or to move off ingress-nginx.
 - **Private nodes.** Workspaces, the agent runtime image pulls and LiteLLM need outbound internet, normally through Cloud NAT.
 
 ## 2. Enforce NetworkPolicy
@@ -146,11 +146,11 @@ agent-services:
     # The cluster's public control-plane endpoint (from step 1), as a /32.
     deniedCidrs:
       - <control-plane-endpoint>/32
-  # Only if the ingress controller isn't community ingress-nginx (see below).
+  # Only if the controller isn't F5 NGINX in namespace nginx-ingress (see below).
   ingressController:
     namespace: <controller-namespace>
     podLabels:
-      app.kubernetes.io/component: null
+      app.kubernetes.io/name: null
       <label>: <value>
 ```
 
@@ -159,12 +159,12 @@ agent-services:
   - **Other Services stay closed anyway:** their Pod IPs are private, and the qualification matrix checks this.
 - **`ingressController`.** A Workspace reaches Magda through `global.externalUrl`, which resolves to the ingress controller's LoadBalancer IP.
   - **Why it needs a rule:** inside the cluster, kube-proxy sends that traffic straight to the controller's Pods. Their IPs are private, so the policy allows them only by this namespace and these Pod labels.
-  - **Default:** community ingress-nginx's (`ingress-nginx`, `app.kubernetes.io/component: controller`).
+  - **Default:** the F5 NGINX chart's (`nginx-ingress`, `app.kubernetes.io/name: nginx-ingress`).
   - **Another controller:** set its namespace and its Pods' labels (`kubectl -n <ns> get pods --show-labels`), and set an unwanted default label to `null`, since Helm merges maps.
   - **If it's wrong:** every request a Workspace makes to Magda times out, and the Workspace page reports that skills couldn't be checked.
 - **`runtime.storage.storageClassName`.** The default class `standard-rwo` (PD CSI, `WaitForFirstConsumer`, reclaim `Delete`) works. Zonal disks pin a Workspace to its zone.
 
-The rest is in the main guide: [Helm configuration](../agent-workspace-deployment.md#helm-configuration-and-chart-hierarchy), the LLM backend (see [Claude on AWS Bedrock](./aws-bedrock-claude.md) for that provider) and [LLM access](../agent-workspace-deployment.md#llm-access-profiles-and-usage).
+The ingress chart's values are in the [F5 guide](./f5-nginx-ingress.md#magda-values). The rest is in the main guide: [Helm configuration](../agent-workspace-deployment.md#helm-configuration-and-chart-hierarchy), the LLM backend (see [Claude on AWS Bedrock](./aws-bedrock-claude.md) for that provider) and [LLM access](../agent-workspace-deployment.md#llm-access-profiles-and-usage).
 
 ## 6. Check it
 

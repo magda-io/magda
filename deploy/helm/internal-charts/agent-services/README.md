@@ -18,8 +18,8 @@ Kubernetes: `>= 1.24.0-0`
 | global | object | `{}` | Global values are owned and defaulted by the parent `magda-core` chart. This chart requires `global.externalUrl`, `global.defaultAdminUserId`, `global.defaultDatasetBucket`, `global.llmServices` (the models) and `global.image` from its parent and fails rendering when a required value is absent. |
 | hardDeleteSeconds | int | `28800` |  |
 | idleSuspendSeconds | int | `1800` |  |
-| ingressController.namespace | string | `"ingress-nginx"` |  |
-| ingressController.podLabels."app.kubernetes.io/component" | string | `"controller"` |  |
+| ingressController.namespace | string | `"nginx-ingress"` | Namespace of the ingress controller's Pods. |
+| ingressController.podLabels | object | `{"app.kubernetes.io/name":"nginx-ingress"}` | Labels that select the ingress controller's Pods. |
 | kasValidation.enabled | bool | `true` |  |
 | kasValidation.image.pullPolicy | string | `"IfNotPresent"` |  |
 | kasValidation.image.repository | string | `"alpine/k8s"` |  |
