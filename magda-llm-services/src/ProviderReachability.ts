@@ -62,7 +62,10 @@ export function parseProviderEndpoints(
 export interface ProviderReachabilityOptions {
     /** How long a connection attempt may take (default 3 seconds). */
     connectTimeoutMs?: number;
-    /** How long a successful check is trusted (default 30 seconds). */
+    /**
+     * How long a successful check is trusted (default 5 seconds): requests in
+     * that time after the server stops still take LiteLLM's slow failure.
+     */
     upTtlMs?: number;
     /** How long a failed check is trusted (default 5 seconds). */
     downTtlMs?: number;
@@ -72,9 +75,10 @@ export interface ProviderReachabilityOptions {
  * Checks, before a request is forwarded, that its model's provider accepts a
  * TCP connection. Without it, a request to a server that is off fails only
  * after LiteLLM's retries and connection timeouts (minutes), with a message
- * that doesn't say what happened (#4027). Results are cached, so a reachable
- * server costs one connection per `upTtlMs`, and concurrent requests share a
- * check.
+ * that doesn't say what happened (#4027). A connection shows the server is
+ * reachable, not that the model is ready: a server that answers with errors
+ * still gets LiteLLM's. Results are cached briefly, so a reachable server
+ * costs one connection per `upTtlMs`, and concurrent requests share a check.
  */
 export default class ProviderReachability {
     private readonly results = new Map<
@@ -91,7 +95,7 @@ export default class ProviderReachability {
         options: ProviderReachabilityOptions = {}
     ) {
         this.connectTimeoutMs = options.connectTimeoutMs ?? 3000;
-        this.upTtlMs = options.upTtlMs ?? 30_000;
+        this.upTtlMs = options.upTtlMs ?? 5000;
         this.downTtlMs = options.downTtlMs ?? 5000;
     }
 

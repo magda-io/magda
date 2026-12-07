@@ -292,6 +292,22 @@ describe("LLM Services when the model server can't be reached (#4027)", function
         }
     });
 
+    it("notices a server that stops once its last success has expired", async () => {
+        const model = await modelServer();
+        const { port } = model.server.address() as AddressInfo;
+        const reachability = new ProviderReachability(
+            new Map([[MODEL, { host: "127.0.0.1", port }]]),
+            { connectTimeoutMs: 300, upTtlMs: 100 }
+        );
+        assert.equal(await reachability.isReachable(MODEL), true);
+        await close(model.server);
+        // Within the success's short cache, still reported reachable...
+        assert.equal(await reachability.isReachable(MODEL), true);
+        await new Promise((resolve) => setTimeout(resolve, 150));
+        // ...then checked again.
+        assert.equal(await reachability.isReachable(MODEL), false);
+    });
+
     it("parses the endpoints from the environment", () => {
         assert.deepEqual(
             [
