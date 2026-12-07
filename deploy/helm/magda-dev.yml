@@ -110,9 +110,11 @@ magda:
             scriptSrc:
             - "'self'"
             - https://*.googletagmanager.com
-            # the following two domains are for downloading Magda UI plugins from github release
+            # the following domains are for downloading Magda UI plugins from github release
+            # (GitHub now redirects release downloads to release-assets.githubusercontent.com)
             - github.com
             - objects.githubusercontent.com
+            - release-assets.githubusercontent.com
             imgSrc:
             - "'self'"
             - "data:"
