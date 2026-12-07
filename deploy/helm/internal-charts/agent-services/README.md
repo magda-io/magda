@@ -40,12 +40,11 @@ Kubernetes: `>= 1.24.0-0`
 | model.reasoningEffort | string | `null` (the model entry's) | The model's reasoning effort for the Workspace's main turns: a level the model declares. Empty or unset (`null`): the model entry's `reasoningEffort`. |
 | reconcileIntervalSeconds | int | `30` |  |
 | registryApiUrl | string | `"http://registry-api/v0"` |  |
-| runtime.deniedCidrs | list | `[]` | Additional public destinations denied by the broad public egress rule, such as a GKE public control-plane endpoint (/32). |
+| runtime.deniedCidrs | list | `[]` | Destinations excluded from the broad public egress rule, which otherwise allows any address outside the private ranges: e.g. a public control-plane endpoint (/32), the nodes' own addresses or an internal network that uses public-range addresses. Don't add the Service ClusterIP range. |
 | runtime.dshVersion | string | `"0.2.1-alpha.1"` |  |
-| runtime.externalPrivateCidrs | list | `[]` |  |
-| runtime.externalPrivatePorts[0] | int | `80` |  |
-| runtime.externalPrivatePorts[1] | int | `443` |  |
-| runtime.hostAliases | list | `[]` |  |
+| runtime.externalPrivateCidrs | list | `[]` | Private-range destinations (CIDRs) Workspaces may reach, on `externalPrivatePorts`: e.g. the ingress controller Service's ClusterIP (/32) used in `hostAliases`, or an internal package mirror. The broad public egress rule excludes private ranges. |
+| runtime.externalPrivatePorts | list | `[80,443]` | TCP ports allowed to every `externalPrivateCidrs` entry. |
+| runtime.hostAliases | list | `[]` | `/etc/hosts` entries for Workspace Pods (`hostAliases`), e.g. the site's hostname mapped to the ingress controller Service's ClusterIP, so Workspaces reach the site inside the cluster. A running Workspace keeps the entries it started with until it is suspended and resumed. |
 | runtime.image.name | string | `"magda-agent-runtime"` |  |
 | runtime.image.pullPolicy | string | `""` | Empty uses `global.image.pullPolicy`, then `IfNotPresent`. Warm Sandboxes keep the image they started with; see the deployment guide's operational notes. |
 | runtime.image.tag | string | `""` |  |
@@ -59,8 +58,8 @@ Kubernetes: `>= 1.24.0-0`
 | runtime.resources.requests.memory | string | `"384Mi"` |  |
 | runtime.storage.size | string | `"10Gi"` | Default per-user PVC capacity. Existing PVCs are not resized automatically. |
 | runtime.storage.storageClassName | string | `""` |  |
-| runtime.trustedCaSecret.key | string | `"ca.crt"` |  |
-| runtime.trustedCaSecret.name | string | `""` |  |
+| runtime.trustedCaSecret.key | string | `"ca.crt"` | Key of the PEM CA certificate in that Secret. |
+| runtime.trustedCaSecret.name | string | `""` | Secret in the Sandbox namespace holding a CA certificate that the Workspace's Node processes (DSH, `mgd`) trust besides the public CAs, for a site whose certificate isn't publicly trusted. Empty: none. |
 | runtimeClasses.gvisor | string | `"gvisor"` |  |
 | runtimeClasses.kata | string | `"kata"` |  |
 | runtimeIdleTimeoutSeconds | int | `1800` | How long, in seconds, the Manager waits for a Workspace's runtime to send anything (a response, or more of one) before it ends the request and answers 504. Some runtime commands answer only when their work is done: the Compact command (`/compact`) waits for the model to write the summary, which takes minutes on a slow local model. An SSE stream is exempt once it has started. |
