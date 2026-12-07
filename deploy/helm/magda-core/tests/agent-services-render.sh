@@ -1073,6 +1073,18 @@ render "$tmp/pull-own.yaml" magda test "${pull_policy_args[@]}" \
     --set llm-services.image.pullPolicy=Never
 [[ "$(pull_policies "$tmp/pull-own.yaml" | tr '\n' ' ')" == '"Never" "IfNotPresent" "Never" ' ]]
 
+# LLM Services rolls out like the other Magda Deployments: its
+# maxUnavailable is global.rollingUpdate.maxUnavailable. With 1, `helm upgrade
+# --wait` doesn't wait for its readiness, which needs the `llm` database that
+# the post-upgrade migrator creates.
+llm_max_unavailable() {
+    resource_document Deployment llm-services "$1" | sed -n 's/^ *maxUnavailable: //p'
+}
+[[ "$(llm_max_unavailable "$tmp/pull-default.yaml")" == 0 ]]
+render "$tmp/llm-rolling-update.yaml" magda test "${pull_policy_args[@]}" \
+    --set global.rollingUpdate.maxUnavailable=1
+[[ "$(llm_max_unavailable "$tmp/llm-rolling-update.yaml")" == 1 ]]
+
 # Other annotations are unchanged by the Workspace flag.
 diff <(ingress_annotations "$tmp/ingress-disabled.yaml") \
     <(ingress_annotations "$tmp/ingress-enabled.yaml" | grep -v 'proxy-read-timeout\|proxy-send-timeout')
