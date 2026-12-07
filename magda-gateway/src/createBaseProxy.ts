@@ -253,6 +253,19 @@ export default function createBaseProxy(
             // when incoming request specifically ask for a no-cache response
             // we set the following header to make sure not only CDN will not cache it but also web browser will not cache it
             const noCacheHeaders = getNoCacheHeaders();
+            // Keep the upstream's no-transform: a response that sends pieces
+            // at intervals (keepalives, model streams) relies on it to stop
+            // compression, ours included, from holding them back (#4034).
+            const upstreamCacheControl = getHeaderValue(
+                proxyRes.headers,
+                "Cache-Control"
+            );
+            if (
+                typeof upstreamCacheControl === "string" &&
+                /(^|,)\s*no-transform\s*(,|$)/i.test(upstreamCacheControl)
+            ) {
+                noCacheHeaders["Cache-Control"] += ", no-transform";
+            }
             (Object.keys(noCacheHeaders) as Array<
                 keyof typeof noCacheHeaders
             >).forEach((headerName) =>
