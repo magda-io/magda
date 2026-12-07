@@ -227,6 +227,10 @@ expect_model "$tmp/qwen-defaults.yaml" 'eq(m.qwenLocal, {dialect: "omlx", thinki
 if resource_document ConfigMap litellm-config "$tmp/qwen-defaults.yaml" | grep -qi 'qwenLocal\|thinking'; then refuted $LINENO; fi
 # LiteLLM's keepalive while a local model reads a long prompt is a route parameter.
 resource_document ConfigMap litellm-config "$tmp/qwen-defaults.yaml" | grep -Fq '"keepalive_seconds": 15'
+# LLM Services checks that a route's api_base accepts connections before it
+# forwards a request, so a model server that is off is reported at once (#4027).
+resource_document Deployment llm-services "$tmp/qwen-defaults.yaml" |
+    grep -Fq 'name: MODEL_PROVIDER_ENDPOINTS, value: "{\"magda-agent-default\":\"http://omlx.test:8000/v1\"}"'
 render "$tmp/qwen-custom.yaml" magda test "${qwen_args[@]}" \
     --set global.llmServices.defaultModel.maxTokens=32768 \
     --set-json 'global.llmServices.defaultModel.qwenLocal={"dialect":"llamacpp","thinkingBudgets":{"xhigh":16384},"compactThresholdPct":65,"summaryMaxTokens":16384,"summarize":{"images":"keep","keepTurns":1000,"toolChars":0,"capRatio":1.5}}'
@@ -669,6 +673,24 @@ expect_model "$tmp/provider-params.yaml" '!("providerParams" in m) && !("provide
 [[ "$(grep -c 'aws_region_name' "$tmp/provider-params.yaml")" == 1 ]]
 # Unset, a route has no extra parameters.
 if resource_document ConfigMap litellm-config "$tmp/model-default.yaml" | grep -q 'aws_region_name'; then refuted $LINENO; fi
+# Without an api_base, a model isn't checked.
+resource_document Deployment llm-services "$tmp/model-default.yaml" |
+    grep -Fq 'name: MODEL_PROVIDER_ENDPOINTS, value: "{}"'
+# The check's timings, and turning it off.
+for expected in \
+    'name: PROVIDER_CHECK_CONNECT_TIMEOUT_SECONDS, value: "3"' \
+    'name: PROVIDER_CHECK_REACHABLE_CACHE_SECONDS, value: "5"' \
+    'name: PROVIDER_CHECK_UNREACHABLE_CACHE_SECONDS, value: "5"'; do
+    resource_document Deployment llm-services "$tmp/model-default.yaml" | grep -Fq "$expected"
+done
+render "$tmp/provider-check-off.yaml" magda test "${qwen_args[@]}" \
+    --set-json 'global.llmServices.defaultModel.providerParams={"api_base":"http://omlx.test:8000/v1"}' \
+    --set llm-services.providerCheck.enabled=false \
+    --set llm-services.providerCheck.reachableCacheSeconds=30
+resource_document Deployment llm-services "$tmp/provider-check-off.yaml" |
+    grep -Fq 'name: MODEL_PROVIDER_ENDPOINTS, value: "{}"'
+resource_document Deployment llm-services "$tmp/provider-check-off.yaml" |
+    grep -Fq 'name: PROVIDER_CHECK_REACHABLE_CACHE_SECONDS, value: "30"'
 # Additional models carry their own.
 render "$tmp/provider-params-additional.yaml" magda test "${model_args[@]}" \
     --set-json 'global.llmServices.additionalModels=[{"alias":"magda-bedrock","providerModel":"bedrock/au.anthropic.claude-opus-5-5","providerParams":{"aws_region_name":"ap-southeast-2"},"contextWindow":1000000,"maxTokens":128000}]'
@@ -800,6 +822,8 @@ render "$tmp/external-multi-model.yaml" magda test \
 if grep -q 'Source: magda-core/charts/llm-services/charts/litellm/' "$tmp/external-multi-model.yaml"; then refuted $LINENO; fi
 expect_model "$tmp/external-multi-model.yaml" 'm.alias === "external-agent"'
 grep -Fq 'name: ALLOWED_MODELS, value: "[\"external-agent\",\"other-model\"]"' "$tmp/external-multi-model.yaml"
+# An external backend's models aren't checked: their addresses aren't known.
+grep -Fq 'name: MODEL_PROVIDER_ENDPOINTS, value: "{}"' "$tmp/external-multi-model.yaml"
 # A minimal entry gets the defaults: text only, the default levels, and no
 # effort for main turns, titles or compaction.
 render "$tmp/minimal-entry.yaml" magda test "${model_args[@]}" \
