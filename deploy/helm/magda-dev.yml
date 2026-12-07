@@ -12,6 +12,32 @@ global:
   enablePriorityClass: true
   defaultContactEmail: "magda-test@googlegroups.com"
   enableMultiTenants: false
+  # Agent Workspace with a Qwen model served by oMLX (#3997). Users get it only
+  # through access an administrator grants (an LLM access profile and the
+  # Agent Workspace role). The model server's address (`providerParams.api_base`)
+  # and the site's network settings for Workspaces are deployment-private: the
+  # deploy job adds them from the MAGDA_DEV_PRIVATE_VALUES values file.
+  agentWorkspace:
+    enabled: true
+  llmServices:
+    enabled: true
+    defaultModel:
+      displayName: Qwen3.8 27B
+      providerModel: openai/Qwen3.8-27B-oQ8e-mtp
+      providerParams:
+        # LiteLLM keepalives while the model reads a long prompt (#3998, #4000).
+        keepalive_seconds: 15
+      contextWindow: 131072
+      maxTokens: 20480
+      imageInput: false
+      reasoningEfforts: {"off": none, low: low, medium: medium, xhigh: xhigh}
+      reasoningEffort: medium
+      qwenLocal:
+        dialect: omlx
+        # Compaction summaries read mostly from oMLX's prompt cache (#4000).
+        summarize:
+          keepTurns: 1000
+          toolChars: 0
 
 tags:
   all: true
@@ -47,6 +73,16 @@ magda:
         - dev.magda.io
         - "*.dev.magda.io"
 
+    agent-services:
+      warmPool:
+        type: gvisor
+        size: 1
+    llm-services:
+      litellm:
+        # The oMLX server's API key, created by hand in the release namespace.
+        providerSecret:
+          name: litellm-provider
+          key: api-key
     gateway:
       enableCkanRedirection: false
       enableAuthEndpoint: true

@@ -1045,7 +1045,14 @@ Deploy Main Branch To Dev:
     - echo "$KUBECTL_CONFIG" > kubectlconfig.yaml
     - export KUBECONFIG=kubectlconfig.yaml
     - kubectl create secret docker-registry regcred --namespace default --docker-server=registry.gitlab.com --docker-username=magdabot --docker-password=$GITLAB_DOCKER_PASSWORD --docker-email=contact@magda.io --dry-run=client -o json | kubectl apply --namespace default -f -
-    - helm upgrade magda deploy/helm/local-deployment --install --recreate-pods -f deploy/helm/magda-dev.yml --timeout 3600m --wait
+    # The site's private values (the model server's address and the Agent
+    # Workspace network settings), kept out of the repository: a File variable.
+    - |
+      if [ -z "${MAGDA_DEV_PRIVATE_VALUES:-}" ] || [ ! -s "$MAGDA_DEV_PRIVATE_VALUES" ]; then
+        echo "Set the MAGDA_DEV_PRIVATE_VALUES File variable: magda-dev.yml needs the site's private values."
+        exit 1
+      fi
+    - helm upgrade magda deploy/helm/local-deployment --install --recreate-pods -f deploy/helm/magda-dev.yml -f "$MAGDA_DEV_PRIVATE_VALUES" --timeout 3600m --wait
 
 pre-release:check-release-version:
   stage: pre-release
