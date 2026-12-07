@@ -1,5 +1,5 @@
 # Alpha reference values for the partially qualified GKE Standard + GKE
-# Sandbox/gVisor + community ingress-nginx + regional L4 passthrough NLB path.
+# Sandbox/gVisor + F5 NGINX Ingress Controller path.
 #
 # Values shape: direct `magda-core` chart. Apply as-is to a `magda-core`
 # release. When `magda-core` is a dependency of a parent chart, keep `global`
@@ -10,7 +10,7 @@
 #
 # Not production-qualified: separate NetworkPolicy enforcement, IAM/Workload
 # Identity and provider qualification (#3848) must pass first.
-# These values do not install KAS, a gVisor node pool, ingress-nginx/NLB,
+# These values do not install KAS, a gVisor node pool, the ingress controller,
 # NetworkPolicy enforcement, certificates, provider secrets, or Google IAM
 # policy. Complete the GKE qualification gate in the deployment guide before
 # enabling Agent Workspace for untrusted workloads.
@@ -41,11 +41,12 @@ agent-services:
       # selected and requalified explicitly.
       storageClassName: standard-rwo
   # These selectors are part of Sandbox egress policy and must exactly match
-  # the separately installed community ingress-nginx controller Pods.
+  # the separately installed F5 NGINX Ingress Controller Pods (the chart
+  # default: Helm chart nginx-stable/nginx-ingress in namespace nginx-ingress).
   ingressController:
-    namespace: ingress-nginx
+    namespace: nginx-ingress
     podLabels:
-      app.kubernetes.io/component: controller
+      app.kubernetes.io/name: nginx-ingress
 
 llm-services:
   # Bundled static LiteLLM. Create the provider Secret named
@@ -54,13 +55,15 @@ llm-services:
   litellm:
     enabled: true
 
-# The PoC transport evidence used community ingress-nginx behind an L4
-# passthrough NLB. Install a uniquely named class separately and verify its
-# spec.controller is k8s.io/ingress-nginx; a class named `nginx` may instead be
-# owned by the incompatible F5 controller. Native GCE L7 is not qualified.
+# The F5 NGINX Ingress Controller, installed separately as in
+# docs/docs/agent-workspace-deployment/f5-nginx-ingress.md. Verify the class's
+# spec.controller is nginx.org/ingress-controller: community ingress-nginx also
+# uses the name `nginx`. The Workspace routes get 3600 s timeouts, so quiet DSH
+# sockets outlast nginx's 60 s default; DSH must still reconnect after a
+# controller restart. Native GCE L7 is not qualified.
 ingress:
-  ingressClass: magda-agent-nginx
-  # These prevent nginx's default timeout from closing quiet DSH sockets after
-  # about 60 seconds. DSH must still reconnect after controller reload/drain.
-  proxyReadTimeout: 3600
-  proxySendTimeout: 3600
+  controller: f5-nginx
+  ingressClass: nginx
+  # Needs the controller's controller.enableSnippets; streams Workspace uploads.
+  f5Nginx:
+    enableSnippets: true

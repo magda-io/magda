@@ -11,7 +11,7 @@ composable into `magda` or another parent chart.
 Platform and provider guides, from deployments beyond the reference profile:
 
 - [Agent Workspace on GKE](./agent-workspace-deployment/gke.md): the gVisor node pool, NetworkPolicy enforcement (including Calico on an existing cluster), Kubernetes Agent Sandbox, the cluster-dependent chart values, and the checks to run.
-- [Agent Workspace with the F5 NGINX Ingress Controller](./agent-workspace-deployment/f5-nginx-ingress.md): mergeable Ingresses with WebSocket, unbuffered streaming and upload settings, and the network policy's ingress-controller selector.
+- [The F5 NGINX Ingress Controller](./agent-workspace-deployment/f5-nginx-ingress.md): the reference ingress controller. Its settings, the ingress chart's values and what it renders for the Workspace's routes, the network policy's ingress-controller selector, and moving an install off community ingress-nginx.
 - [Claude on AWS Bedrock](./agent-workspace-deployment/aws-bedrock-claude.md): the Bedrock API key, inference profiles and region, and the model entry for Claude's adaptive thinking.
 
 ## Helm configuration and chart hierarchy
@@ -1030,6 +1030,11 @@ compatibility improvements.
 ### Prerequisites
 
 1. A Kubernetes cluster with an ingress controller and a working Magda release.
+   Magda's ingress chart targets the F5 NGINX Ingress Controller by default
+   (`ingress.controller: f5-nginx`); see the
+   [F5 NGINX guide](./agent-workspace-deployment/f5-nginx-ingress.md) for the
+   controller settings the Workspace needs, and for moving an install off the
+   retired community ingress-nginx controller.
 2. Kubernetes Agent Sandbox v1.0.4 installed cluster-wide:
 
    ```sh
@@ -1152,23 +1157,48 @@ Minikube. For each required local image:
 minikube -p <profile> image load localhost:5000/<image>:latest
 ```
 
+The profile expects the F5 NGINX Ingress Controller on the Minikube node's
+ports 80 and 443, with IngressClass `nginx`, snippets enabled (the upload route
+streams) and a self-signed `magda.test` certificate as its wildcard certificate
+(the profile's Ingress uses `useDefaultCertificate`). Don't enable Minikube's
+`ingress` addon: it installs the retired community ingress-nginx on the same
+ports (`minikube addons disable ingress` if it's on).
+
+```sh
+kubectl create namespace nginx-ingress --dry-run=client -o yaml | kubectl apply -f -
+openssl req -x509 -newkey rsa:2048 -nodes -days 365 -subj /CN=magda.test \
+  -addext subjectAltName=DNS:magda.test \
+  -keyout /tmp/magda-test.key -out /tmp/magda-test.crt
+kubectl -n nginx-ingress create secret tls magda-test-tls \
+  --cert=/tmp/magda-test.crt --key=/tmp/magda-test.key \
+  --dry-run=client -o yaml | kubectl apply -f -
+helm repo add nginx-stable https://helm.nginx.com/stable
+helm upgrade --install nginx-ingress nginx-stable/nginx-ingress \
+  --namespace nginx-ingress --version 2.9.1 \
+  --set controller.enableSnippets=true \
+  --set controller.hostPort.enable=true \
+  --set controller.service.type=NodePort \
+  --set controller.wildcardTLS.secret=nginx-ingress/magda-test-tls \
+  --wait
+```
+
 Create the Sandbox namespace and trust the local ingress certificate:
 
 ```sh
 kubectl create namespace magda-agent --dry-run=client -o yaml | kubectl apply -f -
-INGRESS_IP=$(kubectl -n ingress-nginx get svc ingress-nginx-controller \
+INGRESS_IP=$(kubectl -n nginx-ingress get svc nginx-ingress-controller \
   -o jsonpath='{.spec.clusterIP}')
-kubectl -n ingress-nginx get secret magda-test-tls \
+kubectl -n nginx-ingress get secret magda-test-tls \
   -o jsonpath='{.data.tls\.crt}' | base64 --decode >/tmp/magda-agent-ca.crt
 kubectl -n magda-agent create secret generic magda-agent-trusted-ca \
   --from-file=ca.crt=/tmp/magda-agent-ca.crt \
   --dry-run=client -o yaml | kubectl apply -f -
 ```
 
-If the Ingress uses its controller's default TLS certificate, ensure it serves
-this same certificate before proceeding; otherwise explicitly configure the
-Ingress TLS Secret in the Magda release namespace. A copied certificate is not
-trustworthy when the controller still serves its generated fake certificate.
+The copied certificate must be the one the controller serves for `magda.test`:
+F5 refuses TLS for a host whose Ingress has no Secret unless it has a wildcard
+certificate. Alternatively, configure the Ingress TLS Secret in the Magda
+release namespace.
 
 Generate the cluster-specific override using the **umbrella nesting**. Do not
 commit the ephemeral Service IP:
@@ -1328,9 +1358,9 @@ controller got wrong ([GKE qualification investigation](../investigations/v8-age
 - **Point `agent-services.ingressController` at your controller.** A Sandbox
   reaches Magda through the external URL, which kube-proxy sends straight to the
   controller's Pods; the policy allows them only by this namespace and these
-  Pod labels, which default to community ingress-nginx's. For another
-  controller, set its namespace and labels (set an unwanted default label to
-  `null`, since Helm merges maps). The authoritative intended matrix is in
+  Pod labels, which default to the F5 NGINX chart's (namespace `nginx-ingress`,
+  `app.kubernetes.io/name: nginx-ingress`). For another namespace or
+  controller, set its namespace and labels, which replace the default labels. The authoritative intended matrix is in
 `agent-services/templates/runtime.yaml`; the executable procedure is in the
 Agent Workspace end-to-end test document.
 
@@ -1359,54 +1389,38 @@ Metadata-server blocking through NetworkPolicy remains unverified until tested o
 an enforcing GKE dataplane. If the identity has unintended permissions or the
 required isolation cannot be established, do not enable Agent Workspace.
 
-#### ingress-nginx, IngressClass and external NLB
+#### Ingress controller, IngressClass and external load balancer
 
-Install the controller separately with a unique class and verify ownership:
-
-```yaml
-controller:
-  ingressClass: magda-agent-nginx
-  ingressClassResource:
-    name: magda-agent-nginx
-    controllerValue: k8s.io/ingress-nginx
-  service:
-    type: LoadBalancer
-    externalTrafficPolicy: Local
-    annotations:
-      cloud.google.com/l4-rbs: "enabled"
-    loadBalancerSourceRanges: ["<approved-cidr>"]
-```
+Use the F5 NGINX Ingress Controller with Magda's ingress chart, as the
+[F5 NGINX guide](./agent-workspace-deployment/f5-nginx-ingress.md) describes:
+two replicas with a PDB and a `preStop` sleep, snippets for the streaming upload
+route, and `agent-services.ingressController` matching its Pods. Check which
+controller owns the class you name in `ingress.ingressClass`:
 
 ```sh
-kubectl get ingressclass magda-agent-nginx \
-  -o jsonpath='{.spec.controller}{"\n"}'
+kubectl get ingressclass <class> -o jsonpath='{.spec.controller}{"\n"}'
 ```
 
-The result must be `k8s.io/ingress-nginx`. Do not assume a class named `nginx` is
-community ingress-nginx: the #3852 cluster's class with that name belonged to the
-F5 controller (`nginx.org/ingress-controller`), which does not consume community
-annotations. Set `cloud.google.com/l4-rbs: enabled` when creating the controller
-Service; adding it later does not migrate a legacy target-pool load balancer.
+The result must be `nginx.org/ingress-controller`. Don't assume a class named
+`nginx` is F5's: community ingress-nginx also uses that name, and with
+`k8s.io/ingress-nginx` the chart's F5 Ingresses get none of their settings.
 
-Verify in GCP that the external forwarding rule is regional EXTERNAL TCP on ports
-80/443, targets a regional TCP backend service using GCE_VM_IP NEGs, and has no
-URL map or target HTTP(S) proxy. TLS terminates in ingress-nginx. Native GCE L7
-Ingress/BackendConfig and Gateway API remain outside this alpha profile.
+The GKE runs used one `LoadBalancer` Service with TLS at the controller. An L4
+passthrough NLB (`cloud.google.com/l4-rbs: "enabled"`, set when the Service is
+created; adding it later doesn't migrate a legacy target-pool load balancer)
+has no HTTP timeout of its own; the chart's 3600 s timeouts on the Workspace
+routes keep quiet DSH sockets open past nginx's 60 s default. Test a quiet
+socket beyond 60 seconds and the selected operational window, streaming, and
+browser reconnect after Gateway/Manager restart and a controller reload; DSH
+must reconnect after a controller restart. Native GCE L7 Ingress/BackendConfig
+and Gateway API remain outside this alpha profile.
 
-Set `ingress.proxyReadTimeout` and `proxySendTimeout` to 3600. The NLB has no HTTP
-timeout, but nginx defaults close quiet sockets after about 60 seconds. Test a
-quiet socket beyond 60 seconds and the selected operational window, streaming,
-and browser reconnect after Gateway/Manager restart. A controller config reload
-can close existing sockets at `worker-shutdown-timeout` (240 seconds by default)
-without a WebSocket close frame; DSH must reconnect. Shared-controller changes
-can therefore interrupt sessions.
-
-> **Controller lifecycle warning:** community ingress-nginx v1.15.1/chart 4.15.1
-> was its final release in March 2026 and receives no future fixes. Its GKE PoC
-> evidence remains useful only as a frozen alpha path. New production adoption
-> requires explicit risk acceptance and a time-bound migration plan. Any
-> successor controller requires fresh WSS, timeout, reload, and NetworkPolicy
-> qualification; F5 NGINX is not a drop-in replacement.
+> **Community ingress-nginx is retired.** Its final release, v1.15.1/chart
+> 4.15.1 (March 2026), receives no future fixes. The PoC evidence above for it
+> stays useful only as a frozen alpha path; `ingress.controller: ingress-nginx`
+> keeps the chart's ingress-nginx rendering for installs that haven't moved yet.
+> Move with the guide's
+> [migration steps](./agent-workspace-deployment/f5-nginx-ingress.md#move-an-existing-install-from-ingress-nginx).
 
 #### Persistent storage
 

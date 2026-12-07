@@ -1,0 +1,28 @@
+# Values for the F5 NGINX Ingress Controller (Helm chart nginx-stable/nginx-ingress)
+# in front of Magda's ingress chart (`ingress.controller: f5-nginx`). See
+# docs/docs/agent-workspace-deployment/f5-nginx-ingress.md.
+controller:
+  ingressClass:
+    # Magda's `ingress.ingressClass`.
+    name: nginx
+  # Lets the Agent Workspace upload route stream (Magda's
+  # `ingress.f5Nginx.enableSnippets`). Snippets let anyone who can write
+  # Ingresses add raw nginx configuration.
+  enableSnippets: true
+  # Two replicas, a PDB, and a preStop sleep so a terminating Pod keeps serving
+  # while it leaves the Service's endpoints.
+  replicaCount: 2
+  podDisruptionBudget:
+    enabled: true
+    minAvailable: 1
+  lifecycle:
+    preStop:
+      exec:
+        command: ["sleep", "15"]
+  minReadySeconds: 10
+  service:
+    type: LoadBalancer
+  # With Magda's `ingress.useDefaultCertificate: true`, the certificate F5 serves
+  # for Magda's host: `<namespace>/<secret>`.
+  # wildcardTLS:
+  #   secret: nginx-ingress/magda-tls

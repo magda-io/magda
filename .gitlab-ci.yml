@@ -634,6 +634,11 @@ buildtest:helm-charts:
     - echo "chart assertions - Agent Workspace Minikube and GKE deployment profiles"
     - bash deploy/helm/magda-core/tests/agent-workspace-profiles.sh
 
+    # The F5 NGINX rendering of the ingress chart (#4023): mergeable Ingresses
+    # whose nginx.org/* annotations F5 silently ignores when misspelled.
+    - echo "chart assertions - F5 NGINX ingress rendering"
+    - bash deploy/helm/magda-core/tests/ingress-render.sh
+
     - echo "chart assertions - plugin compatibility handshake"
     - bash deploy/helm/magda-core/tests/compatibility-check.sh
 

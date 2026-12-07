@@ -990,22 +990,22 @@ gateway_config_json "$tmp/request-timeouts-override.yaml" >"$tmp/gateway-request
 resource_document Deployment gateway "$tmp/request-timeouts-override.yaml" | grep -Fq '"--requestTimeout", "0",'
 resource_document Deployment gateway "$tmp/request-timeouts-override.yaml" | grep -Fq '"--earlyRejectionLingerSeconds", "10",'
 
-# #3847: ingress-nginx WebSocket timeouts.
+# #3847: ingress-nginx WebSocket timeouts. F5 NGINX: ingress-render.sh.
 ingress_annotations() {
     resource_document Ingress ingress "$1" | sed -n '/^  annotations:$/,/^  [a-z]/p'
 }
-render "$tmp/ingress-disabled.yaml" magda test --set tags.ingress=true
-render "$tmp/ingress-llm-only.yaml" magda test --set tags.ingress=true \
+render "$tmp/ingress-disabled.yaml" magda test --set tags.ingress=true --set ingress.controller=ingress-nginx
+render "$tmp/ingress-llm-only.yaml" magda test --set tags.ingress=true --set ingress.controller=ingress-nginx \
     --set global.llmServices.enabled=true
-render "$tmp/ingress-enabled.yaml" magda test --set tags.ingress=true \
+render "$tmp/ingress-enabled.yaml" magda test --set tags.ingress=true --set ingress.controller=ingress-nginx \
     --set global.agentWorkspace.enabled=true \
     --set global.llmServices.enabled=true
-render "$tmp/ingress-override.yaml" magda test --set tags.ingress=true \
+render "$tmp/ingress-override.yaml" magda test --set tags.ingress=true --set ingress.controller=ingress-nginx \
     --set global.agentWorkspace.enabled=true \
     --set global.llmServices.enabled=true \
     --set ingress.proxyReadTimeout=7200 \
     --set ingress.proxySendTimeout=1800
-render "$tmp/ingress-disabled-explicit.yaml" magda test --set tags.ingress=true \
+render "$tmp/ingress-disabled-explicit.yaml" magda test --set tags.ingress=true --set ingress.controller=ingress-nginx \
     --set ingress.proxyReadTimeout=120
 for file in ingress-disabled ingress-llm-only; do
     [[ "$(count_kind Ingress "$tmp/$file.yaml")" == 1 ]]
@@ -1032,7 +1032,7 @@ upload_ingress "$tmp/ingress-enabled.yaml" | grep -qx '    nginx.ingress.kuberne
 upload_ingress "$tmp/ingress-enabled.yaml" | grep -qx '      - pathType: Exact'
 upload_ingress "$tmp/ingress-enabled.yaml" | grep -qx '        path: /api/v0/agent/runtime/api/session/uploadFileBinary'
 ingress_annotations "$tmp/ingress-enabled.yaml" | grep -qx '    nginx.ingress.kubernetes.io/proxy-body-size: "100M"'
-render "$tmp/ingress-upload-500m.yaml" magda test --set tags.ingress=true \
+render "$tmp/ingress-upload-500m.yaml" magda test --set tags.ingress=true --set ingress.controller=ingress-nginx \
     --set global.agentWorkspace.enabled=true \
     --set global.llmServices.enabled=true \
     --set global.agentWorkspace.maxUploadBytes=524288000
