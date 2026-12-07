@@ -938,8 +938,8 @@ small window or a high `compactThresholdPct`. The Workspace's Compact command
 (`/compact`) is a single request that answers only once the summary is
 written. Agent Manager waits up to `agent-services.runtimeIdleTimeoutSeconds`
 (default 1800, 30 minutes) for it. If the Workspace hasn't answered within
-15 seconds, Agent Manager starts the answer and sends a space every 15
-seconds until it has (#4034), so a proxy in front of MAGDA that ends requests
+15 seconds (`agent-services.runtimeCommandKeepaliveSeconds`), Agent Manager
+starts the answer and sends a space at that interval until it has (#4034), so a proxy in front of MAGDA that ends requests
 sending nothing for a minute or two doesn't cut the command off. A proxy that
 limits a request's total time must still allow as long as the summary takes.
 Automatic compaction runs inside a turn and isn't affected.

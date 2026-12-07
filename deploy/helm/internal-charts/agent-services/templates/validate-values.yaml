@@ -36,7 +36,8 @@
     "skillArchive.maxPathLength" .Values.skillArchive.maxPathLength
     "skillArchive.maxNestingDepth" .Values.skillArchive.maxNestingDepth
     "skillArchive.maxMarkdownBytes" .Values.skillArchive.maxMarkdownBytes
-    "runtimeIdleTimeoutSeconds" .Values.runtimeIdleTimeoutSeconds -}}
+    "runtimeIdleTimeoutSeconds" .Values.runtimeIdleTimeoutSeconds
+    "runtimeCommandKeepaliveSeconds" .Values.runtimeCommandKeepaliveSeconds -}}
 {{- $kind := kindOf $value -}}
 {{- if not (has $kind (list "int" "int64" "float64")) -}}
 {{- fail (printf "agent-services.%s must be a positive integer; got %v (%s)" $name $value $kind) -}}
