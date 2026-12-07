@@ -34,6 +34,9 @@ magda:
       data.act.gov.au: 30
   magda-core:
     ingress:
+      # This site's cluster still runs community ingress-nginx (#3997 moves it
+      # to F5 NGINX, the chart's default since v8).
+      controller: ingress-nginx
       hostname: dev.magda.io
       ingressClass: nginx
       enableTls: true

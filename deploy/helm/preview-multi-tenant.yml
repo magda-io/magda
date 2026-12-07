@@ -23,6 +23,9 @@ magda:
       createCRD: false
   magda-core:
     ingress:
+      # This site's cluster still runs community ingress-nginx (#3997 moves it
+      # to F5 NGINX, the chart's default since v8).
+      controller: ingress-nginx
       ingressClass: nginx
       enableTls: true
       useDefaultCertificate: true
