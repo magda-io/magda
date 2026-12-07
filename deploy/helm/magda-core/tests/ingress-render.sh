@@ -5,6 +5,7 @@
 set -euo pipefail
 
 chart="$(cd "$(dirname "$0")/.." && pwd)"
+helm_root="$(dirname "$chart")"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
@@ -79,9 +80,15 @@ expect_annotations ingress-main "$tmp/default.yaml" <<'EOF'
     nginx.org/proxy-buffering: "false"
 EOF
 master="$(resource_document Ingress ingress "$tmp/default.yaml")"
-# The master holds the host, and no paths; no class means the cluster default.
+# The master holds the host, and no paths.
 grep -qx '  - host: "magda.example.com"' <<<"$master"
-if grep -q 'http:\|paths:\|ingressClassName\|tls:' <<<"$master"; then refuted $LINENO; fi
+if grep -q 'http:\|paths:\|tls:' <<<"$master"; then refuted $LINENO; fi
+# F5 ignores Ingresses without a class, so every one names the class F5's chart
+# creates by default, which the reference controller values keep.
+[[ "$(grep -c '^  ingressClassName: "nginx"$' "$tmp/default.yaml")" == 2 ]]
+f5_class="$(awk '/^  ingressClass:$/ { found = 1; next } found && /^    name:/ { print $2; exit }' \
+    "$helm_root/nginx-ingress-controller/f5-nginx-values.yaml")"
+[[ "$f5_class" == nginx ]]
 main="$(resource_document Ingress ingress-main "$tmp/default.yaml")"
 grep -qx '  - host: "magda.example.com"' <<<"$main"
 grep -qx '      - pathType: Prefix' <<<"$main"
@@ -108,7 +115,7 @@ resource_document Ingress ingress-llm "$tmp/llm.yaml" | grep -qx '        path: 
 render "$tmp/workspace.yaml" \
     --set global.agentWorkspace.enabled=true \
     --set global.llmServices.enabled=true \
-    --set ingress.ingressClass=nginx \
+    --set ingress.ingressClass=nginx-f5 \
     --set ingress.enableTls=true
 [[ "$(ingress_names "$tmp/workspace.yaml")" == "ingress ingress-agent ingress-agent-upload ingress-llm ingress-main " ]]
 # `/` keeps nginx's default timeouts: the Workspace routes have their own.
@@ -142,7 +149,7 @@ upload="$(resource_document Ingress ingress-agent-upload "$tmp/workspace.yaml")"
 grep -qx '      - pathType: Exact' <<<"$upload"
 grep -qx '        path: /api/v0/agent/runtime/api/session/uploadFileBinary' <<<"$upload"
 # Every Ingress names the class; only the master has TLS.
-[[ "$(grep -c '^  ingressClassName: "nginx"$' "$tmp/workspace.yaml")" == 5 ]]
+[[ "$(grep -c '^  ingressClassName: "nginx-f5"$' "$tmp/workspace.yaml")" == 5 ]]
 [[ "$(grep -c '^  tls:$' "$tmp/workspace.yaml")" == 1 ]]
 master="$(resource_document Ingress ingress "$tmp/workspace.yaml")"
 grep -qx '    secretName: magda-cert-tls' <<<"$master"
@@ -158,13 +165,13 @@ controller_rule() {
 }
 controller_rule nginx-ingress "$tmp/workspace.yaml" | grep -qx '                app.kubernetes.io/name: nginx-ingress'
 [[ "$(controller_rule nginx-ingress "$tmp/workspace.yaml" | grep -c '^                app')" == 1 ]]
-# The documented community ingress-nginx override replaces the label.
+# The documented community ingress-nginx override replaces the label (no
+# `null` needed: Helm 3.17 keeps a subchart default whose key a parent nulls).
 cat >"$tmp/ingress-nginx-pods-values.yaml" <<'EOF'
 agent-services:
   ingressController:
     namespace: ingress-nginx
     podLabels:
-      app.kubernetes.io/name: null
       app.kubernetes.io/component: controller
 EOF
 render "$tmp/ingress-nginx-pods.yaml" \
@@ -172,7 +179,8 @@ render "$tmp/ingress-nginx-pods.yaml" \
     --set global.llmServices.enabled=true \
     -f "$tmp/ingress-nginx-pods-values.yaml"
 controller_rule ingress-nginx "$tmp/ingress-nginx-pods.yaml" | grep -qx '                app.kubernetes.io/component: controller'
-if grep -q 'app.kubernetes.io/name: \(null\|nginx-ingress\)$' "$tmp/ingress-nginx-pods.yaml"; then refuted $LINENO; fi
+[[ "$(controller_rule ingress-nginx "$tmp/ingress-nginx-pods.yaml" | grep -c '^                app')" == 1 ]]
+if grep -q 'app.kubernetes.io/name: nginx-ingress$' "$tmp/ingress-nginx-pods.yaml"; then refuted $LINENO; fi
 
 # Snippets on: the upload route streams.
 render "$tmp/snippets.yaml" \

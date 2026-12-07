@@ -74,7 +74,7 @@ helm upgrade nginx-ingress nginx-stable/nginx-ingress -n nginx-ingress --version
 ```yaml
 ingress:
   controller: f5-nginx # the default
-  ingressClass: nginx # the F5 IngressClass
+  ingressClass: nginx # the F5 IngressClass; `nginx` is the default
   f5Nginx:
     enableSnippets: true # only with the controller's controller.enableSnippets
   enableTls: true
@@ -82,7 +82,7 @@ ingress:
   # useDefaultCertificate: true
 ```
 
-Nest these under `magda-core` for the `magda` umbrella chart, or under `magda.magda-core` for `local-deployment`. The chart's other values work as before: `hostname`, `targetService`, `proxyBodySize`, `clientBodyBufferSize`, `proxyReadTimeout`, `proxySendTimeout`, `ipName`. `ingressClass` becomes each Ingress's `spec.ingressClassName` (F5 treats the `kubernetes.io/ingress.class` annotation as deprecated). With `ingressClass: gce`, the chart renders its single GCE Ingress whatever `controller` is.
+Nest these under `magda-core` for the `magda` umbrella chart, or under `magda.magda-core` for `local-deployment`. The chart's other values work as before: `hostname`, `targetService`, `proxyBodySize`, `clientBodyBufferSize`, `proxyReadTimeout`, `proxySendTimeout`, `ipName`. `ingressClass` becomes each Ingress's `spec.ingressClassName` (F5 treats the `kubernetes.io/ingress.class` annotation as deprecated). It must match the controller's `controller.ingressClass.name`: F5 ignores Ingresses of other classes, and ones without a class, so it defaults to `nginx`, the class F5's chart creates. With `ingressClass: gce`, the chart renders its single GCE Ingress whatever `controller` is.
 
 ## What the chart renders
 
@@ -148,7 +148,6 @@ agent-services:
   ingressController:
     namespace: ingress-nginx
     podLabels:
-      app.kubernetes.io/name: null # remove the F5 default (Helm merges maps)
       app.kubernetes.io/component: controller
 ```
 

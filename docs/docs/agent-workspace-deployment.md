@@ -1360,8 +1360,7 @@ controller got wrong ([GKE qualification investigation](../investigations/v8-age
   controller's Pods; the policy allows them only by this namespace and these
   Pod labels, which default to the F5 NGINX chart's (namespace `nginx-ingress`,
   `app.kubernetes.io/name: nginx-ingress`). For another namespace or
-  controller, set its namespace and labels (set an unwanted default label to
-  `null`, since Helm merges maps). The authoritative intended matrix is in
+  controller, set its namespace and labels, which replace the default labels. The authoritative intended matrix is in
 `agent-services/templates/runtime.yaml`; the executable procedure is in the
 Agent Workspace end-to-end test document.
 

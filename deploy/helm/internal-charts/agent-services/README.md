@@ -19,7 +19,7 @@ Kubernetes: `>= 1.24.0-0`
 | hardDeleteSeconds | int | `28800` |  |
 | idleSuspendSeconds | int | `1800` |  |
 | ingressController.namespace | string | `"nginx-ingress"` | Namespace of the ingress controller's Pods. |
-| ingressController.podLabels | object | `{"app.kubernetes.io/name":"nginx-ingress"}` | Labels that select the ingress controller's Pods. |
+| ingressController.podLabels | object | `{app.kubernetes.io/name: nginx-ingress}`, the F5 chart's Pod label | Labels that select the ingress controller's Pods. Set, they replace the default rather than adding to it. |
 | kasValidation.enabled | bool | `true` |  |
 | kasValidation.image.pullPolicy | string | `"IfNotPresent"` |  |
 | kasValidation.image.repository | string | `"alpine/k8s"` |  |

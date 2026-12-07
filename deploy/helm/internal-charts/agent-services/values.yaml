@@ -149,13 +149,13 @@ kasValidation:
 # kube-proxy sends that traffic straight to these Pods. The defaults select the
 # F5 NGINX Ingress Controller installed by its Helm chart (`nginx-stable/nginx-ingress`)
 # in namespace `nginx-ingress`, whatever its release name. For community ingress-nginx,
-# use namespace `ingress-nginx`, set `app.kubernetes.io/name: null` (Helm merges maps)
-# and add `app.kubernetes.io/component: controller`. If these don't match the Pods'
-# labels (`kubectl -n <namespace> get pods --show-labels`), every Workspace request
-# to Magda times out.
+# use namespace `ingress-nginx` and `podLabels: {app.kubernetes.io/component: controller}`.
+# If these don't match the Pods' labels (`kubectl -n <namespace> get pods --show-labels`),
+# every Workspace request to Magda times out.
 ingressController:
   # -- Namespace of the ingress controller's Pods.
   namespace: nginx-ingress
-  # -- Labels that select the ingress controller's Pods.
-  podLabels:
-    app.kubernetes.io/name: nginx-ingress
+  # -- (object) Labels that select the ingress controller's Pods. Set, they replace the
+  # default rather than adding to it.
+  # @default -- `{app.kubernetes.io/name: nginx-ingress}`, the F5 chart's Pod label
+  podLabels: {}

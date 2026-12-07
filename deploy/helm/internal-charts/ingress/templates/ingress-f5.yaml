@@ -27,6 +27,9 @@ The Workspace and LLM minions get proxyReadTimeout/proxySendTimeout, default
 {{- $domain := include "magda.getExternalDomain" . }}
 {{- $host := .Values.hostname | default $domain }}
 {{- $service := .Values.targetService | default "gateway" }}
+{{- /* F5 ignores an Ingress without a class (unless a default IngressClass fills
+it in), so default to the class name F5's chart creates. */ -}}
+{{- $class := .Values.ingressClass | default "nginx" }}
 {{- $bodySize := .Values.proxyBodySize | default "200M" }}
 {{- $bodyBufferSize := .Values.clientBodyBufferSize | default "200M" }}
 {{- $readTimeout := .Values.proxyReadTimeout | default 3600 }}
@@ -43,9 +46,7 @@ metadata:
     kubernetes.io/ingress.global-static-ip-name: {{ .Values.ipName }}
     {{- end }}
 spec:
-  {{- if .Values.ingressClass }}
-  ingressClassName: {{ .Values.ingressClass | quote }}
-  {{- end }}
+  ingressClassName: {{ $class | quote }}
   {{- if .Values.enableTls }}
   tls:
   - hosts:
@@ -73,9 +74,7 @@ metadata:
     nginx.org/proxy-send-timeout: {{ .Values.proxySendTimeout | quote }}
     {{- end }}
 spec:
-  {{- if .Values.ingressClass }}
-  ingressClassName: {{ .Values.ingressClass | quote }}
-  {{- end }}
+  ingressClassName: {{ $class | quote }}
   rules:
   - host: {{ $host | quote }}
     http:
@@ -102,9 +101,7 @@ metadata:
     nginx.org/proxy-send-timeout: {{ $sendTimeout | quote }}
     nginx.org/proxy-buffering: "false"
 spec:
-  {{- if .Values.ingressClass }}
-  ingressClassName: {{ .Values.ingressClass | quote }}
-  {{- end }}
+  ingressClassName: {{ $class | quote }}
   rules:
   - host: {{ $host | quote }}
     http:
@@ -131,9 +128,7 @@ metadata:
     nginx.org/location-snippets: "proxy_request_buffering off;"
     {{- end }}
 spec:
-  {{- if .Values.ingressClass }}
-  ingressClassName: {{ .Values.ingressClass | quote }}
-  {{- end }}
+  ingressClassName: {{ $class | quote }}
   rules:
   - host: {{ $host | quote }}
     http:
@@ -160,9 +155,7 @@ metadata:
     nginx.org/proxy-send-timeout: {{ $sendTimeout | quote }}
     nginx.org/proxy-buffering: "false"
 spec:
-  {{- if .Values.ingressClass }}
-  ingressClassName: {{ .Values.ingressClass | quote }}
-  {{- end }}
+  ingressClassName: {{ $class | quote }}
   rules:
   - host: {{ $host | quote }}
     http:

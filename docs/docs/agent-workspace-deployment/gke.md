@@ -150,7 +150,6 @@ agent-services:
   ingressController:
     namespace: <controller-namespace>
     podLabels:
-      app.kubernetes.io/name: null
       <label>: <value>
 ```
 
@@ -160,7 +159,7 @@ agent-services:
 - **`ingressController`.** A Workspace reaches Magda through `global.externalUrl`, which resolves to the ingress controller's LoadBalancer IP.
   - **Why it needs a rule:** inside the cluster, kube-proxy sends that traffic straight to the controller's Pods. Their IPs are private, so the policy allows them only by this namespace and these Pod labels.
   - **Default:** the F5 NGINX chart's (`nginx-ingress`, `app.kubernetes.io/name: nginx-ingress`).
-  - **Another controller:** set its namespace and its Pods' labels (`kubectl -n <ns> get pods --show-labels`), and set an unwanted default label to `null`, since Helm merges maps.
+  - **Another controller:** set its namespace and its Pods' labels (`kubectl -n <ns> get pods --show-labels`), which replace the default labels.
   - **If it's wrong:** every request a Workspace makes to Magda times out, and the Workspace page reports that skills couldn't be checked.
 - **`runtime.storage.storageClassName`.** The default class `standard-rwo` (PD CSI, `WaitForFirstConsumer`, reclaim `Delete`) works. Zonal disks pin a Workspace to its zone.
 
