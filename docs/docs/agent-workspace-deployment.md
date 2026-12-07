@@ -953,6 +953,34 @@ mapped `reasoningEffort` when a request has none; a server that honours
 summaries without thinking. Images reach the model only with `imageInput:
 true`.
 
+**Checked on a deployed site** (#3997): Qwen3.8 27B (`Qwen3.8-27B-oQ8e-mtp`,
+8-bit) on oMLX 0.7.0rc1 on Apple silicon, reached over a private network by
+bundled LiteLLM 1.111.1 through the `openai/` route, with the values above and
+`summarize: {keepTurns: 1000, toolChars: 0}`. Workspaces ran under gVisor and
+called the site through its in-cluster ingress (see
+[Workspace network access](#workspace-network-access)).
+
+- **Authentication:** oMLX's API key, in `llm-services.litellm.providerSecret`.
+  oMLX answers 401 without it, LiteLLM sends it as a bearer token, and the
+  Workspace network policy keeps Workspaces off the model server's address.
+- **An ordinary user's task:** a non-administrator with a covering profile
+  asked for a catalogue dataset to be found, downloaded and analysed. The agent
+  used `mgd` to search the catalogue and download a CSV, analysed it with
+  pandas, and answered in 19 steps over about 11 minutes. My Usage showed
+  662,464 measured tokens (654,490 input; the Workspace reported a 95% prompt
+  cache hit) and none estimated.
+- **Streaming and usage** through the site's LLM route: each stream ended with
+  `finish_reason: stop` and usage, including reasoning tokens.
+- **Two requests at once:** two 11,260-token prompts streamed in parallel
+  through the site's public URL; each had its first token after about 108
+  seconds and completed. LiteLLM's keepalives held the connection open through
+  the proxy in front of the site meanwhile.
+- **`/compact` behind a proxy:** a proxy in front of the site that ends
+  requests sending nothing after about two minutes cut the Compact command off
+  ("This operation was aborted", #4034). Automatic compaction isn't affected.
+- **Model server down:** a turn fails only after LiteLLM's retries, about two
+  to four minutes, with "Error processing stream start" (#4027).
+
 Other models are unaffected: without `qwenLocal`, the Workspace's adapter,
 agent preset and compaction are DSH's. With it, only the `standard` agent
 preset (the default) uses the plugin's compaction; the plugin has no Settings
