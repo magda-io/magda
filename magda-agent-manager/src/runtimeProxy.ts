@@ -36,6 +36,31 @@ export const DEFAULT_RUNTIME_MAX_UPLOAD_BYTES = 1024 * 1024 * 1024;
  */
 export const DEFAULT_RUNTIME_IDLE_TIMEOUT_MS = 30 * 60 * 1000;
 
+/**
+ * How long a slash command (`commands/execute`) may wait for DSH before the
+ * proxy starts its answer and keeps it alive. A proxy in front of the site
+ * (a CDN, a load balancer) often ends a request that sends nothing for a
+ * minute or two, which cut `/compact` off on a slow model (#4034).
+ */
+export const DEFAULT_RUNTIME_COMMAND_KEEPALIVE_MS = 15 * 1000;
+
+/** Whether a request runs a slash command, such as `/compact`. */
+export function isSlashCommand(method: string | undefined, path: string) {
+    return (
+        (method || "GET").toUpperCase() === "POST" &&
+        new URL(path, "http://runtime.invalid").pathname ===
+            "/api/commands/execute"
+    );
+}
+
+/** Whether a response's content type is JSON. */
+function isJson(contentType: string | undefined) {
+    return (
+        (contentType || "").split(";", 1)[0].trim().toLowerCase() ===
+        "application/json"
+    );
+}
+
 /** The runtime sent nothing for the idle timeout; answered with 504. */
 class RuntimeTimeoutError extends Error {}
 
@@ -425,6 +450,45 @@ export class RuntimeProxy {
         return exchange;
     }
 
+    private commandKeepaliveMs() {
+        return (
+            this.config.runtimeCommandKeepaliveMs ??
+            DEFAULT_RUNTIME_COMMAND_KEEPALIVE_MS
+        );
+    }
+
+    /**
+     * Start a slash command's answer if DSH hasn't answered it within the
+     * keepalive delay, and send a space at that interval until it does. DSH
+     * answers a command with a JSON envelope and HTTP 200, also when the
+     * command fails, and its client parses the body with `response.json()`,
+     * which skips leading whitespace. Returns a function that stops the
+     * keepalives.
+     */
+    private keepCommandAlive(res: ServerResponse) {
+        const delayMs = this.commandKeepaliveMs();
+        let interval: NodeJS.Timeout | undefined;
+        const start = setTimeout(() => {
+            if (res.headersSent || res.writableEnded) return;
+            res.writeHead(200, {
+                "content-type": "application/json; charset=utf-8",
+                // Keep the Gateway's compression and nginx from holding the
+                // keepalives back.
+                "cache-control": "no-store, no-transform",
+                "x-accel-buffering": "no"
+            });
+            res.write(" ");
+            interval = setInterval(() => res.write(" "), delayMs);
+        }, delayMs);
+        const stop = () => {
+            clearTimeout(start);
+            clearInterval(interval);
+        };
+        res.once("finish", stop);
+        res.once("close", stop);
+        return stop;
+    }
+
     private idleTimeoutMs() {
         return (
             this.config.runtimeIdleTimeoutMs ?? DEFAULT_RUNTIME_IDLE_TIMEOUT_MS
@@ -640,7 +704,8 @@ export class RuntimeProxy {
         body: Buffer,
         cookie: string,
         snapshotToken: ActivitySnapshotToken | undefined,
-        attempt = 0
+        attempt = 0,
+        stopKeepalive: () => void = () => undefined
     ) {
         const cancelSnapshot = () =>
             this.foregroundActivity.cancelSnapshot(auth.user.id, snapshotToken);
@@ -671,16 +736,55 @@ export class RuntimeProxy {
                             body,
                             freshCookie,
                             snapshotToken,
-                            1
+                            1,
+                            stopKeepalive
                         );
                     } catch (error) {
                         cancelSnapshot();
-                        if (!res.headersSent) res.writeHead(502);
+                        stopKeepalive();
+                        if (res.headersSent) {
+                            if (!res.writableEnded) res.destroy();
+                            return;
+                        }
+                        res.writeHead(502);
                         res.end("Agent runtime authentication failed");
                     }
                     return;
                 }
+                stopKeepalive();
                 const status = upstreamResponse.statusCode || 502;
+                if (res.headersSent) {
+                    // A kept-alive command: its status and headers are sent.
+                    // Only DSH's uncompressed JSON success can follow them;
+                    // anything else ends as a failed connection, like a
+                    // response cut off mid-way.
+                    if (
+                        status >= 200 &&
+                        status < 300 &&
+                        isJson(upstreamResponse.headers["content-type"]) &&
+                        !upstreamResponse.headers["content-encoding"]
+                    ) {
+                        upstreamResponse.pipe(res);
+                        upstreamResponse.once("close", () => {
+                            if (
+                                !upstreamResponse.complete &&
+                                !res.writableEnded
+                            ) {
+                                res.destroy();
+                            }
+                        });
+                    } else {
+                        cancelSnapshot();
+                        console.error(
+                            `Agent runtime answered a kept-alive command with ${status} ${
+                                upstreamResponse.headers["content-type"] || ""
+                            }`
+                        );
+                        upstreamResponse.resume();
+                        res.destroy();
+                    }
+                    return;
+                }
                 if (status >= 200 && status < 300) {
                     this.observeSessionList(
                         auth.user.id,
@@ -732,6 +836,7 @@ export class RuntimeProxy {
         });
         upstream.on("error", (error) => {
             cancelSnapshot();
+            stopKeepalive();
             console.error("Agent runtime HTTP proxy error", error);
             if (res.headersSent) {
                 // Never write over a response that has started; a truncated
@@ -908,7 +1013,19 @@ export class RuntimeProxy {
             if (meaningful) await this.touchActivity(auth.user.id);
             const cookie = await this.cookie(auth.target);
             if (meaningful) this.renewWhilePending(auth.user.id, res);
-            this.forwardHttp(req, res, auth, body, cookie, snapshotToken);
+            const stopKeepalive = isSlashCommand(req.method, auth.path)
+                ? this.keepCommandAlive(res)
+                : undefined;
+            this.forwardHttp(
+                req,
+                res,
+                auth,
+                body,
+                cookie,
+                snapshotToken,
+                0,
+                stopKeepalive
+            );
         } catch (error) {
             if (snapshotUserId) {
                 this.foregroundActivity.cancelSnapshot(

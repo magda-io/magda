@@ -362,6 +362,15 @@ describe("agentWorkspace/access on the DSH runtime proxy", () => {
                 req.resume();
                 return;
             }
+            if (req.url?.startsWith("/api/commands/execute?fail=1")) {
+                // A slow command whose runtime fails it at the HTTP level.
+                req.resume();
+                setTimeout(() => {
+                    res.writeHead(500, { "content-type": "text/plain" });
+                    res.end("boom");
+                }, 600);
+                return;
+            }
             if (req.url?.startsWith("/api/commands/execute")) {
                 // DSH's slash-command route: /compact answers only once the
                 // summary is written, and DSH reports no running turn meanwhile.
@@ -1373,6 +1382,109 @@ describe("agentWorkspace/access on the DSH runtime proxy", () => {
         } finally {
             console.error = originalError;
         }
+    });
+
+    // A slow command's JSON answer, as the browser receives it: status and
+    // headers, the body chunks and when each arrived.
+    function postCommand(path: string, session: string) {
+        return new Promise<{
+            status: number;
+            headers: http.IncomingHttpHeaders;
+            headersAfterMs: number;
+            chunks: Array<{ at: number; data: string }>;
+            body: string;
+        }>((resolve, reject) => {
+            const started = Date.now();
+            const request = http.request(
+                {
+                    host: "127.0.0.1",
+                    port: proxyPort,
+                    method: "POST",
+                    path,
+                    headers: {
+                        "X-Magda-Session": session,
+                        "content-type": "application/json"
+                    }
+                },
+                (res) => {
+                    const headersAfterMs = Date.now() - started;
+                    const chunks: Array<{ at: number; data: string }> = [];
+                    res.setEncoding("utf8");
+                    res.on("data", (data: string) =>
+                        chunks.push({ at: Date.now() - started, data })
+                    );
+                    res.on("end", () =>
+                        resolve({
+                            status: res.statusCode || 0,
+                            headers: res.headers,
+                            headersAfterMs,
+                            chunks,
+                            body: chunks.map((chunk) => chunk.data).join("")
+                        })
+                    );
+                    res.on("error", reject);
+                }
+            );
+            request.on("error", reject);
+            request.end(JSON.stringify(["session-1", "/compact", []]));
+        });
+    }
+
+    it("keeps a slow slash command's answer alive with whitespace, then sends DSH's JSON (#4034)", async function () {
+        this.timeout(10_000);
+        auth.granted.add(bob);
+        proxyConfig.runtimeCommandKeepaliveMs = 300;
+        const answer = await postCommand(
+            "/v0/runtime/api/commands/execute",
+            token(bob)
+        );
+        // Answered before DSH (2.6 s), so a proxy that ends requests that send
+        // nothing doesn't cut the command off.
+        expect(answer.status).to.equal(200);
+        expect(answer.headersAfterMs).to.be.below(1500);
+        expect(answer.headers["content-type"]).to.match(/^application\/json/);
+        expect(answer.headers["cache-control"]).to.contain("no-transform");
+        expect(answer.headers["x-accel-buffering"]).to.equal("no");
+        const keepalives = answer.chunks.filter(
+            (chunk) => chunk.data.trim() === "" && chunk.at < 2500
+        );
+        expect(keepalives.length).to.be.at.least(3);
+        // The keepalives are whitespace that JSON parsing skips.
+        expect(answer.body.trim()).to.equal('{"kind":"success"}');
+        expect(JSON.parse(answer.body)).to.deep.equal({ kind: "success" });
+    });
+
+    it("sends a command DSH answers before the keepalive delay unchanged", async function () {
+        this.timeout(10_000);
+        auth.granted.add(bob);
+        proxyConfig.runtimeCommandKeepaliveMs = 5000;
+        const answer = await postCommand(
+            "/v0/runtime/api/commands/execute",
+            token(bob)
+        );
+        expect(answer.status).to.equal(200);
+        expect(answer.headersAfterMs).to.be.at.least(2500);
+        expect(answer.body).to.equal('{"kind":"success"}');
+        expect(answer.headers["x-accel-buffering"]).to.equal(undefined);
+    });
+
+    it("ends a kept-alive command as a failed connection when DSH fails it", async () => {
+        auth.granted.add(bob);
+        proxyConfig.runtimeCommandKeepaliveMs = 100;
+        const outcome = await responseOutcome(
+            "/v0/runtime/api/commands/execute?fail=1",
+            token(bob),
+            { method: "POST", body: Buffer.from("[]") }
+        );
+        expect(outcome).to.deep.equal({ status: 200, outcome: "failed" });
+    });
+
+    it("keeps other slow requests as they are", async () => {
+        auth.granted.add(bob);
+        proxyConfig.runtimeCommandKeepaliveMs = 50;
+        expect(
+            await httpGet("/v0/runtime/api/slow", token(bob))
+        ).to.deep.equal({ status: 200, body: '{"done":true}' });
     });
 
     it("ends an SSE stream upstream when its client disconnects", async () => {
