@@ -12,6 +12,7 @@ import ProfileService from "./profiles/ProfileService.js";
 import { isUuid } from "./profiles/validation.js";
 import { parseNoAccessHelp } from "./usage/createUsageRouter.js";
 import ProviderReachability, {
+    parseProviderCheckOptions,
     parseProviderEndpoints
 } from "./ProviderReachability.js";
 
@@ -56,7 +57,8 @@ const app = createApp({
     liteLlmKey,
     allowedModels: parseAllowedModels(process.env.ALLOWED_MODELS),
     providerReachability: new ProviderReachability(
-        parseProviderEndpoints(process.env.MODEL_PROVIDER_ENDPOINTS)
+        parseProviderEndpoints(process.env.MODEL_PROVIDER_ENDPOINTS),
+        parseProviderCheckOptions(process.env)
     ),
     pool,
     usageEstimate: parseUsageEstimateConfig(process.env),

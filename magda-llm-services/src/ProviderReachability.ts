@@ -59,6 +59,60 @@ export function parseProviderEndpoints(
     return endpoints;
 }
 
+function integerSeconds(
+    env: Record<string, string | undefined>,
+    name: string,
+    fallback: number,
+    min: number,
+    max: number
+): number {
+    const raw = env[name];
+    if (raw === undefined || raw.trim() === "") return fallback;
+    const seconds = Number(raw);
+    if (!Number.isInteger(seconds) || seconds < min || seconds > max) {
+        throw new Error(`${name} must be an integer from ${min} to ${max}`);
+    }
+    return seconds;
+}
+
+/**
+ * Parses the check's timings (`llm-services.providerCheck`):
+ * `PROVIDER_CHECK_CONNECT_TIMEOUT_SECONDS` (1 to 60, default 3),
+ * `PROVIDER_CHECK_REACHABLE_CACHE_SECONDS` and
+ * `PROVIDER_CHECK_UNREACHABLE_CACHE_SECONDS` (0 to 3600, default 5; 0 checks
+ * every request).
+ */
+export function parseProviderCheckOptions(
+    env: Record<string, string | undefined>
+): Required<ProviderReachabilityOptions> {
+    return {
+        connectTimeoutMs:
+            integerSeconds(
+                env,
+                "PROVIDER_CHECK_CONNECT_TIMEOUT_SECONDS",
+                3,
+                1,
+                60
+            ) * 1000,
+        upTtlMs:
+            integerSeconds(
+                env,
+                "PROVIDER_CHECK_REACHABLE_CACHE_SECONDS",
+                5,
+                0,
+                3600
+            ) * 1000,
+        downTtlMs:
+            integerSeconds(
+                env,
+                "PROVIDER_CHECK_UNREACHABLE_CACHE_SECONDS",
+                5,
+                0,
+                3600
+            ) * 1000
+    };
+}
+
 export interface ProviderReachabilityOptions {
     /** How long a connection attempt may take (default 3 seconds). */
     connectTimeoutMs?: number;

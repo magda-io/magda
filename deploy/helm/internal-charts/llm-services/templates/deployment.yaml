@@ -41,6 +41,9 @@ spec:
             - {name: LITELLM_URL, value: {{ $backendUrl | quote }}}
             - {name: ALLOWED_MODELS, value: {{ $allowedModelsJson | quote }}}
             - {name: MODEL_PROVIDER_ENDPOINTS, value: {{ include "llm-services.providerEndpointsJson" . | quote }}}
+            - {name: PROVIDER_CHECK_CONNECT_TIMEOUT_SECONDS, value: {{ .Values.providerCheck.connectTimeoutSeconds | int | quote }}}
+            - {name: PROVIDER_CHECK_REACHABLE_CACHE_SECONDS, value: {{ .Values.providerCheck.reachableCacheSeconds | int | quote }}}
+            - {name: PROVIDER_CHECK_UNREACHABLE_CACHE_SECONDS, value: {{ .Values.providerCheck.unreachableCacheSeconds | int | quote }}}
             - name: LITELLM_MASTER_KEY
               valueFrom:
                 secretKeyRef:

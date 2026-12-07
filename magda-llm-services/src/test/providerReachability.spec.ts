@@ -8,6 +8,7 @@ import { ADMIN_ROLE } from "./fakeAuthApi.js";
 import { UsageSettlement, UsageSink } from "../metering/settlement.js";
 import ProviderReachability, {
     MODEL_UNAVAILABLE_MESSAGE,
+    parseProviderCheckOptions,
     parseProviderEndpoints
 } from "../ProviderReachability.js";
 
@@ -306,6 +307,54 @@ describe("LLM Services when the model server can't be reached (#4027)", function
         await new Promise((resolve) => setTimeout(resolve, 150));
         // ...then checked again.
         assert.equal(await reachability.isReachable(MODEL), false);
+    });
+
+    it("parses the check's timings from the environment", () => {
+        assert.deepEqual(parseProviderCheckOptions({}), {
+            connectTimeoutMs: 3000,
+            upTtlMs: 5000,
+            downTtlMs: 5000
+        });
+        assert.deepEqual(
+            parseProviderCheckOptions({
+                PROVIDER_CHECK_CONNECT_TIMEOUT_SECONDS: "2",
+                PROVIDER_CHECK_REACHABLE_CACHE_SECONDS: "30",
+                PROVIDER_CHECK_UNREACHABLE_CACHE_SECONDS: "0"
+            }),
+            { connectTimeoutMs: 2000, upTtlMs: 30000, downTtlMs: 0 }
+        );
+        for (const [name, value] of [
+            ["PROVIDER_CHECK_CONNECT_TIMEOUT_SECONDS", "0"],
+            ["PROVIDER_CHECK_CONNECT_TIMEOUT_SECONDS", "61"],
+            ["PROVIDER_CHECK_REACHABLE_CACHE_SECONDS", "-1"],
+            ["PROVIDER_CHECK_UNREACHABLE_CACHE_SECONDS", "1.5"],
+            ["PROVIDER_CHECK_UNREACHABLE_CACHE_SECONDS", "3601"]
+        ]) {
+            assert.throws(
+                () => parseProviderCheckOptions({ [name]: value }),
+                new RegExp(name),
+                `${name}=${value}`
+            );
+        }
+    });
+
+    it("checks every request with no cache", async () => {
+        const model = await modelServer();
+        try {
+            const { port } = model.server.address() as AddressInfo;
+            const reachability = new ProviderReachability(
+                new Map([[MODEL, { host: "127.0.0.1", port }]]),
+                { upTtlMs: 0 }
+            );
+            for (let i = 0; i < 3; i += 1) {
+                assert.equal(await reachability.isReachable(MODEL), true);
+            }
+            // The server may count the last connection just after the client.
+            await new Promise((resolve) => setTimeout(resolve, 50));
+            assert.equal(model.connections(), 3);
+        } finally {
+            await close(model.server);
+        }
     });
 
     it("parses the endpoints from the environment", () => {

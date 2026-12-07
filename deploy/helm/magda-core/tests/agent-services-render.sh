@@ -667,6 +667,21 @@ if resource_document ConfigMap litellm-config "$tmp/model-default.yaml" | grep -
 # Without an api_base, a model isn't checked.
 resource_document Deployment llm-services "$tmp/model-default.yaml" |
     grep -Fq 'name: MODEL_PROVIDER_ENDPOINTS, value: "{}"'
+# The check's timings, and turning it off.
+for expected in \
+    'name: PROVIDER_CHECK_CONNECT_TIMEOUT_SECONDS, value: "3"' \
+    'name: PROVIDER_CHECK_REACHABLE_CACHE_SECONDS, value: "5"' \
+    'name: PROVIDER_CHECK_UNREACHABLE_CACHE_SECONDS, value: "5"'; do
+    resource_document Deployment llm-services "$tmp/model-default.yaml" | grep -Fq "$expected"
+done
+render "$tmp/provider-check-off.yaml" magda test "${qwen_args[@]}" \
+    --set-json 'global.llmServices.defaultModel.providerParams={"api_base":"http://omlx.test:8000/v1"}' \
+    --set llm-services.providerCheck.enabled=false \
+    --set llm-services.providerCheck.reachableCacheSeconds=30
+resource_document Deployment llm-services "$tmp/provider-check-off.yaml" |
+    grep -Fq 'name: MODEL_PROVIDER_ENDPOINTS, value: "{}"'
+resource_document Deployment llm-services "$tmp/provider-check-off.yaml" |
+    grep -Fq 'name: PROVIDER_CHECK_REACHABLE_CACHE_SECONDS, value: "30"'
 # Additional models carry their own.
 render "$tmp/provider-params-additional.yaml" magda test "${model_args[@]}" \
     --set-json 'global.llmServices.additionalModels=[{"alias":"magda-bedrock","providerModel":"bedrock/au.anthropic.claude-opus-5-5","providerParams":{"aws_region_name":"ap-southeast-2"},"contextWindow":1000000,"maxTokens":128000}]'

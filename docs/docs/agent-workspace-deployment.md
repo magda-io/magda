@@ -924,7 +924,8 @@ keepalive on at once instead of holding it in a buffer.
 
 **When the model server is off.** For a route with `providerParams.api_base`,
 LLM Services first checks that the server accepts a TCP connection (within 3
-seconds; a result is trusted for 5 seconds). If it doesn't, LLM Services
+seconds; a result is trusted for 5 seconds; see `llm-services.providerCheck`).
+If it doesn't, LLM Services
 answers at once with "The model service is not available now. Please try
 again later." (code `llm_model_unavailable`): as one error event in a stream,
 which the Workspace shows as the turn's error, and as 503 otherwise. Nothing is
