@@ -1053,6 +1053,11 @@ Deploy Main Branch To Dev:
         exit 1
       fi
     - helm upgrade magda deploy/helm/local-deployment --install --recreate-pods -f deploy/helm/magda-dev.yml -f "$MAGDA_DEV_PRIVATE_VALUES" --timeout 3600m --wait
+    # Warm Agent Workspace Sandboxes keep the runtime image they started with,
+    # and the main tag doesn't change: replace the unclaimed ones so the pool
+    # refills with this deploy's image. Users' Workspaces pull it when they next
+    # start (global.image.pullPolicy: Always).
+    - kubectl -n default-agents delete sandbox -l agents.x-k8s.io/warm-pool-sandbox --ignore-not-found
 
 pre-release:check-release-version:
   stage: pre-release
