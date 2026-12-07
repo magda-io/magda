@@ -40,6 +40,7 @@ spec:
             - {name: AUTH_API_URL, value: "http://authorization-api/v0"}
             - {name: LITELLM_URL, value: {{ $backendUrl | quote }}}
             - {name: ALLOWED_MODELS, value: {{ $allowedModelsJson | quote }}}
+            - {name: MODEL_PROVIDER_ENDPOINTS, value: {{ include "llm-services.providerEndpointsJson" . | quote }}}
             - name: LITELLM_MASTER_KEY
               valueFrom:
                 secretKeyRef:

@@ -922,6 +922,17 @@ Services marks model responses `Cache-Control: no-transform` and streams
 `X-Accel-Buffering: no`, so the Gateway's compression and nginx pass each
 keepalive on at once instead of holding it in a buffer.
 
+**When the model server is off.** For a route with `providerParams.api_base`,
+LLM Services first checks that the server accepts a TCP connection (within 3
+seconds; a success is trusted for 30 seconds, a failure for 5). If it doesn't,
+LLM Services answers at once with "The model service is not available now.
+Please try again later." (code `llm_model_unavailable`): as one error event in
+a stream, which the Workspace shows as the turn's error, and as 503 otherwise.
+Nothing is sent to LiteLLM or counted as usage. Without the check, LiteLLM
+retries for two to four minutes and ends the stream with "Error processing
+stream start" (#4027). Routes without an `api_base` (hosted providers) and an
+external backend aren't checked.
+
 **Summaries and the prompt cache.** By default the plugin shortens the copy
 of the conversation that a summary request sends (`summarize` above, upstream's
 defaults). The server hasn't seen that copy, so it reads all of it. With
@@ -978,8 +989,9 @@ called the site through its in-cluster ingress (see
 - **`/compact` behind a proxy:** a proxy in front of the site that ends
   requests sending nothing after about two minutes cut the Compact command off
   ("This operation was aborted", #4034). Automatic compaction isn't affected.
-- **Model server down:** a turn fails only after LiteLLM's retries, about two
-  to four minutes, with "Error processing stream start" (#4027).
+- **Model server down:** a turn failed only after LiteLLM's retries, about two
+  to four minutes, with "Error processing stream start". LLM Services now
+  checks the server first and answers at once (#4027, see above).
 
 Other models are unaffected: without `qwenLocal`, the Workspace's adapter,
 agent preset and compaction are DSH's. With it, only the `standard` agent

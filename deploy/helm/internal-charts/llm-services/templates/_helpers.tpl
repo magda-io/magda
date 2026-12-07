@@ -10,3 +10,23 @@
 {{- end -}}
 {{- toJson $aliases -}}
 {{- end -}}
+
+{{/*
+  Each served model's provider base URL (its bundled LiteLLM route's
+  `providerParams.api_base`), as a JSON object from alias to URL. LLM Services
+  checks that the address accepts connections before it forwards a request, so
+  a model server that is off is reported at once (#4027). Empty with an
+  external backend, and for models without an api_base (hosted providers).
+*/}}
+{{- define "llm-services.providerEndpointsJson" -}}
+{{- $endpoints := dict -}}
+{{- if .Values.litellm.enabled -}}
+{{- range include "magda.llmModels" . | fromJsonArray -}}
+{{- $apiBase := get (.providerParams | default dict) "api_base" -}}
+{{- if and (kindIs "string" $apiBase) $apiBase -}}
+{{- $_ := set $endpoints .alias $apiBase -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- toJson $endpoints -}}
+{{- end -}}
