@@ -951,10 +951,12 @@ than the summary's output cap, so leave `summarize` at its defaults for a
 small window or a high `compactThresholdPct`. The Workspace's Compact command
 (`/compact`) is a single request that answers only once the summary is
 written. Agent Manager waits up to `agent-services.runtimeIdleTimeoutSeconds`
-(default 1800, 30 minutes) for it, then answers 504. A proxy in front of
-MAGDA must allow as long: a load balancer or tunnel that ends a request after
-a minute or two cuts the command off. Automatic compaction runs inside a turn
-and isn't affected.
+(default 1800, 30 minutes) for it. If the Workspace hasn't answered within
+15 seconds (`agent-services.runtimeCommandKeepaliveSeconds`), Agent Manager
+starts the answer and sends a space at that interval until it has (#4034), so a proxy in front of MAGDA that ends requests
+sending nothing for a minute or two doesn't cut the command off. A proxy that
+limits a request's total time must still allow as long as the summary takes.
+Automatic compaction runs inside a turn and isn't affected.
 
 The requests still go through LLM Services and its access checks and
 metering, as Chat Completions (`/api/v0/llm/v1/chat/completions`), with the
@@ -991,7 +993,8 @@ called the site through its in-cluster ingress (see
   the proxy in front of the site meanwhile.
 - **`/compact` behind a proxy:** a proxy in front of the site that ends
   requests sending nothing after about two minutes cut the Compact command off
-  ("This operation was aborted", #4034). Automatic compaction isn't affected.
+  ("This operation was aborted"); Agent Manager now keeps the command's answer
+  alive (#4034). Automatic compaction isn't affected.
 - **Model server down:** a turn failed only after LiteLLM's retries, about two
   to four minutes, with "Error processing stream start". LLM Services now
   checks the server first and answers within seconds (#4027, see above).

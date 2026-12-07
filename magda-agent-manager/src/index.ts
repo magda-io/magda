@@ -4,6 +4,7 @@ import { ManagedApiKeyClient } from "./apiKeys.js";
 import { AgentKubernetesClient } from "./kubernetes.js";
 import { AgentManager } from "./manager.js";
 import {
+    DEFAULT_RUNTIME_COMMAND_KEEPALIVE_MS,
     DEFAULT_RUNTIME_IDLE_TIMEOUT_MS,
     DEFAULT_RUNTIME_MAX_UPLOAD_BYTES,
     RuntimeProxy
@@ -110,6 +111,11 @@ const config: ManagerConfig = {
         positiveInteger(
             "RUNTIME_IDLE_TIMEOUT_SECONDS",
             DEFAULT_RUNTIME_IDLE_TIMEOUT_MS / 1000
+        ) * 1000,
+    runtimeCommandKeepaliveMs:
+        positiveInteger(
+            "RUNTIME_COMMAND_KEEPALIVE_SECONDS",
+            DEFAULT_RUNTIME_COMMAND_KEEPALIVE_MS / 1000
         ) * 1000,
     runtimeAuthRecheckSeconds: Math.max(
         5,

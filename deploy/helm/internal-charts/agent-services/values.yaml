@@ -128,6 +128,13 @@ runtimeMaxBodyBytes: 16777216
 # command (`/compact`) waits for the model to write the summary, which takes
 # minutes on a slow local model. An SSE stream is exempt once it has started.
 runtimeIdleTimeoutSeconds: 1800
+# -- How long, in seconds, a slash command (e.g. `/compact`) may wait for the
+# Workspace's runtime before the Manager starts its answer and sends a space
+# at this interval until the runtime answers (#4034). A proxy in front of the
+# site that ends requests sending nothing (often after 30 to 100 seconds)
+# then doesn't cut the command off. Keep it well below the shortest such
+# timeout on the path.
+runtimeCommandKeepaliveSeconds: 15
 # The Workspace's model: one of the models LLM Services serves
 # (global.llmServices.defaultModel or additionalModels), selected by alias.
 # What the model can do (its limits and reasoning levels) comes only from that

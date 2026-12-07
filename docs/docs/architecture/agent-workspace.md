@@ -382,7 +382,20 @@ mutation is sent to DSH; if lease persistence fails, the proxy rejects the
 request without executing it. While such a request waits for its answer, Agent
 Manager keeps renewing the lease at the same interval as for a running turn:
 DSH runs `/compact` outside a turn, so no running status covers it, and its
-answer comes only once the summary is written. DSH uses
+answer comes only once the summary is written. If DSH hasn't answered a slash
+command (`commands/execute`) within 15 seconds, Agent Manager starts the
+answer itself (200, `application/json`, `Cache-Control: no-transform`,
+`X-Accel-Buffering: no`) and writes a space every 15 seconds until DSH
+answers, so a proxy in front of the site that ends requests sending nothing
+doesn't cut the command off (#4034). DSH answers commands, failed ones too,
+with a JSON envelope and HTTP 200, and its client parses the body with
+`response.json()`, which skips the leading spaces; any other answer then ends
+the response as a failed connection. Agent Manager asks DSH for slash command
+answers uncompressed (`Accept-Encoding: identity`), because the runtime gzips
+responses of unknown length and the answer must follow the spaces as it is.
+The Gateway keeps an upstream `no-transform` when a request's `no-cache` makes
+it replace `Cache-Control`, so its compression doesn't hold the spaces back.
+DSH uses
 HTTP `POST` for both reads and writes, so method alone is deliberately
 insufficient. DSH reports foreground execution through the
 `api-session/status` Remote event. While that state is running, Agent Manager
