@@ -28,7 +28,7 @@ Kubernetes: `>= 1.24.0-0`
 | magdaApiUrl | string | `""` |  |
 | managedApiKeyNamePrefix | string | `"magda-agent-workspace"` |  |
 | manager.image.name | string | `"magda-agent-manager"` |  |
-| manager.image.pullPolicy | string | `"IfNotPresent"` |  |
+| manager.image.pullPolicy | string | `""` | Empty uses `global.image.pullPolicy`, then `IfNotPresent`. |
 | manager.image.tag | string | `""` |  |
 | manager.replicas | int | `1` | Must remain one because lifecycle reconciliation is single-writer. |
 | manager.resources.limits.cpu | string | `"500m"` |  |
@@ -47,7 +47,7 @@ Kubernetes: `>= 1.24.0-0`
 | runtime.externalPrivatePorts[1] | int | `443` |  |
 | runtime.hostAliases | list | `[]` |  |
 | runtime.image.name | string | `"magda-agent-runtime"` |  |
-| runtime.image.pullPolicy | string | `"IfNotPresent"` |  |
+| runtime.image.pullPolicy | string | `""` | Empty uses `global.image.pullPolicy`, then `IfNotPresent`. Warm Sandboxes keep the image they started with; see the deployment guide's operational notes. |
 | runtime.image.tag | string | `""` |  |
 | runtime.python.interpreterMirrorUrl | string | `""` | Mirror of python-build-standalone releases for on-demand Python interpreters in Workspaces (uv's UV_PYTHON_INSTALL_MIRROR): a base URL under which `<build>/<file>` are the release assets, as on https://github.com/astral-sh/python-build-standalone/releases/download. Empty downloads from releases.astral.sh, falling back to github.com. For restricted egress, mirror the builds of the runtime image's uv version; uv still verifies each download's SHA-256. |
 | runtime.r.repositoryUrl | string | `""` | CRAN-like repository for on-demand R packages in Workspaces. Empty uses the runtime image's default: a dated snapshot of Posit Package Manager's portable Linux binaries (packagemanager.posit.co). For restricted egress, use an internal mirror; one that serves Linux binaries keeps installs fast, while a source-only mirror compiles each package and is much slower. Existing R libraries keep the repository they were created with. |

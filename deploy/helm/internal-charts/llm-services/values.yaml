@@ -3,7 +3,8 @@ global: {}
 image:
   name: magda-llm-services
   tag: ""
-  pullPolicy: IfNotPresent
+  # -- Empty uses `global.image.pullPolicy`, then `IfNotPresent`.
+  pullPolicy: ""
 replicas: 1
 # The served models, and so the deployment-wide model allowlist, are
 # global.llmServices.defaultModel and global.llmServices.additionalModels.
