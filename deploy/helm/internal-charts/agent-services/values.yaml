@@ -9,7 +9,8 @@ manager:
   image:
     name: magda-agent-manager
     tag: ""
-    pullPolicy: IfNotPresent
+    # -- Empty uses `global.image.pullPolicy`, then `IfNotPresent`.
+    pullPolicy: ""
   # -- Must remain one because lifecycle reconciliation is single-writer.
   replicas: 1
   resources:
@@ -20,7 +21,10 @@ runtime:
   image:
     name: magda-agent-runtime
     tag: ""
-    pullPolicy: IfNotPresent
+    # -- Empty uses `global.image.pullPolicy`, then `IfNotPresent`. Warm
+    # Sandboxes keep the image they started with; see the deployment guide's
+    # operational notes.
+    pullPolicy: ""
   dshVersion: 0.2.1-alpha.1
   storage:
     # -- Default per-user PVC capacity. Existing PVCs are not resized automatically.

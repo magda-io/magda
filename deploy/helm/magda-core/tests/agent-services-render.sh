@@ -1051,6 +1051,28 @@ for value in 0 -1 1.5 abc; do
         --set global.agentWorkspace.maxUploadBytes=$value
 done
 
+# Agent Manager, the Workspace runtime and LLM Services follow
+# global.image.pullPolicy, like the other Magda images; a component's own
+# image.pullPolicy still wins (#3997).
+pull_policies() {
+    local file="$1"
+    resource_document Deployment agent-manager "$file" | sed -n 's/^ *imagePullPolicy: //p'
+    resources_of_kind SandboxTemplate "$file" | sed -n 's/^ *imagePullPolicy: //p'
+    resource_document Deployment llm-services "$file" | sed -n 's/^ *imagePullPolicy: //p'
+}
+pull_policy_args=(--set global.agentWorkspace.enabled=true --set global.llmServices.enabled=true)
+render "$tmp/pull-default.yaml" magda test "${pull_policy_args[@]}"
+[[ "$(pull_policies "$tmp/pull-default.yaml" | tr '\n' ' ')" == '"IfNotPresent" "IfNotPresent" "IfNotPresent" ' ]]
+render "$tmp/pull-global.yaml" magda test "${pull_policy_args[@]}" \
+    --set global.image.pullPolicy=Always
+[[ "$(pull_policies "$tmp/pull-global.yaml" | tr '\n' ' ')" == '"Always" "Always" "Always" ' ]]
+render "$tmp/pull-own.yaml" magda test "${pull_policy_args[@]}" \
+    --set global.image.pullPolicy=Always \
+    --set agent-services.manager.image.pullPolicy=Never \
+    --set agent-services.runtime.image.pullPolicy=IfNotPresent \
+    --set llm-services.image.pullPolicy=Never
+[[ "$(pull_policies "$tmp/pull-own.yaml" | tr '\n' ' ')" == '"Never" "IfNotPresent" "Never" ' ]]
+
 # Other annotations are unchanged by the Workspace flag.
 diff <(ingress_annotations "$tmp/ingress-disabled.yaml") \
     <(ingress_annotations "$tmp/ingress-enabled.yaml" | grep -v 'proxy-read-timeout\|proxy-send-timeout')
