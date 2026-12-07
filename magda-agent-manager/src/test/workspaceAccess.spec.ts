@@ -1,5 +1,6 @@
 import { expect } from "chai";
 import http from "node:http";
+import zlib from "node:zlib";
 import { AddressInfo, Socket } from "node:net";
 import jwt from "jsonwebtoken";
 import request from "supertest";
@@ -322,6 +323,8 @@ describe("agentWorkspace/access on the DSH runtime proxy", () => {
     let proxyConfig: ManagerConfig;
     // The fake DSH's open SSE responses, and whether each has closed.
     let eventStreams: Array<{ res: http.ServerResponse; closed: boolean }>;
+    // The Accept-Encoding of each slash command the fake DSH received.
+    let commandAcceptEncodings: string[];
 
     beforeEach(async () => {
         auth = new FakeAuthorizationApi();
@@ -337,6 +340,7 @@ describe("agentWorkspace/access on the DSH runtime proxy", () => {
         appRequests = [];
         releaseUploads = () => undefined;
         eventStreams = [];
+        commandAcceptEncodings = [];
         upstream = http.createServer((req, res) => {
             if (req.url?.startsWith("/api/events")) {
                 // As DSH Web's plugin events: one event, then idle.
@@ -374,8 +378,21 @@ describe("agentWorkspace/access on the DSH runtime proxy", () => {
             if (req.url?.startsWith("/api/commands/execute")) {
                 // DSH's slash-command route: /compact answers only once the
                 // summary is written, and DSH reports no running turn meanwhile.
+                // Like the runtime (compression: gzip), DSH gzips the answer,
+                // which has no content length, when the request allows it.
                 req.resume();
+                commandAcceptEncodings.push(
+                    String(req.headers["accept-encoding"] ?? "")
+                );
                 setTimeout(() => {
+                    if (/gzip/.test(String(req.headers["accept-encoding"]))) {
+                        res.writeHead(200, {
+                            "content-type": "application/json",
+                            "content-encoding": "gzip"
+                        });
+                        res.end(zlib.gzipSync('{"kind":"success"}'));
+                        return;
+                    }
                     res.writeHead(200, { "content-type": "application/json" });
                     res.end('{"kind":"success"}');
                 }, 2600);
@@ -1403,17 +1420,23 @@ describe("agentWorkspace/access on the DSH runtime proxy", () => {
                     path,
                     headers: {
                         "X-Magda-Session": session,
-                        "content-type": "application/json"
+                        "content-type": "application/json",
+                        // As a browser sends it.
+                        "accept-encoding": "gzip, deflate, br"
                     }
                 },
                 (res) => {
                     const headersAfterMs = Date.now() - started;
                     const chunks: Array<{ at: number; data: string }> = [];
-                    res.setEncoding("utf8");
-                    res.on("data", (data: string) =>
+                    const body =
+                        res.headers["content-encoding"] === "gzip"
+                            ? res.pipe(zlib.createGunzip())
+                            : res;
+                    body.setEncoding("utf8");
+                    body.on("data", (data: string) =>
                         chunks.push({ at: Date.now() - started, data })
                     );
-                    res.on("end", () =>
+                    body.on("end", () =>
                         resolve({
                             status: res.statusCode || 0,
                             headers: res.headers,
@@ -1422,6 +1445,7 @@ describe("agentWorkspace/access on the DSH runtime proxy", () => {
                             body: chunks.map((chunk) => chunk.data).join("")
                         })
                     );
+                    body.on("error", reject);
                     res.on("error", reject);
                 }
             );
@@ -1452,6 +1476,9 @@ describe("agentWorkspace/access on the DSH runtime proxy", () => {
         // The keepalives are whitespace that JSON parsing skips.
         expect(answer.body.trim()).to.equal('{"kind":"success"}');
         expect(JSON.parse(answer.body)).to.deep.equal({ kind: "success" });
+        // DSH's answer follows the spaces as it is, so the Manager asks for
+        // it uncompressed (the runtime gzips by default).
+        expect(commandAcceptEncodings).to.deep.equal(["identity"]);
     });
 
     it("sends a command DSH answers before the keepalive delay unchanged", async function () {

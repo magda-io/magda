@@ -709,17 +709,25 @@ export class RuntimeProxy {
     ) {
         const cancelSnapshot = () =>
             this.foregroundActivity.cancelSnapshot(auth.user.id, snapshotToken);
+        const requestHeaders = upstreamHeaders(
+            req.headers,
+            this.config.externalAuthority,
+            cookie
+        );
+        if (isSlashCommand(req.method, auth.path)) {
+            // A kept-alive command's answer follows the keepalive spaces as it
+            // is, so ask for it uncompressed: the runtime gzips responses
+            // without a known length (compression: gzip). It's a small JSON
+            // envelope; the Gateway still compresses it for the browser.
+            requestHeaders["accept-encoding"] = "identity";
+        }
         const upstream = http.request(
             {
                 host: auth.target.host,
                 port: this.config.sandboxPort,
                 method: req.method,
                 path: auth.path,
-                headers: upstreamHeaders(
-                    req.headers,
-                    this.config.externalAuthority,
-                    cookie
-                )
+                headers: requestHeaders
             },
             async (upstreamResponse) => {
                 if (upstreamResponse.statusCode === 401 && attempt === 0) {
