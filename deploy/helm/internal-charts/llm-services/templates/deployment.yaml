@@ -13,6 +13,9 @@ metadata:
   name: llm-services
 spec:
   replicas: {{ .Values.replicas }}
+  strategy:
+    rollingUpdate:
+      maxUnavailable: {{ .Values.global.rollingUpdate.maxUnavailable | default 0 }}
   selector:
     matchLabels: {service: llm-services}
   template:
