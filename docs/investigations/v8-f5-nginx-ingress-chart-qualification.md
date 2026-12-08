@@ -2,7 +2,7 @@
 
 Issue: [#4023](https://github.com/magda-io/magda/issues/4023) · Branch: `next` (v8)
 
-Qualification of the `ingress` chart's F5 NGINX rendering (`ingress.controller: f5-nginx`) on a running Magda install, after moving it from community ingress-nginx. The [F5 NGINX guide](../docs/agent-workspace-deployment/f5-nginx-ingress.md) carries the settings and steps that came out of it; the earlier GKE run with hand-written Ingresses is in the [GKE qualification investigation](./v8-agent-workspace-gke-qualification.md).
+Qualification of the `ingress` chart's F5 NGINX rendering (`ingress.controller: f5-nginx`) on a running Magda install, after moving it from community ingress-nginx (run 1), and on a fresh install with cert-manager HTTP-01 issuance through F5 (run 2, [#3997](https://github.com/magda-io/magda/issues/3997)). The [F5 NGINX guide](../docs/agent-workspace-deployment/f5-nginx-ingress.md) carries the settings and steps that came out of it; the earlier GKE run with hand-written Ingresses is in the [GKE qualification investigation](./v8-agent-workspace-gke-qualification.md).
 
 ## Run 1: 2026-12-06, `next` plus #4023, Minikube
 
@@ -48,3 +48,53 @@ The install had been serving through ingress-nginx; it was switched by a `helm u
 - cert-manager certificates, including an HTTP-01 solver Ingress as a minion;
 - a load balancer or DNS cut-over (Minikube's host ports moved instead, refusing connections for about 3.5 s);
 - gVisor Sandboxes, a cloud dataplane, and the chatbot's browser extension.
+
+## Run 2: 2026-12-08, `next`, Minikube: fresh install and HTTP-01
+
+### Environment
+
+| Item         | Value                                                                                                                                                                                                                                                                                                                                                         |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Cluster      | The Run 1 Minikube cluster and F5 controller (5.8.1, chart 2.9.1, IngressClass `nginx-f5`, snippets on, one replica); ingress-nginx scaled to 0                                                                                                                                                                                                               |
+| Magda        | A new, small release of `magda-core` from `next` (d7c6188ea) in its own namespace, for a new host: `tags.all: false` with the Gateway, web server, combined DB and `tags.ingress`; `ingress.controller: f5-nginx`, `ingressClass: nginx-f5`, `f5Nginx.enableSnippets: true`, `enableTls`. No Ingress for the host had existed before, under either controller |
+| cert-manager | v1.18.6 (Helm chart `jetstack/cert-manager`), with `--acme-http01-solver-nameservers` pointing its self-check at the test DNS server                                                                                                                                                                                                                          |
+| ACME server  | Pebble v2.10.3 in the cluster, with `pebble-challtestsrv` as its DNS server, answering every A query with the F5 Service's ClusterIP, so validation requests reached F5 on port 80. An `Issuer` with `skipTLSVerify` (Pebble's test CA) and the HTTP-01 solver below                                                                                          |
+
+The solver, as in the [F5 NGINX guide](../docs/agent-workspace-deployment/f5-nginx-ingress.md):
+
+```yaml
+solvers:
+  - http01:
+      ingress:
+        ingressClassName: nginx-f5
+        ingressTemplate:
+          metadata:
+            annotations:
+              nginx.org/mergeable-ingress-type: "minion"
+```
+
+The release was installed first with `useDefaultCertificate: true` (F5's wildcard certificate), then upgraded to `useDefaultCertificate: false` with `certIssuerName`, `certIssuerKind: Issuer` and `domains`, so the chart rendered its `Certificate`. The Agent Workspace and LLM minions need those services enabled, so they were rendered from the same chart with `global.agentWorkspace.enabled` and `global.llmServices.enabled` and applied on their own; their backend is the Gateway either way.
+
+### Results
+
+| Check                                              | Result                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **F5 accepts a fresh install's Ingresses**         | **PASS**: `AddedOrUpdated` for `ingress` (master), `ingress-main`, `ingress-agent`, `ingress-agent-upload` and `ingress-llm`. Helm created `ingress-main` before the master, so it first had one `NoIngressMasterFound` warning, followed by `AddedOrUpdated` when the master arrived                                                                                                                                                                   |
+| **Generated configuration** (`nginx -T`)           | **PASS**: the same locations and settings as run 1; the host's `server` block redirects HTTP to HTTPS                                                                                                                                                                                                                                                                                                                                                   |
+| **The site answers through F5**                    | **PASS**: the home page 200 with F5's wildcard certificate; `/api/v0/llm/…` and `/api/v0/agent/…` reached the Gateway (its "not found" redirect, as neither service was installed)                                                                                                                                                                                                                                                                      |
+| **First issuance through F5 (HTTP-01)**            | **PASS**: the `Certificate` was Ready 25 s after the upgrade. cert-manager's solver Ingress was accepted as a minion; Pebble validated `http://<host>:80/.well-known/acme-challenge/…` with 200 over plain HTTP. Until the Secret existed, the master had an `AddedOrUpdatedWithWarning` event (`TLS secret magda-cert-tls is invalid: … doesn't exist`); it was `AddedOrUpdated` again once the certificate was issued. F5 then served it for the host |
+| **Renewal through F5**                             | **PASS**: a manually triggered renewal (authorisation reuse off in Pebble, so a new challenge ran) completed in about 20 s, and F5 served the new certificate                                                                                                                                                                                                                                                                                           |
+| **The challenge path skips the HTTPS redirect**    | **PASS**: while the solver's minion existed, F5's `server` block set the redirect only for paths outside `^/\.well-known/acme-challenge/`, and the minion added an exact location for the token. Without a solver, `http://<host>/.well-known/acme-challenge/x` was redirected to HTTPS like any other path                                                                                                                                             |
+| **A solver Ingress without the minion annotation** | **FAILS, as expected**: an `Issuer` with only `ingressClassName` produced a solver Ingress that F5 rejected (`Rejected: All hosts are taken by other resources`), and the challenge stayed pending                                                                                                                                                                                                                                                      |
+
+### Findings
+
+1. **The guide's HTTP-01 solver works with the chart's mergeable Ingresses**, for first issuance and renewal. The minion annotation is required.
+2. **cert-manager's self-check ran before F5 had loaded the solver's location**, so its first requests were redirected to HTTPS (301) and answered by the Gateway. It retried every few seconds and passed once F5 had reloaded (about 10 s). No change needed.
+3. **On a first issuance, the host has no valid certificate until it's issued.** The chart's `Certificate` doesn't ask for a temporary certificate, and F5 warns about the missing Secret meanwhile. HTTP-01 isn't affected, as it validates over HTTP.
+
+### Not tested in this run
+
+- a public ACME server (Let's Encrypt) and a real DNS name; Pebble stands in for both;
+- DNS-01 and wildcard certificates (they don't involve the ingress controller);
+- a `ClusterIssuer` (an `Issuer` in Magda's namespace was used; the solver Ingress is created in the `Certificate`'s namespace either way).
