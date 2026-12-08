@@ -4,7 +4,7 @@
 
 Record each run's environment, results and findings in the [GKE qualification investigation](../../investigations/v8-agent-workspace-gke-qualification.md).
 
-Use the [integrated Agent Workspace E2E](./agent-workspace.md) first to verify lifecycle, browser/DSH and model functionality on the deployed build; this extension is **provider-specific**. Read [security architecture](../architecture/agent-workspace-security.md) and the [GKE operator profile](../agent-workspace-deployment.md#gke-alpha-reference-profile).
+Use the [integrated Agent Workspace E2E](./agent-workspace.md) first to verify lifecycle, browser/DSH and model functionality on the deployed build; this extension is **provider-specific**. Read [security architecture](../architecture/agent-workspace-security.md) and the [GKE operator profile](../agent-workspace-deployment/gke.md#gke-alpha-reference-profile).
 
 ## GKE alpha qualification procedure
 

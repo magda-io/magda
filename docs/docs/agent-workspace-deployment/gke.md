@@ -2,7 +2,7 @@
 
 How to prepare a Google Kubernetes Engine (GKE) Standard cluster for the [Agent Workspace](../agent-workspace-deployment.md), and how to check the result. It covers the GKE Sandbox (gVisor) node pool, NetworkPolicy enforcement (including on an existing cluster), Kubernetes Agent Sandbox, the chart values that depend on the cluster, and the checks to run before letting users in.
 
-It's based on running magda 8.0.0-alpha.x on a GKE Standard dev cluster with Calico and the F5 NGINX Ingress Controller. Those runs, with their results and what wasn't tested, are in the [GKE qualification investigation](../../investigations/v8-agent-workspace-gke-qualification.md). This isn't a production qualification. Read the [GKE alpha reference profile](../agent-workspace-deployment.md#gke-alpha-reference-profile) and the [GKE security case](../e2e-test-cases/agent-workspace-gke-security.md) for what production needs.
+It's based on running magda 8.0.0-alpha.x on a GKE Standard dev cluster with Calico and the F5 NGINX Ingress Controller. Those runs, with their results and what wasn't tested, are in the [GKE qualification investigation](../../investigations/v8-agent-workspace-gke-qualification.md). This isn't a production qualification. Read the [GKE alpha reference profile](#gke-alpha-reference-profile) and the [GKE security case](../e2e-test-cases/agent-workspace-gke-security.md) for what production needs.
 
 Related guides: [F5 NGINX Ingress Controller](./f5-nginx-ingress.md) and [Claude on AWS Bedrock](./aws-bedrock-claude.md).
 
@@ -163,7 +163,7 @@ agent-services:
   - **If it's wrong:** every request a Workspace makes to Magda times out, and the Workspace page reports that skills couldn't be checked.
 - **`runtime.storage.storageClassName`.** The default class `standard-rwo` (PD CSI, `WaitForFirstConsumer`, reclaim `Delete`) works. Zonal disks pin a Workspace to its zone.
 
-The ingress chart's values are in the [F5 guide](./f5-nginx-ingress.md#magda-values). The rest is in the main guide: [Helm configuration](../agent-workspace-deployment.md#helm-configuration-and-chart-hierarchy), the LLM backend (see [Claude on AWS Bedrock](./aws-bedrock-claude.md) for that provider) and [LLM access](../agent-workspace-deployment.md#llm-access-profiles-and-usage).
+The ingress chart's values are in the [F5 guide](./f5-nginx-ingress.md#magda-values). The rest is in the main guide: [Helm configuration](./helm-configuration.md#helm-configuration-and-chart-hierarchy), the LLM backend (see [Claude on AWS Bedrock](./aws-bedrock-claude.md) for that provider) and [LLM access](./llm-services.md#llm-access-profiles-and-usage).
 
 ## 6. Check it
 
@@ -189,8 +189,139 @@ Then check the Workspace's identity ([KSA, Workload Identity and IAM](../e2e-tes
 - `kubectl auth can-i --as=system:serviceaccount:<sandbox-ns>:<ksa>` denies;
 - no IAM policy grants `roles/iam.workloadIdentityUser` to the Sandbox namespace or a pool-wide principal.
 
-Finally, follow [access setup](../agent-workspace-deployment.md#llm-access-profiles-and-usage) and check access with an ordinary (non-admin) user, in three stages:
+Finally, follow [access setup](./llm-services.md#llm-access-profiles-and-usage) and check access with an ordinary (non-admin) user, in three stages:
 
 1. with no grant, there's no Agent Workspace in Settings;
 2. with **Agent Workspace Users** only, the Workspace opens and shows "No LLM model access";
 3. with an enabled access profile that covers the user, a turn works and the user's usage shows measured tokens.
+
+## GKE alpha reference profile
+
+The supplied [`deploy/helm/agent-workspace-gke-magda-core.yml`](../../../deploy/helm/agent-workspace-gke-magda-core.yml) is an **alpha reference
+profile**, not a qualified production profile. The GKE runs so far, from
+[PR #3852](https://github.com/magda-io/magda/pull/3852) to the ones in the
+[GKE qualification investigation](../../investigations/v8-agent-workspace-gke-qualification.md),
+covered GKE Standard with a GKE Sandbox (gVisor) node pool, KAS v1.0.4, Calico
+NetworkPolicy enforcement, the F5 NGINX Ingress Controller, PD CSI volumes, the
+Gateway and sign-in, real model access through LiteLLM, and ordinary users'
+access. They didn't cover HA, multi-zone operation, node-version upgrades,
+warm pools larger than one, many concurrent users, the `l4-rbs` NLB shape,
+cert-manager, or native GCE L7 Ingress and Gateway API. Do not claim GKE
+production or security qualification until the
+[GKE security case](../e2e-test-cases/agent-workspace-gke-security.md) passes.
+
+### Production requirements
+
+Beyond steps 1 to 4 above:
+
+- Sandbox nodes in production must not be Spot or preemptible. Keep ordinary
+  system workloads on a non-Sandbox pool.
+- `pods/exec` must work: Agent Manager uses it for the one-time
+  launch-token and bootstrap hand-off. GKE gVisor doesn't support
+  `kubectl port-forward`, but the Workspace doesn't depend on it.
+- Published runtime images must include amd64 and be pullable from Artifact
+  Registry by the nodes, or through image pull secrets.
+
+### NetworkPolicy is a hard functional prerequisite
+
+Creating or listing NetworkPolicy objects does **not** demonstrate enforcement.
+The #3852 cluster accepted KAS-managed policies while an unauthorized Pod could
+reach DSH and the Sandbox could reach private services and the control-plane
+endpoint. The Helm KAS preflight intentionally checks APIs and RuntimeClass only;
+it cannot prove dataplane behavior.
+
+Before enabling Agent Workspace for untrusted workloads, run a disposable traffic
+matrix and retain the evidence:
+
+1. confirm Agent Manager can reach the claimed Sandbox Service on TCP 3080;
+2. confirm ordinary probe Pods in both the Magda and Sandbox namespaces, without
+   the allowed labels, time out when connecting to Sandbox TCP 3080;
+3. from the Sandbox, confirm kube-dns, the configured external Magda HTTPS
+   endpoint, and an approved public HTTPS endpoint work;
+4. from the Sandbox, confirm direct Agent Manager, Registry, Authorization,
+   PostgreSQL and other Sandbox ClusterIPs, every private or public
+   Kubernetes/control-plane endpoint, and `169.254.169.254` time out; public
+   control-plane addresses must be added as exact `/32` entries in
+   `agent-services.runtime.deniedCidrs`;
+5. repeat after suspend/resume and Sandbox Pod replacement.
+
+Any forbidden successful connection fails qualification. If enforcement cannot be
+verified, leave Agent Workspace disabled.
+
+The authoritative intended matrix is in
+`agent-services/templates/runtime.yaml`; the executable procedure is in the
+[GKE security case](../e2e-test-cases/agent-workspace-gke-security.md#functional-networkpolicy-matrix).
+The chart values it depends on are in
+[step 5](#5-chart-values-that-depend-on-the-cluster).
+
+### Sandbox Kubernetes and Google Cloud identity
+
+Every Sandbox Pod uses a dedicated installation-scoped Kubernetes ServiceAccount
+in the Sandbox namespace. It has no RoleBinding or ClusterRoleBinding, no Google
+IAM binding, and `automountServiceAccountToken: false`. Agent Manager has a
+separate KSA and Kubernetes RBAC; never reuse that identity for a Sandbox.
+
+On GKE, `automountServiceAccountToken: false` prevents a projected Kubernetes
+credential but does **not** make the GKE metadata server inaccessible. PR #3852
+received HTTP 200 from the Workload Identity token endpoint; obtaining a token
+alone does not prove that the identity has useful IAM permissions. Operators must:
+
+- inspect the Pod `serviceAccountName` and KSA annotations and confirm Kubernetes
+  API authorization is denied;
+- audit direct IAM bindings for the Sandbox KSA and broader Workload Identity
+  Federation grants to namespace or pool-wide `principalSet` principals;
+- grant neither `roles/iam.workloadIdentityUser` nor Google resource roles to the
+  Sandbox identity by default; and
+- identify the metadata identity, audit its effective permissions, and verify
+  access to unrelated Google Cloud resources is denied.
+
+Metadata-server blocking through NetworkPolicy remains unverified until tested on
+an enforcing GKE dataplane. If the identity has unintended permissions or the
+required isolation cannot be established, do not enable Agent Workspace.
+
+### Ingress controller, IngressClass and external load balancer
+
+Use the F5 NGINX Ingress Controller with Magda's ingress chart, as the
+[F5 NGINX guide](./f5-nginx-ingress.md) describes:
+two replicas with a PDB and a `preStop` sleep, snippets for the streaming upload
+route, and `agent-services.ingressController` matching its Pods. Check which
+controller owns the class you name in `ingress.ingressClass`:
+
+```sh
+kubectl get ingressclass <class> -o jsonpath='{.spec.controller}{"\n"}'
+```
+
+The result must be `nginx.org/ingress-controller`. Don't assume a class named
+`nginx` is F5's: community ingress-nginx also uses that name, and with
+`k8s.io/ingress-nginx` the chart's F5 Ingresses get none of their settings.
+
+The GKE runs used one `LoadBalancer` Service with TLS at the controller. An L4
+passthrough NLB (`cloud.google.com/l4-rbs: "enabled"`, set when the Service is
+created; adding it later doesn't migrate a legacy target-pool load balancer)
+has no HTTP timeout of its own; the chart's 3600 s timeouts on the Workspace
+routes keep quiet DSH sockets open past nginx's 60 s default. Test a quiet
+socket beyond 60 seconds and the selected operational window, streaming, and
+browser reconnect after Gateway/Manager restart and a controller reload; DSH
+must reconnect after a controller restart. Native GCE L7 Ingress/BackendConfig
+and Gateway API remain outside this alpha profile.
+
+> **Community ingress-nginx is retired.** Its final release, v1.15.1/chart
+> 4.15.1 (March 2026), receives no future fixes. The PoC evidence above for it
+> stays useful only as a frozen alpha path; `ingress.controller: ingress-nginx`
+> keeps the chart's ingress-nginx rendering for installs that haven't moved yet.
+> Move with the guide's
+> [migration steps](./f5-nginx-ingress.md#move-an-existing-install-from-ingress-nginx).
+
+### Persistent storage
+
+The tested GKE profile explicitly selects `standard-rwo`: PD CSI
+(`pd.csi.storage.gke.io`), ReadWriteOnce, `WaitForFirstConsumer`, and reclaim
+policy `Delete`. Zonal PD pins the Sandbox to one zone; regional/multi-zone
+storage, capacity, performance, and backup policy remain operator decisions and
+are not qualified. Workspaces remain temporary.
+
+Verify a marker file, DSH session, and credential mode before and after
+suspend/resume and Pod deletion. The same PVC must survive and the credential
+must remain mode 0600. Deleting the claim must remove Sandbox, Pod, Service, PVC,
+PV, and GCE disk. A StorageClass with reclaim policy `Retain` requires explicit
+operator cleanup and does not satisfy the automatic deletion claim.

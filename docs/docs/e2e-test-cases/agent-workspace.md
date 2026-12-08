@@ -21,7 +21,7 @@ for publication and synchronization details.
 
 - Minikube with the F5 NGINX Ingress Controller on the node's ports 80/443
   (not the `ingress` addon), installed as in the deployment guide's
-  [Minikube-specific setup](../agent-workspace-deployment.md#minikube-specific-setup),
+  [Minikube-specific setup](../agent-workspace-deployment/minikube.md),
   and enough memory for Magda plus a DSH sandbox.
 - Kubernetes Agent Sandbox **v1.0.4** (the qualified version):
 
@@ -33,7 +33,7 @@ for publication and synchronization details.
 
 - The local Agent Manager, LLM Services and Agent Runtime images, plus the
   changed existing components listed in
-  [Build local images](../agent-workspace-deployment.md#build-local-images)
+  [Build local images](../agent-workspace-deployment/install.md#build-local-images)
   (including `magda-opa` and `magda-storage-api`), built and loaded into
   Minikube. Reset any workspace created by an earlier development
   image before qualification: bootstrap configuration is PVC-backed and an
@@ -43,7 +43,7 @@ for publication and synchronization details.
   `deploy/helm/local-deployment` (`local-deployment → magda → magda-core`).
   Component values are under `magda.magda-core`, while shared `global` values
   remain at the overlay root. Install with the documented
-  [umbrella Helm command](../agent-workspace-deployment.md#minikube-specific-setup). For a local
+  [umbrella Helm command](../agent-workspace-deployment/minikube.md). For a local
   self-signed ingress, route the in-Sandbox API URL through the ingress service
   and copy its CA into the Sandbox namespace before installing:
 
