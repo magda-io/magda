@@ -2,7 +2,7 @@
 
 Issue: [#3997](https://github.com/magda-io/magda/issues/3997) · Branch: `next` (v8)
 
-Checks of a self-hosted Qwen model, served by [oMLX](https://github.com/jundot/omlx) and reached through bundled LiteLLM and LLM Services, on a deployed site with the Agent Workspace. The settings and steps that came out of them are in the deployment guide's [Models section](../docs/agent-workspace-deployment.md#models); how the Workspace's Qwen support works is in the [architecture reference](../docs/architecture/agent-workspace.md#qwen-models-served-locally-3998).
+Checks of a self-hosted Qwen model, served by [oMLX](https://github.com/jundot/omlx) and reached through bundled LiteLLM and LLM Services, on a deployed site with the Agent Workspace. The settings and steps that came out of them are in the deployment guide's [Models section](../docs/agent-workspace-deployment/models.md); how the Workspace's Qwen support works is in the [architecture reference](../docs/architecture/agent-workspace.md#qwen-models-served-locally-3998).
 
 ## Environment
 
