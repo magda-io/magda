@@ -576,7 +576,19 @@ try {
             root,
             "workspace/agent-harness/default-workspace/.tmp"
         ),
-        MAGDA_R_REPOSITORY_URL: process.env.MAGDA_R_REPOSITORY_URL
+        MAGDA_R_REPOSITORY_URL: process.env.MAGDA_R_REPOSITORY_URL,
+        npm_config_cache: path.join(
+            root,
+            "workspace/agent-harness/default-workspace/.cache/npm"
+        ),
+        npm_config_prefix: path.join(
+            root,
+            "workspace/agent-harness/default-workspace/.npm-global"
+        ),
+        MAGDA_NODE_TMPDIR: path.join(
+            root,
+            "workspace/agent-harness/default-workspace/.tmp"
+        )
     };
     const assistantMarker = `image-web-assistant-${randomUUID()}`;
     const inflateMarker = `image-web-overflow-${randomUUID()}`;

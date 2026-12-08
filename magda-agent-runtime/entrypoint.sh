@@ -24,7 +24,8 @@ mkdir -p "$DSH_HOME" /data/workspace "${XDG_CONFIG_HOME:-/data/config}" \
 if [[ -w /data/workspace ]]; then
   package_dirs=("${MAGDA_PYTHON_CACHE_ROOT}" "${UV_CACHE_DIR}" "${PIP_CACHE_DIR}" \
     "${MAGDA_PYTHON_TMPDIR}" "${MAGDA_PYTHON_VENV_ROOT}" "${UV_PYTHON_INSTALL_DIR}" \
-    "${MAGDA_R_HOME}" "${MAGDA_R_LIBRARY_ROOT}")
+    "${MAGDA_R_HOME}" "${MAGDA_R_LIBRARY_ROOT}" "${npm_config_cache}" "${npm_config_prefix}" \
+    "${MAGDA_NODE_TMPDIR}")
   mkdir -p "${package_dirs[@]}"
   chmod 0700 "${package_dirs[@]}"
 fi
