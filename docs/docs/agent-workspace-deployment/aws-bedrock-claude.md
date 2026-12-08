@@ -12,7 +12,7 @@ How to serve an Anthropic Claude model from **AWS Bedrock** through LLM Services
 - **Through LiteLLM's `/v1/responses` streaming route** (the one LLM Services uses): streaming with usage, tool calls, image input, and reasoning efforts `low` to `max`.
 - **End to end, on a GKE deployment:** Workspace turns with session titles, and measured usage ([GKE qualification investigation](../../investigations/v8-agent-workspace-gke-qualification.md)).
 
-**Not covered yet:** another Bedrock model family, or a Bedrock feature not listed here; run your own checks for those (see [Check it](#6-check-it)). The provider-qualified route of the [main guide](../agent-workspace-deployment.md#llm-access-profiles-and-usage) remains OpenAI Responses streaming.
+**Not covered yet:** another Bedrock model family, or a Bedrock feature not listed here; run your own checks for those (see [Check it](#6-check-it)). The provider-qualified route of the [main guide](./llm-services.md#llm-access-profiles-and-usage) remains OpenAI Responses streaming.
 
 Related guides: [Agent Workspace on GKE](./gke.md) and [F5 NGINX Ingress Controller](./f5-nginx-ingress.md).
 
@@ -79,7 +79,7 @@ The same fields work for an entry in `additionalModels`.
 
 ## 4. Grant access
 
-Nothing is granted automatically. Follow [LLM access profiles and usage](../agent-workspace-deployment.md#llm-access-profiles-and-usage):
+Nothing is granted automatically. Follow [LLM access profiles and usage](./llm-services.md#llm-access-profiles-and-usage):
 
 1. give users **Agent Workspace Users**;
 2. create an enabled access profile covering the alias, marked **Public** or attached to the users' org unit.

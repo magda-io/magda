@@ -212,7 +212,7 @@ Chat Completions, see [below](#qwen-models-served-locally-3998).
 
 The merged [#3896](https://github.com/magda-io/magda/pull/3896) runtime retains Debian Python and pandas, provides pinned multi-architecture `uv`, Python pip/venv fallback, and purpose-specific, **PVC-backed** environments inside DSH's writable working tree (`/data/workspace/agent-harness/default-workspace/{.venvs,.cache,.tmp}`). Global system-Python modifications remain disabled; uv-managed interpreter downloads stayed disabled until [#3992](#python-interpreters-on-demand-with-uv-3992). Package installation consent is requested by the bundled `python-dependencies` guidance, **not technically enforced by a separate approval gate**.
 
-Merged [#3898](https://github.com/magda-io/magda/pull/3898) adds `magda-workspace-resources` to report configured CPU/memory and **requested** PVC size separately from effective cgroup CPU/memory, current memory use and observed `/data` filesystem capacity. Defaults are 1 CPU, a 2560 MiB memory limit (raised from 1536 MiB for LibreOffice Kit rendering, see [Office documents](#office-documents)), 1 GiB ephemeral storage and a **10 GiB new PVC request**. The memory request stays 384 MiB. An existing PVC does not automatically expand; Minikube hostpath `df /data` may show host capacity, **not** an enforced user quota. Environments survive Pod replacement/suspend, but reset and logout delete them with the PVC. See [operations](../agent-workspace-deployment.md#on-demand-python-environments-and-storage), [runtime-bundled skill naming](./agent-skills.md#runtime-bundled-skill-naming-3896) and [ADR 0009](../adrs/0009-on-demand-python-environments-in-sandboxes.md).
+Merged [#3898](https://github.com/magda-io/magda/pull/3898) adds `magda-workspace-resources` to report configured CPU/memory and **requested** PVC size separately from effective cgroup CPU/memory, current memory use and observed `/data` filesystem capacity. Defaults are 1 CPU, a 2560 MiB memory limit (raised from 1536 MiB for LibreOffice Kit rendering, see [Office documents](#office-documents)), 1 GiB ephemeral storage and a **10 GiB new PVC request**. The memory request stays 384 MiB. An existing PVC does not automatically expand; Minikube hostpath `df /data` may show host capacity, **not** an enforced user quota. Environments survive Pod replacement/suspend, but reset and logout delete them with the PVC. See [operations](../agent-workspace-deployment/packages-and-storage.md#on-demand-python-environments-and-storage), [runtime-bundled skill naming](./agent-skills.md#runtime-bundled-skill-naming-3896) and [ADR 0009](../adrs/0009-on-demand-python-environments-in-sandboxes.md).
 
 ### On-demand R packages and the shared build toolchain (#3990)
 
@@ -225,7 +225,7 @@ Decisions, with the evidence gathered in December 2026:
 - **Toolchain.** `r-base-dev` (about 130 MB compressed on arm64) makes source builds a fallback instead of a hard failure, and also serves Python native extensions and Node addons (`npm_config_nodedir=/usr/local`). Binaries remain the normal path; packages needing other system libraries still fail, with the build log's error.
 - **Package manager.** Plain `install.packages()` behind the helper was compared with rv 0.23.3 and renv + pak on the same snapshot and limits (1 CPU, 2560 MiB). The helper was fastest for a fresh Workspace (18–23 s for a 41-package analysis stack, against 25–29 s for rv with 4 workers and 65–72 s with 1) and for recreating a library from its record; rv was a few seconds faster only for later incremental steps. The tested renv + pak setup failed to write and then to restore its lockfile. The helper records a manifest (snapshot, R version, platform and every version) and verifies it on restore; it is not a dependency solver. Existing `renv.lock` projects are restored with renv itself.
 
-See [operations](../agent-workspace-deployment.md#on-demand-r-versions-packages-and-the-build-toolchain).
+See [operations](../agent-workspace-deployment/packages-and-storage.md#on-demand-r-versions-packages-and-the-build-toolchain).
 
 ### R versions on demand with rig (#3993)
 
@@ -240,7 +240,7 @@ Decisions, with the evidence gathered in December 2026:
 - **Snapshots per runtime.** Each library already records its repository snapshot. At the 2026-11-27 snapshot the qualification stack (dplyr, readr, ggplot2, ranger, randomForest, data.table, tidyr and dependencies, 44 packages) was all prebuilt binaries for R 4.6, 4.5 and 4.4 on both architectures; older R versions need older snapshots as current packages start requiring a newer R, which `plan` reports.
 - **Emulated amd64.** Posit's portable x86_64 builds crash under Docker Desktop's Rosetta emulation (their ELF program headers were rewritten by patchelf), and some package binaries crash under QEMU 7.2; they work under QEMU 10. The amd64 image therefore can't be built on an Apple Silicon Mac with Rosetta, only natively (as CI does) or under a current QEMU. On native amd64, only the image build's own checks (the default R) have run, in CI.
 
-See [operations](../agent-workspace-deployment.md#on-demand-r-versions-packages-and-the-build-toolchain).
+See [operations](../agent-workspace-deployment/packages-and-storage.md#on-demand-r-versions-packages-and-the-build-toolchain).
 
 ### Python interpreters on demand with uv (#3992)
 
@@ -262,7 +262,7 @@ Decisions, with the evidence gathered in December 2026 (uv 0.13.6, arm64 nativel
 - **Recording and reuse.** A venv's `pyvenv.cfg` names only the minor version, so `list` reports the exact version, release and environments from the interpreter itself. A project's own requirements (`requires-python`, `.python-version`, `uv.lock`) plus the recorded build recreate it in a new Workspace with the same uv. The catalogue is uv's: uv 0.13.6 can't install a build it doesn't list, even with `UV_PYTHON_CPYTHON_BUILD` naming an older release.
 - **Tested matrix.** The image build installs CPython 3.12.16 and 3.13.18 (python-build-standalone 20261026) from a local `file://` mirror, as UID 10001 and offline, on each architecture it builds (arm64 natively on an Apple Silicon Mac; amd64 natively in CI), and checks selection, project isolation, the native build, refusals and removal. Under emulation, amd64 installed 3.12.16 and 3.13.18 from the real hosts.
 
-See [operations](../agent-workspace-deployment.md#python-interpreters-on-demand).
+See [operations](../agent-workspace-deployment/packages-and-storage.md#python-interpreters-on-demand).
 
 ### Pinned DSH release
 
@@ -331,9 +331,15 @@ The other agent presets (`ptc`, `minimal`, `cordis`) keep DSH's compaction, as u
 - **LLM Services streams without buffering** ([`createApp.ts`](../../../magda-llm-services/src/createApp.ts), tested in `createApp.spec.ts`). Proxied model responses are `Cache-Control: private, no-store, no-transform`, and streams also get `X-Accel-Buffering: no`. Without them, the Gateway's `compression()` (which compresses `text/event-stream`) and nginx hold small writes back: streamed tokens arrive in bursts, and keepalive comments don't arrive at all, so a long silence ends the request.
 - **LiteLLM keepalives** (`providerParams.keepalive_seconds` on the model entry). There is no MAGDA code for this: `providerParams` passes it to the route. It helps any model that is slow to send its first token, such as a self-hosted model or a long prompt: DSH's HTTP client ends a response after 300 s without data, and LLM Services after 120 s.
 
+#### Compaction in a long session
+
+**When it runs.** Automatic compaction is DSH's pressure check before each step of a turn. It prices the session as the previous model request carried it, and compares that with the threshold: the lower of `compactThresholdPct` of the window and the window less `maxTokens` and a guard of a quarter of it. At or above the threshold, DSH's compaction engine first clears old tool results (the tool-result pruner) and measures again; only if the session is still above the threshold does it write a summary. The summary covers everything before a retained recent tail of at least 16% of the window less `maxTokens`, cut at a message boundary, so a large recent message stays verbatim. Because the check uses the previous request, one large tool result or pasted message can take the next request well past the threshold before compaction runs. The threshold keeps `maxTokens` and the guard free below the window for that growth, and a request the server refuses as too long makes DSH compact and retry it.
+
+**Prompts read again.** A local server reads a prompt before it sends anything, and caches what it has read. A session's prompt is read again from the point where it changed: after a summary, after old tool results are cleared, and for the summary request itself. With the plugin's default `summarize`, the summary request is a shortened copy of the conversation (older reasoning, images and long tool results cut) that the server hasn't seen, so it reads all of it. With `keepTurns: 1000`, `toolChars: 0` and `images: keep`, the request repeats the conversation as it was sent, and the server reads most of it from its cache. The plugin refuses, before sending it, a summary whose request leaves less than the summary's output cap and a 2,048-token margin of the window; the cap is at least the larger of `summaryMaxTokens` and `maxTokens`. A full copy reaches that limit sooner, so it suits a large window and the default threshold. The measured times are in the [Qwen on oMLX qualification record](../../investigations/v8-qwen-omlx-qualification.md).
+
 **Updating.** Adopt a new upstream release in the fork (its `MAGDA.md`), release it, then update `QWEN_QOL_RELEASE_TAG`, `QWEN_QOL_VERSION` and `QWEN_QOL_SHA256` and check upstream's release notes against the table above. A DSH update regenerates the preset patch from the new release's `standard` preset.
 
-See [operations](../agent-workspace-deployment.md#models).
+See [operations](../agent-workspace-deployment/models.md).
 
 ### Office documents
 
