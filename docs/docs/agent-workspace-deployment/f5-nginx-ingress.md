@@ -15,7 +15,7 @@ Magda's ingress chart (`tags.ingress`) handles all three when `ingress.controlle
 **Verified** with controller 5.8.1 (chart 2.9.1):
 
 - on GKE, with hand-written Ingresses equivalent to the chart's ([GKE qualification investigation](../../investigations/v8-agent-workspace-gke-qualification.md));
-- on Minikube, with the chart's Ingresses, after moving a running install from ingress-nginx ([F5 ingress chart qualification](../../investigations/v8-f5-nginx-ingress-chart-qualification.md)).
+- on Minikube, with the chart's Ingresses, after moving a running install from ingress-nginx, and on a fresh install, including cert-manager HTTP-01 issuance and renewal through F5 ([F5 ingress chart qualification](../../investigations/v8-f5-nginx-ingress-chart-qualification.md)).
 
 Rerun the [WebSocket and reload checks](../e2e-test-cases/agent-workspace-gke-security.md#websocket-and-reload-behavior) for your controller version.
 
@@ -58,7 +58,20 @@ Install it as release `nginx-ingress` in namespace `nginx-ingress` unless you ha
 
 **Replicas.** With one replica, a controller restart, upgrade or node drain refuses connections to the site for several seconds, and closes every open Workspace WebSocket at once. DSH reconnects, but the site is down meanwhile. Two replicas alone still dropped connections for about 11 s during a rollout: nginx stopped while kube-proxy was still sending the terminating Pod new connections. The `preStop` sleep above removed the gap (0 failed requests in two rollouts, polled every 0.3 s). Spread the replicas across nodes where you have more than one; on a single node, the PDB only delays a drain.
 
-**TLS.** With `ingress.useDefaultCertificate: true`, Magda's Ingress has TLS for the host but no Secret. F5 then serves its **wildcard** certificate (`controller.wildcardTLS.secret: <namespace>/<name>`); without one, it refuses TLS for the host. `controller.defaultTLS` is only for requests that match no host. With cert-manager (`ingress.enableTls: true` and `useDefaultCertificate: false`), the certificate is in Magda's namespace and needs no controller setting. An HTTP-01 solver's Ingress for the same host must be a minion: set its `ingressTemplate.metadata.annotations` to `nginx.org/mergeable-ingress-type: "minion"`, and its `ingressClassName` to your F5 class. This wasn't covered by the qualification runs.
+**TLS.** With `ingress.useDefaultCertificate: true`, Magda's Ingress has TLS for the host but no Secret. F5 then serves its **wildcard** certificate (`controller.wildcardTLS.secret: <namespace>/<name>`); without one, it refuses TLS for the host. `controller.defaultTLS` is only for requests that match no host. With cert-manager (`ingress.enableTls: true` and `useDefaultCertificate: false`), the certificate is in Magda's namespace and needs no controller setting. An HTTP-01 solver's Ingress for the same host must be a minion, or F5 rejects it (`All hosts are taken by other resources`) and the challenge never completes. Set the solver's class and annotation on the issuer:
+
+```yaml
+solvers:
+  - http01:
+      ingress:
+        ingressClassName: nginx # your F5 class
+        ingressTemplate:
+          metadata:
+            annotations:
+              nginx.org/mergeable-ingress-type: "minion"
+```
+
+While the solver's minion exists, F5 serves `/.well-known/acme-challenge/` over plain HTTP, exempt from the master's redirect to HTTPS, so the ACME server validates over HTTP. On a first issuance, the master reports the missing Secret as a warning until the certificate is issued; that's expected.
 
 **Upgrading the controller.** Apply its CRDs first: Helm installs the chart's CRDs but never upgrades them.
 
@@ -118,6 +131,8 @@ Each Ingress should have an `AddedOrUpdated` event; a rejected annotation or sni
 ```bash
 kubectl -n <magda-namespace> get events --field-selector involvedObject.kind=Ingress
 ```
+
+On a fresh install, a minion created before the master can also show `NoIngressMasterFound` once; it's followed by `AddedOrUpdated` when the master arrives.
 
 Dump the generated configuration and look for the Workspace locations:
 
