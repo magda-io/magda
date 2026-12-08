@@ -994,7 +994,33 @@ called the site through its in-cluster ingress (see
 - **`/compact` behind a proxy:** a proxy in front of the site that ends
   requests sending nothing after about two minutes cut the Compact command off
   ("This operation was aborted"); Agent Manager now keeps the command's answer
-  alive (#4034). Automatic compaction isn't affected.
+  alive (#4034), and the command answered after 189 seconds through the same
+  proxy. Automatic compaction isn't affected.
+- **Automatic compaction:** at the threshold, DSH first clears old tool
+  results, and writes a summary only if that isn't enough. A turn that printed
+  500 CSV lines took a session to 92%; clearing the earlier tool results alone
+  brought it to 34%, and the agent read again what it needed. After a pasted
+  69,000-token message took the session to 91%, the next turn compacted before
+  its first step: the summary request (47,718 tokens in, 1,910 out) took about
+  6 minutes, then the turn read the compacted 76,004-token prompt in about 8.5
+  minutes and answered. The summary kept the earlier turns' facts (the dataset,
+  the file, its shape and the statistic reported), both requests were measured,
+  and the Workspace's Trajectory view showed the checkpoint. The threshold is
+  checked before each step against the previous request, so one large tool
+  result or message can take a request past it (here to 91% of the window)
+  before compaction runs.
+- **Cancelled streams:** Stop during a Workspace turn ended it at once, the
+  next turn answered within 30 seconds, and My Usage counted the stopped
+  request once, as estimated (3,300 tokens). A stream through the site's LLM
+  route that the client closed after 40 chunks was also counted once as
+  estimated (reason `interrupted`), within 15 seconds. LLM Services, LiteLLM
+  and Agent Manager logged no errors.
+- **Thinking budgets:** the plugin's `thinking_budget` reaches oMLX through
+  LLM Services and LiteLLM: with a budget of 300, a request reasoned for 250
+  tokens (734 without one), and usage reported the reasoning tokens. In the
+  Workspace at `medium` (4,096), a long hand calculation stopped thinking after
+  about two minutes, in line with the budget at the 28 tokens a second
+  measured, and the model carried on working in its answer.
 - **Model server down:** a turn failed only after LiteLLM's retries, about two
   to four minutes, with "Error processing stream start". LLM Services now
   checks the server first and answers within seconds (#4027, see above).
