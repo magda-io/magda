@@ -198,17 +198,35 @@ Finally, follow [access setup](./llm-services.md#llm-access-profiles-and-usage) 
 ## GKE alpha reference profile
 
 The supplied [`deploy/helm/agent-workspace-gke-magda-core.yml`](../../../deploy/helm/agent-workspace-gke-magda-core.yml) is an **alpha reference
-profile**, not a qualified production profile. The GKE runs so far, from
-[PR #3852](https://github.com/magda-io/magda/pull/3852) to the ones in the
-[GKE qualification investigation](../../investigations/v8-agent-workspace-gke-qualification.md),
-covered GKE Standard with a GKE Sandbox (gVisor) node pool, KAS v1.0.4, Calico
-NetworkPolicy enforcement, the F5 NGINX Ingress Controller, PD CSI volumes, the
-Gateway and sign-in, real model access through LiteLLM, and ordinary users'
-access. They didn't cover HA, multi-zone operation, node-version upgrades,
-warm pools larger than one, many concurrent users, the `l4-rbs` NLB shape,
-cert-manager, or native GCE L7 Ingress and Gateway API. Do not claim GKE
-production or security qualification until the
-[GKE security case](../e2e-test-cases/agent-workspace-gke-security.md) passes.
+profile**, not a qualified production profile.
+
+- **The first proof of concept** ([PR #3852](https://github.com/magda-io/magda/pull/3852))
+  showed GKE Standard with a GKE Sandbox (gVisor) node pool, KAS v1.0.4, a
+  regional L4 passthrough NLB with TLS at community ingress-nginx, HTTPS and
+  WSS, and PD CSI provisioning, remounting and reclaim. It found the CSI
+  ownership issue that `fsGroupChangePolicy: OnRootMismatch` fixes.
+- **The later runs** ([GKE qualification investigation](../../investigations/v8-agent-workspace-gke-qualification.md)),
+  on a zonal cluster with Calico and the F5 NGINX Ingress Controller (TLS
+  from cert-manager), passed:
+  - the NetworkPolicy matrix on warm and claimed Sandboxes, and again after
+    suspend/resume and Pod replacement, including the metadata server and the
+    control-plane endpoints;
+  - the Sandbox identity: no Kubernetes API rights, and a metadata token
+    obtained with it outside the policy was refused by every Google Cloud API
+    tried;
+  - sign-in through the Gateway, real model access through LiteLLM (Claude on
+    AWS Bedrock) with measured usage, and an ordinary user's access;
+  - two concurrent users, and Workspace persistence across Pod and node
+    replacement.
+- **Not qualified:** HA and multi-zone operation, real node-version upgrades,
+  warm pools larger than one, more than two concurrent users, the
+  backend-service (`l4-rbs`) NLB shape, and native GCE L7 Ingress and Gateway
+  API.
+
+These results hold for the tested topology. Do not claim GKE production or
+security qualification for yours until the
+[GKE security case](../e2e-test-cases/agent-workspace-gke-security.md) passes
+on it.
 
 ### Production requirements
 
@@ -275,9 +293,13 @@ alone does not prove that the identity has useful IAM permissions. Operators mus
 - identify the metadata identity, audit its effective permissions, and verify
   access to unrelated Google Cloud resources is denied.
 
-Metadata-server blocking through NetworkPolicy remains unverified until tested on
-an enforcing GKE dataplane. If the identity has unintended permissions or the
-required isolation cannot be established, do not enable Agent Workspace.
+On the tested cluster (Calico), the Workspace NetworkPolicy blocked the
+metadata server, and a token obtained with the Sandbox identity outside that
+policy was refused by every Google Cloud API tried (see the
+[GKE qualification investigation](../../investigations/v8-agent-workspace-gke-qualification.md)).
+That shows the isolation on that topology only: verify both on yours. If the
+identity has unintended permissions or the required isolation cannot be
+established, do not enable Agent Workspace.
 
 ### Ingress controller, IngressClass and external load balancer
 

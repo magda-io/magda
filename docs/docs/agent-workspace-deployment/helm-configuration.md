@@ -14,7 +14,7 @@ global:
     sandboxNamespace: ""
   llmServices:
     enabled: true
-    # The models LLM Services serves; see "Models" below.
+    # The models LLM Services serves; see the Models page.
     defaultModel:
       # Stable MAGDA/DSH-facing alias; provider upgrades do not change it.
       alias: magda-agent-default

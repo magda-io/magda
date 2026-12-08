@@ -44,7 +44,8 @@ as the internet. Add to `runtime.deniedCidrs`:
   the bundled LiteLLM, which isn't under this policy; Workspaces reach models
   only through LLM Services.
 
-Don't add the Service ClusterIP range (see the GKE notes below).
+Don't add the Service ClusterIP range (see
+[GKE: chart values that depend on the cluster](./gke.md#5-chart-values-that-depend-on-the-cluster)).
 
 Values that describe a private network, such as internal addresses and the model
 server's `providerParams.api_base`, don't belong in a public repository: keep
