@@ -29,15 +29,18 @@ global:
         keepalive_seconds: 15
       contextWindow: 131072
       maxTokens: 20480
-      imageInput: false
+      # Qwen3.8 27B reads images on oMLX 0.8.5 (checked through LLM Services and LiteLLM).
+      imageInput: true
       reasoningEfforts: {"off": none, low: low, medium: medium, xhigh: xhigh}
       reasoningEffort: medium
       qwenLocal:
         dialect: omlx
-        # Compaction summaries read mostly from oMLX's prompt cache (#4000).
+        # Compaction summaries read mostly from oMLX's prompt cache (#4000):
+        # they repeat the conversation as sent, images included.
         summarize:
           keepTurns: 1000
           toolChars: 0
+          images: keep
 
 tags:
   all: true
