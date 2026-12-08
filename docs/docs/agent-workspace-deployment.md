@@ -97,14 +97,21 @@ PVC:
 | pip/package cache root                   | `.cache/pip` (`$PIP_CACHE_DIR`) and `.cache` (`$MAGDA_PYTHON_CACHE_ROOT`) in the managed working tree |
 | uv/pip build and install temporary files | `/data/workspace/agent-harness/default-workspace/.tmp` (`$MAGDA_PYTHON_TMPDIR`)                       |
 | Downloaded Python interpreters           | `/data/workspace/agent-harness/default-workspace/.python` (`$UV_PYTHON_INSTALL_DIR`)                  |
+| npm cache                                | `/data/workspace/agent-harness/default-workspace/.cache/npm` (`$npm_config_cache`)                    |
+| npm global installs (`npm install -g`)   | `/data/workspace/agent-harness/default-workspace/.npm-global` (`$npm_config_prefix`)                  |
+| npm temporary files                      | `/data/workspace/agent-harness/default-workspace/.tmp` (`$MAGDA_NODE_TMPDIR`)                         |
 
 DSH's `workspace-write` sandbox makes only the managed working tree writable to
 agent Bash commands. Keeping these paths inside that tree both persists the
 writes on `/data` and leaves sibling credential/configuration paths such as
 `/data/config` read-only. Do not widen the sandbox to the whole PVC merely to
 support package installation. The `uv` wrapper scopes `TMPDIR` and
-`XDG_CACHE_HOME` to uv and its build subprocesses; DSH itself keeps private
-host-process temporary state outside the agent-writable tree.
+`XDG_CACHE_HOME` to uv and its build subprocesses, and the `npm` and `npx`
+wrappers scope `TMPDIR` to npm and its scripts; DSH itself keeps private
+host-process temporary state outside the agent-writable tree. Commands from
+global npm installs (`.npm-global/bin`) are on the `PATH` after the image's
+own, so they can't replace them. A project's npm packages go in its own
+`node_modules`.
 
 The bundled `python-dependencies` Agent Skill tells agents to inspect existing
 requirements first, disclose the exact packages and external source, obtain the
@@ -130,9 +137,9 @@ hostpath may not enforce the request, so `df -h /data` can show the node disk;
 do not present that larger filesystem capacity as the Workspace quota.
 
 Operators should monitor capacity with `df -h /data` and usage with
-`du -sh "$MAGDA_PYTHON_VENV_ROOT" "$UV_PYTHON_INSTALL_DIR" "$MAGDA_PYTHON_CACHE_ROOT" "$MAGDA_PYTHON_TMPDIR"`
+`du -sh "$MAGDA_PYTHON_VENV_ROOT" "$UV_PYTHON_INSTALL_DIR" "$MAGDA_PYTHON_CACHE_ROOT" "$MAGDA_PYTHON_TMPDIR" "$npm_config_prefix"`
 and `magda-python-runtime list`. Users can remove an unneeded environment, run
-`uv cache prune`, and remove an interpreter no environment uses with
+`uv cache prune` or `npm cache clean --force`, and remove an interpreter no environment uses with
 `magda-python-runtime remove`, after confirming what can be deleted.
 
 Changing the Helm value affects newly provisioned PVCs only. Kubernetes does not
