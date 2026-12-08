@@ -869,7 +869,7 @@ providerParams:
 displayName: Qwen3.8 27B
 contextWindow: 131072
 maxTokens: 20480                   # at most 20971 at 80% of 131072: see below
-imageInput: false
+imageInput: true                   # Qwen3.8 27B reads images on oMLX 0.8.5
 reasoningEfforts: {"off": none, low: low, medium: medium, xhigh: xhigh}   # quoted: YAML reads a bare off as false
 reasoningEffort: medium
 qwenLocal:
@@ -900,9 +900,7 @@ works out when to compact and how long a summary may be from them. A summary
 may ask for more output than `maxTokens`: at least `summaryMaxTokens`, and up
 to `summarize.capRatio` times its own input (three quarters by default),
 within the window. Keep the server's output limit (oMLX's
-`max_tokens` setting) at or above `summaryMaxTokens`. oMLX 0.7.0rc1 accepted
-a larger request than its setting, and summaries in our tests were about
-4,000 tokens.
+`max_tokens` setting) at or above `summaryMaxTokens`.
 
 The plugin compacts at whichever comes first: `compactThresholdPct` of the
 window, or the point that still leaves room for `maxTokens` plus a guard of a
@@ -913,21 +911,18 @@ does. With a 131,072-token window at 80%, that's 20,971; `maxTokens: 32768`
 would move compaction to 90,112 tokens (69%), so use a lower percentage or a
 larger window to keep it.
 
-**Keep the stream alive while the model reads.** A local model sends nothing
-until it has read the prompt, and a long session's prompt sometimes has to be
-read again from the start: after compaction, after DSH trims old tool results,
-and for the summary request itself, whose shortened copy of the conversation
-isn't in the server's prompt cache. oMLX 0.7.0rc1 on Apple silicon read about
-120 to 150 tokens a second for Qwen3.8 27B (8-bit), so reading 80,000 tokens
-again took about 11 minutes. With no data for that long, the request fails:
-DSH's HTTP client ends a response after 300 seconds without data, and LLM
-Services after 120 seconds. oMLX sends keepalive chunks while it reads, but
-LiteLLM doesn't pass them on, so turn on LiteLLM's own keepalive for the route
-with `keepalive_seconds` in `providerParams`, as in the example above: LiteLLM
-then sends an SSE comment every 15 seconds until the model answers. LLM
-Services marks model responses `Cache-Control: no-transform` and streams
-`X-Accel-Buffering: no`, so the Gateway's compression and nginx pass each
-keepalive on at once instead of holding it in a buffer.
+**Keep the stream alive while the model reads.** A self-hosted model sends
+nothing until it has read the prompt, and a long session's prompt sometimes
+has to be read again from the start, which can take several minutes. With no
+data for that long, the request fails: DSH's HTTP client ends a response after
+300 seconds without data, and LLM Services after 120 seconds. Turn on
+LiteLLM's keepalive for the route with `keepalive_seconds` in
+`providerParams`, as in the example above: LiteLLM then sends an SSE comment
+every 15 seconds until the model answers. See the
+[architecture reference](./architecture/agent-workspace.md#qwen-models-served-locally-3998)
+for when prompts are read again, and the
+[qualification record](../investigations/v8-qwen-omlx-qualification.md#measurements-behind-the-guides-advice)
+for measured reading speeds.
 
 **When the model server is off.** For a route with `providerParams.api_base`,
 LLM Services first checks that the server accepts a TCP connection (within 3
@@ -945,17 +940,16 @@ external backend aren't checked.
 
 **Summaries and the prompt cache.** By default the plugin shortens the copy
 of the conversation that a summary request sends (`summarize` above, upstream's
-defaults). The server hasn't seen that copy, so it reads all of it. With
-`summarize: {keepTurns: 1000, toolChars: 0}` the request repeats the
-conversation as it was sent, and a server with a prompt cache, such as oMLX,
-reads most of it from the cache. With oMLX 0.7.0rc1 and Qwen3.8 27B (8-bit),
-a shortened summary request of 46,789 tokens took 6 minutes 42 seconds. A
-full one of 56,702 tokens took 4 minutes 17 seconds, most of it spent
-writing the 4,000-token summary, and its summary kept more of the detail
-(every model result, not only the headline figures). The cost is a larger
-request: the plugin refuses a summary whose request leaves less of the window
-than the summary's output cap, so leave `summarize` at its defaults for a
-small window or a high `compactThresholdPct`. The Workspace's Compact command
+defaults), and the server reads all of that copy. For a server with a prompt
+cache, such as oMLX, set `summarize: {keepTurns: 1000, toolChars: 0, images:
+keep}`: the request then repeats the conversation as it was sent, the server
+reads most of it from its cache, and the summary keeps more of the detail.
+The cost is a larger request: the plugin refuses a summary whose request
+leaves less of the window than the summary's output cap, so leave `summarize`
+at its defaults for a small window or a high `compactThresholdPct`. How
+automatic compaction runs is in the
+[architecture reference](./architecture/agent-workspace.md#compaction-in-a-long-session).
+The Workspace's Compact command
 (`/compact`) is a single request that answers only once the summary is
 written. Agent Manager waits up to `agent-services.runtimeIdleTimeoutSeconds`
 (default 1800, 30 minutes) for it. If the Workspace hasn't answered within
@@ -967,70 +961,18 @@ Automatic compaction runs inside a turn and isn't affected.
 
 The requests still go through LLM Services and its access checks and
 metering, as Chat Completions (`/api/v0/llm/v1/chat/completions`), with the
-user's Workspace credential. Through bundled LiteLLM's OpenAI-compatible route
-(`openai/<model>`), the plugin's `chat_template_kwargs`, `thinking_budget` and
-`reasoning_effort`, and the model's `reasoning_content` in both directions,
-reach the server and come back unchanged. LiteLLM also sends the model's
-mapped `reasoningEffort` when a request has none; a server that honours
-`enable_thinking: false` (oMLX 0.7.0rc1 does) still answers titles and
-summaries without thinking. Images reach the model only with `imageInput:
-true`.
+user's Workspace credential. Bundled LiteLLM's OpenAI-compatible route
+(`openai/<model>`) passes the plugin's thinking controls through unchanged
+(see the architecture reference's request path). Images reach the model only
+with `imageInput: true`.
 
-**Checked on a deployed site** (#3997): Qwen3.8 27B (`Qwen3.8-27B-oQ8e-mtp`,
-8-bit) on oMLX 0.7.0rc1 on Apple silicon, reached over a private network by
-bundled LiteLLM 1.111.1 through the `openai/` route, with the values above and
-`summarize: {keepTurns: 1000, toolChars: 0}`. Workspaces ran under gVisor and
-called the site through its in-cluster ingress (see
-[Workspace network access](#workspace-network-access)).
-
-- **Authentication:** oMLX's API key, in `llm-services.litellm.providerSecret`.
-  oMLX answers 401 without it, LiteLLM sends it as a bearer token, and the
-  Workspace network policy keeps Workspaces off the model server's address.
-- **An ordinary user's task:** a non-administrator with a covering profile
-  asked for a catalogue dataset to be found, downloaded and analysed. The agent
-  used `mgd` to search the catalogue and download a CSV, analysed it with
-  pandas, and answered in 19 steps over about 11 minutes. My Usage showed
-  662,464 measured tokens (654,490 input; the Workspace reported a 95% prompt
-  cache hit) and none estimated.
-- **Streaming and usage** through the site's LLM route: each stream ended with
-  `finish_reason: stop` and usage, including reasoning tokens.
-- **Two requests at once:** two 11,260-token prompts streamed in parallel
-  through the site's public URL; each had its first token after about 108
-  seconds and completed. LiteLLM's keepalives held the connection open through
-  the proxy in front of the site meanwhile.
-- **`/compact` behind a proxy:** a proxy in front of the site that ends
-  requests sending nothing after about two minutes cut the Compact command off
-  ("This operation was aborted"); Agent Manager now keeps the command's answer
-  alive (#4034), and the command answered after 189 seconds through the same
-  proxy. Automatic compaction isn't affected.
-- **Automatic compaction:** at the threshold, DSH first clears old tool
-  results, and writes a summary only if that isn't enough. A turn that printed
-  500 CSV lines took a session to 92%; clearing the earlier tool results alone
-  brought it to 34%, and the agent read again what it needed. After a pasted
-  69,000-token message took the session to 91%, the next turn compacted before
-  its first step: the summary request (47,718 tokens in, 1,910 out) took about
-  6 minutes, then the turn read the compacted 76,004-token prompt in about 8.5
-  minutes and answered. The summary kept the earlier turns' facts (the dataset,
-  the file, its shape and the statistic reported), both requests were measured,
-  and the Workspace's Trajectory view showed the checkpoint. The threshold is
-  checked before each step against the previous request, so one large tool
-  result or message can take a request past it (here to 91% of the window)
-  before compaction runs.
-- **Cancelled streams:** Stop during a Workspace turn ended it at once, the
-  next turn answered within 30 seconds, and My Usage counted the stopped
-  request once, as estimated (3,300 tokens). A stream through the site's LLM
-  route that the client closed after 40 chunks was also counted once as
-  estimated (reason `interrupted`), within 15 seconds. LLM Services, LiteLLM
-  and Agent Manager logged no errors.
-- **Thinking budgets:** the plugin's `thinking_budget` reaches oMLX through
-  LLM Services and LiteLLM: with a budget of 300, a request reasoned for 250
-  tokens (734 without one), and usage reported the reasoning tokens. In the
-  Workspace at `medium` (4,096), a long hand calculation stopped thinking after
-  about two minutes, in line with the budget at the 28 tokens a second
-  measured, and the model carried on working in its answer.
-- **Model server down:** a turn failed only after LiteLLM's retries, about two
-  to four minutes, with "Error processing stream start". LLM Services now
-  checks the server first and answers within seconds (#4027, see above).
+**Checked on a deployed site** (#3997): Qwen3.8 27B on oMLX 0.7.0rc1 and
+0.8.5, through bundled LiteLLM 1.111.1, with the values above: an ordinary
+user's catalogue task with measured usage, streaming, two requests at once,
+automatic compaction and `/compact` behind a proxy, cancelled streams,
+thinking budgets, image input, long contexts and the model server being down.
+The results and measurements are in the
+[Qwen on oMLX qualification record](../investigations/v8-qwen-omlx-qualification.md).
 
 Other models are unaffected: without `qwenLocal`, the Workspace's adapter,
 agent preset and compaction are DSH's. With it, only the `standard` agent

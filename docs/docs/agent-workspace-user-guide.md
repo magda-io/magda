@@ -55,6 +55,13 @@ Skills can refer to independently versioned MAGDA **dataset distributions** cont
 
 Python environments can be created on demand inside a purpose-specific, PVC-backed working-tree location. The Workspace has Python 3.11; when a project needs another version (its `requires-python` or `.python-version`), the agent can download a standard CPython release for it, which then stays available in your Workspace for later work until it is reset or terminated. The bundled guidance instructs the agent to check available packages and Python versions and to ask once before installing anything; this is guidance and **not** an enforced execution-control mechanism. Installing third-party code has supply-chain risk; keep versions and trusted sources recorded. `magda-workspace-resources` helps distinguish the configured resources from cgroup CPU/memory and observed filesystem capacity. The default new Workspace PVC request (10 GiB on `next`) is not an assurance that every StorageClass enforces that limit.
 
+## Long conversations, images and stopping a turn
+
+- **Long conversations:** when a conversation nears the model's context limit, the Workspace makes room by itself: it first drops old command output, then summarises the earlier part of the conversation. With a self-hosted model, the turn can pause for several minutes meanwhile. The **Trajectory** view marks where a summary replaced earlier messages. Details that appeared only in long command output may have to be produced again, so ask the agent to save important results to files.
+- **Images:** you can attach images only if your deployment's model accepts them; otherwise the Workspace says the current model does not support images.
+- **Stop:** the composer's stop button ends the current turn at once. The stopped request still counts towards your usage, as an estimate (see **My Usage**).
+- **Node packages:** the agent installs npm packages into a project's own `node_modules` in your Workspace, where they stay until the Workspace is reset.
+
 ## Troubleshooting
 
 | Symptom | What to check |
