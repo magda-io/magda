@@ -1,0 +1,297 @@
+# Chat to Magda powered by Agent Workspace
+
+**Status:** Proposal, not implemented or browser-qualified.  
+**Target:** Magda v8, `next` branch.  
+**Tracking:** [Epic #4052](https://github.com/magda-io/magda/issues/4052), [Stage 1 #4053](https://github.com/magda-io/magda/issues/4053), [Stage 2 #4054](https://github.com/magda-io/magda/issues/4054). Related: [#4050](https://github.com/magda-io/magda/issues/4050), full-screen Agent Workspace.
+
+## Motivation and scope
+
+Magda's existing Chat to Magda feature runs an LLM locally in the browser through WebGPU/WebLLM and a Chrome extension. Agent Workspace provides a more capable managed agent, with native DSH conversations, tools, skills, code execution, files and model access. This proposal adds an **alternative** implementation of Chat to Magda using that existing runtime, while retaining the current WebGPU chatbot as a supported deployment option. It does not replace or remove browser-local inference for existing deployments.
+
+The new drawer is a lightweight entry point to the user's existing Agent Workspace, not another agent system. The Settings page remains the comprehensive research and analysis environment. Both surfaces share the same authorised per-user sandbox, PVC, sessions, files, packages, caches, tools and skills. The feature should not allocate another sandbox, volume or managed key when a user already has a workspace.
+
+The design below follows the existing source inspection. The proposed API shapes, layout extensions and exact configuration names are illustrative; the implementer should qualify them against the pinned DSH runtime and choose the simplest reliable implementation.
+
+## 1. Proposed user experience
+
+![Illustrative Chat to Magda drawer with generic dataset search, native conversation, file result and composer](./_resources/chat-to-magda-drawer.svg)
+
+*Design mock-up, not a screenshot of implemented behaviour. The Open in Agent Workspace action is delivered in Stage 2.*
+
+- Keep the existing floating **Chat to Magda** button on catalogue pages that currently support it (home, search, organisations, dataset/distribution details, drafts, all datasets, content pages and the existing error route as appropriate).
+- Clicking the launcher deliberately starts or resumes the workspace if needed, or immediately reuses the READY workspace; initialise a dedicated chat conversation on first open. Show progress and recovery states if the workspace is not ready.
+- Keep the existing right-hand drawer, close control and **Small / Large / Full Screen** selector. Use a suitable full-width drawer for small screens. Full Screen means filling the browser viewport, not necessarily invoking the native browser Fullscreen API.
+- Embed the native DSH current-session UI in a lite presentation, without its left sidebar or collapsed icon rail. Keep the conversation, Chat/Trajectory, composer, tool execution, approvals, attachments, charts, file results, document previews and right panel as appropriate.
+- Expose **New chat** in the outer drawer, and reopen the previous dedicated conversation when the drawer is closed and reopened. New chat creates a fresh session rather than resetting the workspace.
+- In Stage 2, provide context-aware assistance and an **Open in Agent Workspace** action to continue that exact conversation in the full Settings workspace UI.
+- Every conversation remains available in normal Agent Workspace session history, subject to existing retention and workspace lifecycle rules. The full workspace retains native DSH sidebar navigation and its existing collapse/expand behaviour.
+
+## 2. Reuse the existing chatbot infrastructure
+
+The following Magda source files on `next` already provide much of the required UI and API infrastructure:
+
+| File | Existing role / proposed reuse |
+| --- | --- |
+| [ChatBoxRoutes.tsx](../../../magda-web-client/src/Components/Chatbot/ChatBoxRoutes.tsx) | Route-based visibility of the floating launcher; retain the existing page coverage. |
+| [ChatBoxLaunchButton.tsx](../../../magda-web-client/src/Components/Chatbot/ChatBoxLaunchButton.tsx) | Floating button, lazy loading and legacy Chrome/extension checking; choose the implementation before running its specific checks. |
+| [ChatBox.tsx](../../../magda-web-client/src/Components/Chatbot/ChatBox.tsx) | RSuite Drawer, size selection and WebLLM conversation UI; reuse its shell pattern in agent mode. |
+| [AgentWorkspacePage.tsx](../../../magda-web-client/src/Components/Settings/AgentWorkspacePage.tsx) | Lifecycle state, polling, skill-sync status, error and access notices, runtime iframe. |
+| [AgentWorkspaceApis.ts](../../../magda-web-client/src/api-clients/AgentWorkspaceApis.ts) | Existing workspace status, start, resume and other lifecycle calls. |
+| [agentWorkspaceAccess.tsx](../../../magda-web-client/src/Components/Settings/agentWorkspaceAccess.tsx) | Existing workspace permission hint and access guard. |
+
+The legacy drawer already supports a size prop. A sketch of the replacement body in agent mode:
+
+```tsx
+<Drawer
+    className="magda-chat-box-drawer"
+    open={isOpen}
+    backdrop="static"
+    size={size as any}
+    onClose={handleClose}
+>
+    {makeDrawerHeader()}
+    <Drawer.Body>
+        <iframe
+            src={agentWorkspaceEmbedUrl}
+            title="Chat to Magda"
+            allow="clipboard-read; clipboard-write"
+        />
+    </Drawer.Body>
+</Drawer>
+```
+
+This is illustrative, not a complete implementation. `agentWorkspaceEmbedUrl` denotes a proposed embedded-mode URL based on the existing `AGENT_WORKSPACE_RUNTIME_URL`. Mount the iframe only when the lifecycle is ready; do not change its source or remount it on resizing. Intentional closing should disconnect it under the policy in section 8.
+
+The new path does not need the existing Google Chrome or extension checks; retain those checks and the existing WebLLM loading/agent/tool implementation for the legacy path. Avoid introducing agent-specific provisioning or downloads when rendering the legacy launcher.
+
+## 3. Suggested architecture
+
+```mermaid
+flowchart TD
+    L["Chat to Magda launcher"] --> F{"Deployment selects agent mode?"}
+    F -->|No| W["Existing WebGPU / WebLLM chatbot"]
+    F -->|Yes| D["Agent-backed drawer: single-session DSH lite view"]
+    S["Settings: full Agent Workspace UI"] --> H["Shared workspace lifecycle logic"]
+    D --> H
+    H --> M["Existing Agent Manager HTTP / WebSocket proxy"]
+    M --> K["One private sandbox per authorised user"]
+    K --> A["Chat session A"]
+    K --> B["Chat session B"]
+    K --> C["Analysis session"]
+    K --> P["Shared PVC: sessions, files, packages, caches and skills"]
+```
+
+Both agent-backed interfaces use the existing same-origin runtime endpoint `/api/v0/agent/runtime/`, existing HTTP/WebSocket forwarding, Agent Manager authorisation and LLM Services. A new chat is a native DSH session within the user's existing managed filesystem workspace, not a new Kubernetes sandbox. Consult the [Agent Workspace architecture](../../docs/architecture/agent-workspace.md) and [security design](../../docs/architecture/agent-workspace-security.md) for the implemented boundaries. No new agent backend, independent datastore, broad permissions or independent model-provider configuration is anticipated.
+
+## 4. Completely hide the DSH sidebar in lite view
+
+![Existing narrow DSH view with a 56px rail versus a proposed zero-width sidebar view](./_resources/chat-to-magda-lite-view.svg)
+
+*Illustrative layout comparison. The lite view keeps the native session UI, not a new chat renderer.*
+
+The Magda runtime [Dockerfile](../../../magda-agent-runtime/Dockerfile) pinned DSH fork commit `a32caf75031439f3a4804abbc321686ab602449f` at the time of the original source inspection. Recheck the active pin during implementation. The relevant code is:
+
+- [AppFrame.tsx](https://github.com/magda-io/dsh-fork/blob/a32caf75031439f3a4804abbc321686ab602449f/packages/client/ui-layout/src/client/AppFrame.tsx) — three-column layout and slot rendering.
+- [columns.ts](https://github.com/magda-io/dsh-fork/blob/a32caf75031439f3a4804abbc321686ab602449f/packages/client/ui-layout/src/client/columns.ts) — responsive column sizes.
+- [Sidebar registration](https://github.com/magda-io/dsh-fork/blob/a32caf75031439f3a4804abbc321686ab602449f/packages/client/ui-sidebar/src/client/index.ts) — navigation actions and UI slots.
+
+The pinned source defines:
+
+```ts
+export const SIDEBAR_DEFAULT = 280
+export const SIDEBAR_COLLAPSED = 56
+export const SIDEBAR_AUTO_COLLAPSE = 1024
+```
+
+The observed narrow browser view automatically collapses below 1024px to a 56px icon rail. This is already close to the intended layout, but the proposed lite view should have **zero** left sidebar width at every drawer size, including Full Screen. The DSH layout engine already supports a zero-width collapsed column for desktop modes, so it is not necessary to build another conversation UI.
+
+Magda already has a [managed-profile DSH client plugin](../../../magda-agent-runtime/dsh-client-managed-profile/lib/client.js) that customises branding, hides managed controls, registers slots and filters composer commands. Investigate a per-frame embed mode, for example:
+
+```text
+/api/v0/agent/runtime/?view=chat
+```
+
+This URL is proposed, not an existing API. Prefer supported plugin/slot/layout mechanisms. Because the layout computes actual grid widths inside AppFrame, a small focused fork change may be more robust than a CSS override. Do not spoof desktop platform attributes or simulate DOM clicks. Ensure left navigation controls/keyboard interactions do not unexpectedly reopen the sidebar. Lite mode is a presentation choice, not an authorisation boundary. Preserve normal DSH desktop/browser and full Settings workspace behaviour; qualify right-panel document previews and responsive layout in the embedded mode.
+
+## 5. Starting and reopening native sessions
+
+The pinned DSH [uiWorkspace navigation service](https://github.com/magda-io/dsh-fork/blob/a32caf75031439f3a4804abbc321686ab602449f/packages/client/ui-workspace/src/client/navigation.ts) already exposes:
+
+```ts
+startSession(workspaceId?: WorkspaceId, options?: StartSessionOptions): void
+openSession(target: SessionTarget): void
+```
+
+The lower-level [sessions service](https://github.com/magda-io/dsh-fork/blob/a32caf75031439f3a4804abbc321686ab602449f/packages/api/session-controller/src/client/sessions/service.ts) exposes session creation:
+
+```ts
+sessions.create({ workspaceId })
+```
+
+Use the existing managed filesystem workspace and native session APIs rather than simulating clicking New Session or building a parallel session system. `startSession` supports initialising the prompt draft, which may be useful for contextual entry points in Stage 2. The native new-session flow can reuse a blank session; an explicit New chat must start a fresh conversation without taking another view's blank session or unsent draft. A first open may create or resolve a dedicated blank session where safe.
+
+Keep the chatbot's selected session ID explicit and independent of the full workspace's selection (section 8B). Reopening should select the same session, not create another one on each launch. Sessions created by the drawer should appear in full workspace history. Handle startup readiness, duplicate clicks, concurrent views, archived or missing sessions, and stale identity after reset/termination/logout. Do not open an unrelated session as a silent fallback.
+
+## 6. Make the chatbot aware of the current Magda page (Stage 2)
+
+The existing [ChatBox.tsx](../../../magda-web-client/src/Components/Chatbot/ChatBox.tsx) and [AgentChain.ts](../../../magda-web-client/src/Components/Chatbot/AgentChain.ts) pass navigation location, history, dataset and distribution to the WebGPU agent. Simply embedding a generic Agent Workspace conversation would lose this convenient context awareness.
+
+| Current page | Example question | Context to supply |
+| --- | --- | --- |
+| Search results | Find similar datasets | Search query and relevant filters |
+| Dataset details | Summarise this dataset | Dataset ID, canonical URL and optional title |
+| Dataset details | What are its limitations? | Dataset ID |
+| Distribution details | Plot the data in this file | Dataset and distribution IDs |
+| Organisation page | What datasets are available? | Organisation ID |
+| Other pages | General data question | Minimal relevant context, or none |
+
+Preserve the conversation where practical as users navigate and update the context for the next turn, without modifying the meaning of a turn already running. Take a context snapshot on submission; avoid stale Redux dataset/distribution data or navigation races. Make the referenced context visible and clearable where practical. Opening a drawer or navigating must not submit a prompt or start model work automatically. Optional shortcuts such as **Ask about this dataset** or **Analyse this file** can prefill drafts rather than submit them.
+
+A small validated same-origin bridge between the parent and managed DSH plugin is one possible implementation. Stage 1 may use the ready/session operations; Stage 2 adds page context. An illustrative command shape:
+
+```ts
+type AgentEmbedCommand =
+    | { type: "new-session" }
+    | { type: "open-session"; sessionId: string }
+    | {
+          type: "set-page-context";
+          datasetId?: string;
+          distributionId?: string;
+          organisationId?: string;
+          searchQuery?: string;
+          pageUrl?: string;
+      };
+```
+
+If using `postMessage`, define a versioned protocol, readiness handshake, acknowledgements and explicit allowed operations; validate exact origin, expected source window, schema, IDs, same-site URLs and bounded context size. Do not transfer credentials, arbitrary commands, raw HTML, whole dataset contents or sensitive query parameters. Treat context as untrusted data, not system instructions; let users understand what will be sent to the configured model. Resolve actual dataset/distribution content through authorised APIs and tools. The existing [catalogue guidance plugin](../../../magda-agent-runtime/dsh-catalogue-guidance/lib/index.js) already tells the agent to use `mgd` for catalogue searches and to confirm catalogue modifications; preserve normal permissions and approvals.
+
+Inspect DSH's supported prompt-context/draft extension points before choosing between structured context, attachments and draft initialisation. Compare existing WebGPU search and tabular analysis (including SQL and chart workflows); document differences and consider linking to existing SQLConsole instead of rebuilding each legacy tool.
+
+### Open in Agent Workspace
+
+Stage 2 should add an explicit action that opens the full Settings workspace UI with **the same session ID** selected (e.g. via a validated route/query/bridge and `uiWorkspace.openSession`). Do not create a second session, workspace or sandbox. Preserve history and files and qualify handoff during active tasks; avoid overlapping writers, duplicate submissions and unnecessary activity renewal. Coordinate disconnect/reconnect with existing foreground activity rules. If the session no longer exists or access is revoked, show a clear recovery state. Same-tab navigation is a reasonable starting point, but choose the final UX after testing. No raw credentials or arbitrary target URLs in navigation.
+
+## 7. Workspace lifecycle management
+
+Unlike browser-local WebLLM, the new implementation needs a managed sandbox and a configured model provider. Reuse the existing lifecycle and status model, not a separate provisioning path.
+
+```mermaid
+flowchart TD
+    O["User deliberately opens Chat to Magda"] --> S["Check workspace status and access"]
+    S --> R["READY: reuse workspace"]
+    S --> A["ABSENT: start workspace"]
+    S --> U["SUSPENDED: resume workspace"]
+    S --> E["Transition / failure / denied: show progress or recovery UI"]
+    A --> P["Wait until READY"]
+    U --> P
+    P --> C["Create or reopen selected chat session"]
+    R --> C
+    C --> D["Render DSH lite view"]
+```
+
+Much of the existing lifecycle logic is in [AgentWorkspacePage.tsx](../../../magda-web-client/src/Components/Settings/AgentWorkspacePage.tsx). Consider extracting reusable logic into a hook/controller (e.g. `useAgentWorkspace()`) and reusable lifecycle components. Both the Settings page and drawer can use [AgentWorkspaceApis.ts](../../../magda-web-client/src/api-clients/AgentWorkspaceApis.ts). Keep backend lifecycle authoritative, deduplicate where practical and avoid changing behaviour of the Settings page. Reuse existing polling/visibility handling (at original inspection, 10 seconds for stable READY and two seconds during transitions or active skill sync).
+
+Opening the launcher may implicitly start/resume if needed, with clear progress and explanation of workspace resource/retention semantics. Alternatively provide the appropriate explicit start/resume affordance if qualification identifies a better UX. No workspace should be provisioned simply by visiting a page with a launcher. Surface allocating, bootstrapping, resuming, suspending, deleting, failed, degraded, denied and model-access/skill-sync states with appropriate guidance. Do not introduce destructive controls into the lite drawer unless justified. Existing logout, reset, termination, authorisation revocation and suspension remain authoritative for the entire workspace.
+
+## 8. Important architectural considerations
+
+### 8A. Drawer closing, navigation and resource management
+
+[webSocketActivity.ts](../../../magda-agent-manager/src/webSocketActivity.ts) tracks foreground agent activity, multiple connection owners and disconnect grace; [runtimeProxy.ts](../../../magda-agent-manager/src/runtimeProxy.ts) handles forwarding and activity. Reuse the current lifecycle/resource-management rules. Closing a drawer must never terminate the entire workspace.
+
+| User action | Expected behaviour |
+| --- | --- |
+| Change drawer size | Keep iframe and connection intact |
+| Close drawer while idle | Disconnect the embedded runtime |
+| Close drawer while agent is running | Warn and offer to continue viewing or close; explicit stop may be offered if supported |
+| Reopen drawer | Reopen the previous chat session |
+| New chat | Start a fresh session |
+| Navigate to another dataset | Preserve conversation if practical; update context in Stage 2 |
+| Close browser tab | Existing disconnection and inactivity rules apply |
+| Sign out | Existing destructive workspace cleanup applies |
+
+Do not keep a hidden iframe connected indefinitely; an intentionally closed drawer is not an active foreground client. A genuine active connection in another tab may legitimately renew activity. Closing/disconnecting is **not necessarily cancellation** of the underlying agent turn: test actual behaviour, explain consequences to the user and avoid implying an immediate stop. Never silently reconnect a deliberately closed drawer. Preserve drafts across close/reopen where supported, and verify actual reconnect and active-turn behaviour in a real browser.
+
+### 8B. Concurrent use of Chat to Magda and Agent Workspace
+
+Backend architecture supports multiple sessions and browser connections, but the pinned DSH navigation service persists selected session identity under:
+
+```ts
+persist: { name: 'dsh.sessions.current' }
+```
+
+Both views are same-origin, so shared persisted selection could cause interference, especially on reload/restoration. Keep embedded selection independent of ordinary UI restoration, scoped to the correct user and workspace instance. Coordinate session selection and startup readiness, and validate stale IDs. Test multiple tabs and simultaneous drawer/full workspace use; do not assume simultaneous writers to the same session are supported. The existing DSH session state, files and security semantics remain authoritative.
+
+### 8C. Avoid iframe remounting during resize
+
+The current ChatBox uses separate `Small` and `Medium` responsive drawer component trees. For an agent iframe, crossing a responsive breakpoint must not remount or reparent the runtime. Use one stable drawer/iframe and change only its dimensions. Preserve iframe identity, source, ongoing WebSocket connection, current session, composer draft and previews while resizing, including Full Screen. Consider route-level persistence for catalogue navigation where practical. Apply the same continuity principle as #4050, but that issue is not a prerequisite.
+
+### 8D. Access control, deployment configuration and compatibility
+
+| Aspect | Existing WebGPU chatbot | Agent Workspace chatbot |
+| --- | --- | --- |
+| Inference | Browser-local WebGPU/WebLLM | Deployment-configured LLM provider |
+| Browser requirement | Chrome and compatible extension | No WebLLM extension requirement |
+| Login | Not inherently required by legacy launcher | Authenticated user |
+| Workspace permission | Not required | `agentWorkspace/access` |
+| Model access | Local model | Existing LLM access profile and policy |
+| Runtime resources | No Agent Workspace sandbox for inference | One shared per-user sandbox/PVC |
+| External LLM provider inference charges | None | Applicable according to configured provider/model |
+
+Keep existing `enableChatbot` as master switch and add an opt-in Helm boolean. Suggested configuration (relative to the magda-core chart; adjust path/name to existing umbrella chart conventions):
+
+```yaml
+magda-core:
+  web-server:
+    enableChatbot: true
+    useAgentWorkspaceForChatbot: false
+```
+
+Expose the flag through web-server runtime configuration. `global.agentWorkspace.enabled` remains authoritative for Agent Workspace.
+
+| enableChatbot | New flag | Agent Workspace enabled | Behaviour |
+| --- | --- | --- | --- |
+| false | any | any | No launcher |
+| true | false or omitted | any | Existing WebGPU chatbot, unchanged |
+| true | true | true | Agent Workspace-backed chatbot for authorised users |
+| true | true | false | Documented legacy fallback with operator warning, or clear Helm validation error; choose and test during implementation |
+
+The new flag defaults to false and selects the implementation deployment-wide, not per user. Preserve old Chrome checks, local inference, context awareness and anonymous access where currently supported. In agent mode, reuse existing user/feature permission gating and model-access guidance; suggest hiding the launcher for users without workspace access or presenting an explicit access-required state. Backend authorisation and revocation are unchanged; UI gating is not a security boundary. Do not silently fall back to a different inference/privacy model after individual access or runtime failure. Document model-provider processing and cost/resource implications, defaults and upgrade/rollback. See [legacy chatbot documentation](../../docs/magda-chatbot-intro.md) and [LLM Services architecture](../../docs/architecture/llm-services.md).
+
+## 9. Delivery and verification
+
+### Stage 1 — Agent Workspace-powered chatbot ([#4053](https://github.com/magda-io/magda/issues/4053))
+
+Deliver the deployment selector and backwards-compatible legacy mode; reuse the launcher/drawer; share workspace lifecycle; implement the stable lite iframe and native session creation/reopening. Qualify embedding, sidebar removal, lifecycle, access, session identity and activity before Stage 2. No automatic page context or same-session handoff required in this stage.
+
+Acceptance criteria:
+
+- [ ] Helm/config tests cover master off, legacy default, agent opt-in, inconsistent combinations and upgrade/rollback; WebGPU mode remains unchanged.
+- [ ] Agent-mode launcher uses existing access and model restrictions, no Chrome extension requirement; no implicit legacy fallback for user-level failures.
+- [ ] No sandbox starts before intentional open; READY is reused, ABSENT/SUSPENDED handled and transition/recovery UI works; no extra sandbox/PVC/key.
+- [ ] Correct drawer controls, zero left sidebar at every width, native conversation/tools/approvals/attachments/previews functional.
+- [ ] Same iframe and source across resize and breakpoints; active turn, draft and session preserved.
+- [ ] New chat/reopen work with full history, concurrent views and stale IDs; no selection interference or accidental blank reuse.
+- [ ] Close and unmount disconnect as intended; active-turn warning, foreground renewal, disconnect grace, suspend/reset/terminate/revocation/logout behaviour verified.
+- [ ] Add unit/integration/browser tests and update deployment/user documentation.
+
+### Stage 2 — Context-aware catalogue assistant ([#4054](https://github.com/magda-io/magda/issues/4054))
+
+Depends on Stage 1. Add accurate current-page context and same-session handoff; optional draft-prefill shortcuts. Preserve existing mode selection and lifecycle.
+
+Acceptance criteria:
+
+- [ ] Context is correct for dataset, distribution, organisation and search pages; absent/minimal elsewhere, with stale/racing context handled.
+- [ ] Follow-up turns use the correct context snapshot; no automatic execution or unsafe disclosure; users can understand the referenced context.
+- [ ] Agent resolves data through authorised APIs/tools; normal approvals remain and unauthorised data access is denied.
+- [ ] Open in Agent Workspace selects the existing session and files/history; no extra sandbox/session, duplicate prompt or indefinite hidden activity. Verify running-turn handoff, overlapping writers, stale IDs and revoked access.
+- [ ] Legacy WebGPU mode and Stage 1 responsive/lifecycle behaviour remain unchanged; context protocol rejects invalid messages/origins/sources.
+- [ ] Add appropriate regression coverage and update user/operator docs.
+
+## 10. Complexity and open decisions
+
+Reusing the launcher, drawer and iframe should be straightforward. The greater engineering work lies in shared lifecycle, explicit session selection, reliable sidebar-free embedding, contextual integration and concurrent-client/resource behaviour. The original source-based rough estimates were 1–2 engineering days for a basic prototype and 4–7 for a production-ready implementation; these are not measured commitments. Significant Agent Manager, Kubernetes provisioning, OPA, database or LLM Services changes are not expected, but qualification may reveal required adjustments. A focused DSH fork update may be appropriate.
+
+Open decisions include the exact Helm key and inconsistent-config policy, the supported embed/layout seam, the initial blank-session strategy, session identity storage and handoff transport, and context representation. Keep implementation choices flexible, but treat backwards compatibility, per-user resource identity, authorisation, visible session continuity and bounded resource usage as requirements.
+
+This proposal belongs under the open [Agent Workspace designs](./README.md). Once implemented, reconcile maintained architecture, deployment, user documentation and tests, and archive or remove superseded proposal material according to that directory's conventions.
