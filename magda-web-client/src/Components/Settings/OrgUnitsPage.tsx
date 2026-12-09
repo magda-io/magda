@@ -225,7 +225,12 @@ const OrgUnitsPage: FunctionComponent<PropsType> = (props) => {
     );
 
     const deleteSubTreeHandler = useCallback(
-        (nodeId: string, nodeName: string, isRoot: boolean) => {
+        (
+            nodeId: string,
+            nodeName: string,
+            isRoot: boolean,
+            constrained: boolean
+        ) => {
             if (isRoot) {
                 reportError(
                     "Cannot delete sub tree that includes the root node: " +
@@ -235,7 +240,9 @@ const OrgUnitsPage: FunctionComponent<PropsType> = (props) => {
             }
             ConfirmDialog.open({
                 confirmMsg: `Please confirm the deletion of org unit sub tree starting with org unit "${nodeName}"?
-                All org units in the sub tree will be deleted. It can be deleted only if no users are assigned to any of them.
+                All org units in the sub tree will be deleted. It can be deleted only if no users are assigned to any of them${
+                    constrained ? ", and only below your own org unit" : ""
+                }.
                 ${RESOURCES_WARNING}`,
                 confirmHandler: async () => {
                     try {
@@ -409,7 +416,12 @@ const OrgUnitsPage: FunctionComponent<PropsType> = (props) => {
                     <Dropdown.Item
                         icon={<MdDeleteForever />}
                         onClick={() =>
-                            deleteSubTreeHandler(node.id, node.name, isRoot)
+                            deleteSubTreeHandler(
+                                node.id,
+                                node.name,
+                                isRoot,
+                                deleteOptions.constrained
+                            )
                         }
                     >
                         <span className="node-dropdown-menu-item-text">

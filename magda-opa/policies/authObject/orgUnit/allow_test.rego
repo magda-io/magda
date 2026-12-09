@@ -129,7 +129,8 @@ test_constrained_delete_needs_both_bounds_strictly_inside {
 	not allow with input as request("authObject/orgUnit/delete", [constrained_permission], division_a, {"id": "x", "left": 3, "right": 7})
 }
 
-# Sub tree deletion is decided without an org unit record: a constrained permission never allows it.
+# Without an org unit record, a constrained permission allows nothing: the Authorization API uses this
+# decision to tell an unconstrained grant from a constrained one.
 test_constrained_delete_without_record_denied {
 	not allow with input as {
 		"operationUri": "authObject/orgUnit/delete",

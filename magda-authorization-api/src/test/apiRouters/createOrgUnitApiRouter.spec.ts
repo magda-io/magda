@@ -531,15 +531,72 @@ describe("Org unit API router: org unit constrained permissions (integration, re
             expect(Date.parse(events[0].time)).to.be.a("number").and.not.NaN;
         });
 
-        it("can't delete a sub tree, even below the user's org unit", async () => {
-            // including a sub tree that is a single empty leaf
-            for (const id of [ids.teamA, ids.teamB, ids.divisionA, ids.other]) {
+        it("can delete a sub tree below the user's org unit, with no users in it (#4017)", async () => {
+            const logged: string[] = [];
+            const log = console.log;
+            console.log = (...args: any[]) => {
+                logged.push(args.join(" "));
+            };
+            let res: request.Response;
+            try {
+                res = await request(app).delete(`/${ids.teamA}/subtree`);
+            } finally {
+                console.log = log;
+            }
+            expect(res.status).to.equal(200);
+            expect(await exists(ids.teamA)).to.equal(false);
+            expect(await exists(ids.teamA1)).to.equal(false);
+            expect(await parentNameOf(ids.teamB)).to.equal("divisionA");
+            const event = logged
+                .filter((line) => line.includes('"orgUnitDeleted"'))
+                .map((line) => JSON.parse(line))[0];
+            expect(event).to.include({
+                grant: "orgUnitConstrained",
+                subTree: true,
+                actorId: USER_ID,
+                orgUnitId: ids.teamA,
+                parentOrgUnitId: ids.divisionA
+            });
+            expect(event.deletedOrgUnitIds).to.have.members([
+                ids.teamA,
+                ids.teamA1
+            ]);
+            // a sub tree that is a single empty leaf
+            res = await request(app).delete(`/${ids.teamB}/subtree`);
+            expect(res.status).to.equal(200);
+            await expectValidTree();
+        });
+
+        it("can't delete the sub tree of the user's own org unit, an ancestor or an org unit outside the user's org unit", async () => {
+            for (const id of [ids.divisionA, ids.root, ids.other, ids.other1]) {
                 const res = await request(app).delete(`/${id}/subtree`);
                 expect(res.status).to.equal(403);
-                expect(res.text).to.contain("permission with no constraint");
+                expect(res.body.errorMessage).to.contain(
+                    "only org units below your own org unit"
+                );
                 expect(await exists(id)).to.equal(true);
             }
             expect(await exists(ids.teamA1)).to.equal(true);
+            expect(await exists(ids.other1)).to.equal(true);
+        });
+
+        it("can't delete a sub tree with users assigned to any org unit in it", async () => {
+            await setUserOrgUnit(OTHER_USER_ID, ids.teamA1);
+            const res = await request(app).delete(`/${ids.teamA}/subtree`);
+            expect(res.status).to.equal(409);
+            expect(res.body.errorMessage).to.contain(
+                "1 user(s) are assigned to it"
+            );
+            expect(await exists(ids.teamA)).to.equal(true);
+            expect(await exists(ids.teamA1)).to.equal(true);
+            expect(await orgUnitOfUser(OTHER_USER_ID)).to.equal(ids.teamA1);
+        });
+
+        it("gets 404 when deleting a sub tree that doesn't exist", async () => {
+            const res = await request(app).delete(
+                `/00000000-0000-4000-8000-00000000dead/subtree`
+            );
+            expect(res.status).to.equal(404);
         });
     });
 
@@ -559,15 +616,20 @@ describe("Org unit API router: org unit constrained permissions (integration, re
                 ids.other1,
                 "00000000-0000-4000-8000-00000000dead"
             ]) {
-                const res = await request(app).delete(`/${id}`);
+                let res = await request(app).delete(`/${id}`);
+                expect(res.status).to.equal(403);
+                res = await request(app).delete(`/${id}/subtree`);
                 expect(res.status).to.equal(403);
             }
             expect(await exists(ids.teamB)).to.equal(true);
 
             userPermissions = [];
-            const res = await request(app).delete(`/${ids.teamB}`);
+            let res = await request(app).delete(`/${ids.teamB}`);
+            expect(res.status).to.equal(403);
+            res = await request(app).delete(`/${ids.teamA}/subtree`);
             expect(res.status).to.equal(403);
             expect(await exists(ids.teamB)).to.equal(true);
+            expect(await exists(ids.teamA)).to.equal(true);
         });
     });
 
@@ -606,6 +668,8 @@ describe("Org unit API router: org unit constrained permissions (integration, re
             res = await request(app).put(`/${ids.teamA}/move/${ids.teamB}`);
             expect(res.status).to.equal(403);
             res = await request(app).delete(`/${ids.teamA}`);
+            expect(res.status).to.equal(403);
+            res = await request(app).delete(`/${ids.teamA}/subtree`);
             expect(res.status).to.equal(403);
             expect(await nameOf(ids.teamA)).to.equal("teamA");
             expect(await parentNameOf(ids.teamA)).to.equal("divisionA");
@@ -948,6 +1012,55 @@ describe("Org unit API router: org unit constrained permissions (integration, re
                 client.release();
             }
             expect(await exists(ids.teamB)).to.equal(true);
+        });
+
+        it("the user moved out of their org unit while a sub tree delete waits: it's decided on the new org unit (403)", async () => {
+            const client = await pool.connect();
+            try {
+                await client.query("BEGIN");
+                await client.query(
+                    `UPDATE "users" SET "orgUnitId" = $1 WHERE "id" = $2`,
+                    [ids.other, USER_ID]
+                );
+                const deletion = request(app)
+                    .delete(`/${ids.teamA}/subtree`)
+                    .then();
+                await waitForLockWaiters(1, deletion);
+                await client.query("COMMIT");
+                const res = await deletion;
+                expect(res.status).to.equal(403);
+            } finally {
+                await client.query("ROLLBACK");
+                client.release();
+            }
+            expect(await exists(ids.teamA)).to.equal(true);
+            expect(await exists(ids.teamA1)).to.equal(true);
+        });
+
+        it("a constrained sub tree delete with a user assignment made into it during the delete: the assignment waits, then fails", async () => {
+            const release = holdDeleteOf(ids.teamA);
+            const deletion = request(app)
+                .delete(`/${ids.teamA}/subtree`)
+                .then();
+            await new Promise((resolve) => setTimeout(resolve, 200));
+            const assignment = pool
+                .query(`UPDATE "users" SET "orgUnitId" = $1 WHERE "id" = $2`, [
+                    ids.teamA1,
+                    OTHER_USER_ID
+                ])
+                .then(
+                    () => ({ ok: true } as any),
+                    (error) => ({ ok: false, error } as any)
+                );
+            await waitForLockWaiters(1);
+            expect(await settlesWithin(assignment, 200)).to.equal(false);
+            release();
+            expect((await deletion).status).to.equal(200);
+            const assigned = await assignment;
+            expect(assigned.ok).to.equal(false);
+            expect(assigned.error.code).to.equal("23503");
+            expect(await orgUnitOfUser(OTHER_USER_ID)).to.equal(null);
+            await expectValidTree();
         });
 
         it("the user's org unit can't change until the delete commits", async () => {

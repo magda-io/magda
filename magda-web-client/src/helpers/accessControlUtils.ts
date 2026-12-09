@@ -88,7 +88,7 @@ export type OrgUnitDeleteOptions = {
     canDelete: boolean;
     /** show **Delete Sub Tree** */
     canDeleteSubTree: boolean;
-    /** the delete is under the org unit ownership constraint: empty leaf org units only */
+    /** the delete is under the org unit ownership constraint: org units below the user's own org unit only */
     constrained: boolean;
 };
 
@@ -97,8 +97,9 @@ export type OrgUnitDeleteOptions = {
  * org units with no org units below them; the server also requires that no users are assigned, and decides.
  * - With an unconstrained `authObject/orgUnit/delete` (or as an administrator): **Delete** and
  *   **Delete Sub Tree** on any org unit but the tree's root.
- * - With an org unit constrained one: **Delete** only, on org units below the user's own org unit
- *   (the page's tree root).
+ * - With an org unit constrained one: **Delete** and **Delete Sub Tree** on org units below the user's
+ *   own org unit (the page's tree root). The server also requires that no users are assigned to any org
+ *   unit in a sub tree.
  *
  * @export
  * @param {OrgUnit} node the org unit; its `left` / `right`, when known, tell whether it's a leaf
@@ -142,7 +143,7 @@ export function getOrgUnitDeleteOptions(
     }
     return {
         canDelete: !knownNonLeaf,
-        canDeleteSubTree: false,
+        canDeleteSubTree: true,
         constrained: true
     };
 }

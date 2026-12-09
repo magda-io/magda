@@ -213,12 +213,12 @@ describe("getOrgUnitDeleteOptions (#4017)", () => {
         });
     });
 
-    it("offers only Delete, on leaf org units below the user's org unit, with a constrained permission", () => {
+    it("offers Delete on leaf org units and Delete Sub Tree on any org unit below the user's org unit, with a constrained permission", () => {
         expect(
             getOrgUnitDeleteOptions(teamA, false, false, constrainedUser)
         ).toEqual({
             canDelete: true,
-            canDeleteSubTree: false,
+            canDeleteSubTree: true,
             constrained: true
         });
         // a leaf whose left / right aren't known: the server decides
@@ -249,7 +249,15 @@ describe("getOrgUnitDeleteOptions (#4017)", () => {
         // ... or from the children shown
         expect(
             getOrgUnitDeleteOptions(teamA, false, true, constrainedUser)
-                .canDelete
+        ).toEqual({
+            canDelete: false,
+            canDeleteSubTree: true,
+            constrained: true
+        });
+        // the user's own org unit: neither
+        expect(
+            getOrgUnitDeleteOptions(divisionA, true, true, constrainedUser)
+                .canDeleteSubTree
         ).toBe(false);
     });
 

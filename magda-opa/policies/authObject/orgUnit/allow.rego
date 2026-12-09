@@ -25,10 +25,10 @@ allow {
 
 # Delete under the Org Unit Constraint (#4017): only org units strictly below the user's org unit,
 # so never the user's own org unit or its ancestors.
-# The policy doesn't check the rest: the Authorization API also requires the org unit to be a leaf
-# (no children) with no users assigned, checked in the delete transaction. Sub tree deletion
-# (`DELETE /v0/auth/orgunits/:nodeId/subtree`) is decided without an org unit record, so this rule
-# never allows it.
+# For a sub tree (`DELETE /v0/auth/orgunits/:nodeId/subtree`), the decision is on its top org unit:
+# every org unit in the sub tree is then strictly below the user's org unit too.
+# The policy doesn't check the rest: the Authorization API also requires no users assigned (and, for a
+# single org unit, no org units below it), checked in the delete transaction.
 allow {
     input.operationUri == "authObject/orgUnit/delete"
     hasOrgUnitConstraintPermission(input.operationUri)
