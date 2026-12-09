@@ -856,6 +856,9 @@ export default class Database {
                     client
                 )
             ).map((item) => item.id),
+            // the user's org unit and its ancestors: LLM access profiles use
+            // them for the "audience" meaning of org unit constrained invoke
+            // permissions (#3838, `magda-opa/policies/llm/access/allow.rego`)
             orgUnitAncestorIds: (
                 await this.orgQueryer.getAllParents(
                     orgUnitId,

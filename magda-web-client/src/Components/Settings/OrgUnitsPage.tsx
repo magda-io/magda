@@ -203,6 +203,7 @@ const OrgUnitsPage: FunctionComponent<PropsType> = (props) => {
                         parentNode.children = (
                             parentNode?.children || []
                         ).filter((item) => item.rawData.id !== nodeId);
+                        // if the deleted node was expanded, remove it from setExpandItemValues as well
                         setExpandItemValues((itemValues) =>
                             itemValues.filter(
                                 (item) => item !== (nodeId as any)
