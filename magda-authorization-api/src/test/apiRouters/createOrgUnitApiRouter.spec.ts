@@ -599,7 +599,6 @@ describe("Org unit API router: org unit constrained permissions (integration, re
             expect(events[0]).to.include({
                 event: "orgUnitDeleted",
                 actorId: USER_ID,
-                grant: "orgUnitConstrained",
                 subTree: false,
                 orgUnitId: ids.teamB,
                 orgUnitName: "teamB",
@@ -629,7 +628,6 @@ describe("Org unit API router: org unit constrained permissions (integration, re
                 .filter((line) => line.includes('"orgUnitDeleted"'))
                 .map((line) => JSON.parse(line))[0];
             expect(event).to.include({
-                grant: "orgUnitConstrained",
                 subTree: true,
                 actorId: USER_ID,
                 orgUnitId: ids.teamA,
@@ -927,7 +925,7 @@ describe("Org unit API router: org unit constrained permissions (integration, re
             expect(await exists(ids.root)).to.equal(true);
         });
 
-        it("logs the deletion with the unconstrained grant", async () => {
+        it("logs deletions with an unconstrained permission, without the grant that allowed them", async () => {
             const logged: string[] = [];
             const log = console.log;
             console.log = (...args: any[]) => {
@@ -945,8 +943,9 @@ describe("Org unit API router: org unit constrained permissions (integration, re
                 .filter((line) => line.includes('"orgUnitDeleted"'))
                 .map((line) => JSON.parse(line));
             expect(events).to.have.length(2);
+            // the grant isn't logged: classifying it would need another policy decision in the transaction
+            expect(events[0]).to.not.have.property("grant");
             expect(events[0]).to.include({
-                grant: "unconstrained",
                 subTree: false,
                 actorId: USER_ID,
                 orgUnitId: ids.teamB,
@@ -954,7 +953,6 @@ describe("Org unit API router: org unit constrained permissions (integration, re
             });
             expect(events[0].deletedOrgUnitIds).to.deep.equal([ids.teamB]);
             expect(events[1]).to.include({
-                grant: "unconstrained",
                 subTree: true,
                 orgUnitId: ids.other,
                 parentOrgUnitId: ids.root
@@ -1759,7 +1757,7 @@ describe("Org unit API router: org unit constrained permissions (integration, re
             );
         });
 
-        it("every authorising decision includes the org unit; only a delete's log label is decided without it", async () => {
+        it("every decision includes the org unit, and each check makes one", async () => {
             const proxy = await createOpaProxy();
             const stack = await createStack(pool, { opaUrl: proxy.url });
             // the decisions a request makes: [operation, id of the org unit in the input]
@@ -1797,10 +1795,7 @@ describe("Org unit API router: org unit constrained permissions (integration, re
                 await decisionsOf(() =>
                     request(stack.app).delete(`/${ids.teamA1}`)
                 )
-            ).to.deep.equal([
-                ["authObject/orgUnit/delete", ids.teamA1],
-                ["authObject/orgUnit/delete", null]
-            ]);
+            ).to.deep.equal([["authObject/orgUnit/delete", ids.teamA1]]);
         });
     });
 
