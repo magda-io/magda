@@ -19,10 +19,11 @@ mgd dataset create --title "River gauge readings 2025" \
 mgd dataset aspect patch magda-ds-<uuid> dcat-dataset-strings \
   '{"keywords":["river","hydrology"],"themes":["water"]}' --json
 
-# 3. Add a file (--format overrides the extension-detected format)
+# 3. Add a file (--format overrides the format detected from the file name; data.csv.gz -> CSV)
 mgd dataset add-file magda-ds-<uuid> ./readings.csv --title "2025 readings" --format csv --json
 
-# 4. Publish — cascades to all the dataset's distributions
+# 4. Publish — cascades to all the dataset's distributions. If the dataset has
+#    no publisher, ask first (publisher.md); the output shows "publisher".
 mgd dataset publish magda-ds-<uuid> --json
 ```
 
@@ -50,6 +51,12 @@ the metadata conversation first):
 mgd dataset add-file ds-abc ./analysis/summary.parquet --title "2026 summary" --json
 ```
 
+`add-file` reads the file from disk and uploads it in parts, so a large file
+(for example a 1 GB attachment) can be uploaded as it is: pass its path, and
+don't copy it or load it into memory first. To inspect or summarise a large
+file, read it in chunks or with a streaming tool (pandas `chunksize`, DuckDB)
+rather than loading it whole, which can exceed the Workspace memory limit.
+
 Remove a distribution (unlinks it, bumps the dataset version, deletes the
 record and its stored files; `--keep-files` keeps the objects):
 
@@ -68,7 +75,7 @@ mgd dist remove dist-xyz --json
 | `version`                       | dataset & distribution | CLI-managed history — never hand-edit (ground rule 7)                                                                                                                                                                     |
 | `access-control`                | dataset                | `ownerId`, `orgUnitId`, `constraintExemption`                                                                                                                                                                             |
 | `source`                        | dataset                | provenance (`id: "magda"`, `name: "Magda CLI (mgd)"`, `type`, `url`)                                                                                                                                                      |
-| `dataset-publisher`             | dataset                | `{ "publisher": "<organisation record id>" }` — the web UI shows this org before the dates. The value is an organisation **record id**, not a name — see `publisher.md`                                                   |
+| `dataset-publisher`             | dataset                | `{ "publisher": "<organisation record id>" }` — the web UI shows this org before the dates. The value is an organisation **record id**, not a name; set it with `mgd publisher set` — see `publisher.md`                  |
 | `dataset-format`                | distribution           | `{ "format": "<str>", "confidenceLevel": <0–100> }` — the **effective** format. Written by `magda-minion-format`; **takes precedence over** `dcat-distribution-strings.format` for previews and search — see `preview.md` |
 | `visualization-info`            | distribution           | `{ "timeseries": <bool>, "fields": { "<CsvHeader>": { "time": <bool>, "numeric": <bool> } } }` — controls a CSV chart's default axes/series (see `preview.md`)                                                            |
 | `preview-tabular-data-settings` | distribution           | _optional_ — `{ "enableChart": <bool>, "enableTable": <bool> }` to force chart/table previews on or off                                                                                                                   |

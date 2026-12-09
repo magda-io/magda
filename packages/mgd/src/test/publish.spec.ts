@@ -6,10 +6,7 @@ import { startMockServer, MockRoute, RecordedRequest } from "./mockServer.js";
 import { captureStdout } from "./captureStdout.js";
 
 // A dataset record carrying a dataset-distributions aspect.
-function datasetRoute(
-    datasetId: string,
-    distributions: unknown[]
-): MockRoute {
+function datasetRoute(datasetId: string, distributions: unknown[]): MockRoute {
     return {
         method: "GET",
         path: new RegExp(`/records/${datasetId}$`),
@@ -121,7 +118,11 @@ describe("dataset publish / unpublish", () => {
             records: [
                 { id: "ds-1", type: "dataset", state: "published" },
                 { id: "dist-1", type: "distribution", state: "published" }
-            ]
+            ],
+            // The dataset has no `dataset-publisher` (#3905).
+            publisher: null,
+            publisherNote:
+                "Note: no publishing organisation is set. See `mgd publisher suggest ds-1`."
         });
     });
 });

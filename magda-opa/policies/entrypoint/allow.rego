@@ -15,6 +15,36 @@ allow {
 }
 
 allow {
+    ## delegate agent skill related decisions to agentSkill rules
+    startswith(input.operationUri, "object/agentSkill/")
+    data.object.agentSkill.allow
+}
+
+allow {
+    ## delegate recipient installation decisions (#3861) to their typed rules
+    startswith(input.operationUri, "object/agentSkill/install/")
+    data.object.agentSkillInstallation.allow
+}
+
+allow {
+    ## delegate the self-only Agent Workspace operation to its own rules
+    input.operationUri == "agentWorkspace/access"
+    data.agentWorkspace.allow
+}
+
+allow {
+    ## delegate LLM access profile decisions (#3838) to their typed rules
+    startswith(input.operationUri, "llm/access/")
+    data.llm.access.allow
+}
+
+allow {
+    ## delegate LLM usage decisions (#3838) to their typed rules
+    startswith(input.operationUri, "llm/usage/")
+    data.llm.usage.allow
+}
+
+allow {
     ## delegate dataset related decision to dataset_allow
     startswith(input.operationUri, "object/dataset/")
     data.object.dataset.allow

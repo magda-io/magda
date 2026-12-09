@@ -1,6 +1,7 @@
 import { MagdaClient } from "./client.js";
 import { registryRecord, recordsAspect } from "./endpoints.js";
 import { OutputMode, printData, note } from "./output.js";
+import { PublisherRef, publisherField, publisherNote } from "./publisher.js";
 
 export type PublishState = "published" | "draft";
 
@@ -14,7 +15,8 @@ export interface AffectedRecord {
 // (data -> stdout, summary -> stderr). Shared by the dataset and dist commands.
 export function renderPublishResult(
     records: AffectedRecord[],
-    mode: OutputMode
+    mode: OutputMode,
+    publisher?: PublisherRef
 ): void {
     const state = records[0].state;
     if (mode === "human") {
@@ -31,8 +33,13 @@ export function renderPublishResult(
         } else {
             note(`${verb} distribution ${records[0].id}.`);
         }
+        if (publisher === null) note(publisherNote(records[0].id));
     } else {
-        printData(mode, { state, records });
+        printData(mode, {
+            state,
+            records,
+            ...publisherField(publisher, records[0].id)
+        });
     }
 }
 

@@ -1,0 +1,48 @@
+# Qwen local-model layer (#3998), applied after magda.cordis.patch.yml only
+# when the Workspace's model has qwenLocal set (global.llmServices model entry;
+# see magda-agent-entrypoint). It replaces the Magda provider's adapter with
+# dsh-qwen38-local-qol's, from MAGDA's fork (magda-io/dsh-qwen38-local-qol-fork).
+# The generated qwen-local-preset.cordis.patch.yml supplies the plugin's
+# compaction backend.
+#
+# The adapter calls the same Magda route as the standard one, but through
+# Chat Completions: <MAGDA_LLM_BASE_URL>/chat/completions -> Gateway -> LLM
+# Services (access checks, metering) -> LiteLLM -> the model server. The
+# credential is the user's lifecycle-bound Magda API key, which the plugin
+# reads from DSH_QWEN38_API_KEY (set by the entrypoint), so it never appears
+# in the plugin's config.
+
+# One adapter per route: the plugin registers `magda` in place of llm-pi-ai,
+# so agent-default-model and existing sessions keep their provider.
+- id: llm-pi-ai
+  disabled: true
+
+- insert:
+    - id: magda-qwen-local
+      name: dsh-qwen38-local-qol
+      config:
+        provider:
+          - magda
+        dialect: !!js JSON.parse(process.env.MAGDA_LLM_MODEL_CONFIG).qwenLocal.dialect
+        baseURL: !!js process.env.MAGDA_LLM_BASE_URL
+        model: !!js JSON.parse(process.env.MAGDA_LLM_MODEL_CONFIG).alias
+        displayName: !!js JSON.parse(process.env.MAGDA_LLM_MODEL_CONFIG).displayName
+        contextWindow: !!js JSON.parse(process.env.MAGDA_LLM_MODEL_CONFIG).contextWindow
+        maxTokens: !!js JSON.parse(process.env.MAGDA_LLM_MODEL_CONFIG).maxTokens
+        imageInput: !!js JSON.parse(process.env.MAGDA_LLM_MODEL_CONFIG).imageInput
+        # A budget per declared level (Helm allows only the plugin's levels in
+        # reasoningEfforts). Thinking is always off for session titles and
+        # compaction, whatever auxiliaryReasoningEffort says.
+        thinkingBudgets: !!js JSON.parse(process.env.MAGDA_LLM_MODEL_CONFIG).qwenLocal.thinkingBudgets
+        # The value sent for each level, as for the standard adapter.
+        thinkingLevelMap: !!js JSON.parse(process.env.MAGDA_LLM_MODEL_CONFIG).reasoningEfforts
+        # The levels offered: exactly those declared (the fork's efforts option;
+        # the settings schema would otherwise fill in every level).
+        efforts: !!js Object.keys(JSON.parse(process.env.MAGDA_LLM_MODEL_CONFIG).reasoningEfforts)
+        # A request without an effort uses the main-turn effort, which Helm
+        # requires with qwenLocal (a declared level, so the plugin offers it).
+        defaultEffort: !!js JSON.parse(process.env.MAGDA_LLM_MODEL_CONFIG).reasoningEffort
+        compactThresholdPct: !!js JSON.parse(process.env.MAGDA_LLM_MODEL_CONFIG).qwenLocal.compactThresholdPct
+        # What a compaction summary request leaves out (upstream's defaults
+        # unless the model entry sets qwenLocal.summarize).
+        summarize: !!js JSON.parse(process.env.MAGDA_LLM_MODEL_CONFIG).qwenLocal.summarize

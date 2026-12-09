@@ -23,6 +23,10 @@ magda:
       createCRD: false
   magda-core:
     ingress:
+      # The F5 NGINX Ingress Controller (the chart's default `controller`).
+      # Its IngressClass is `nginx`, and it allows snippets.
+      f5Nginx:
+        enableSnippets: true
       ingressClass: nginx
       enableTls: true
       useDefaultCertificate: true

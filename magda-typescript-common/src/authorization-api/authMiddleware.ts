@@ -68,6 +68,14 @@ export function withAuthDecision(
     };
 }
 
+export type PermissionCheckOptions = {
+    /**
+     * The message of the 403 response when the permission check fails.
+     * Defaults to "you are not permitted to perform `<operationUri>` on required resources."
+     */
+    forbiddenMessage?: string;
+};
+
 /**
  * Require unconditional auth decision based on auth decision request config.
  * When making decision on a group of records/objects, this method makes sure
@@ -77,12 +85,14 @@ export function withAuthDecision(
  * @param {AuthDecisionQueryClient} authDecisionClient
  * @param {AuthDecisionReqConfigOrConfigFuncParam} configOrConfigFunc
  * @param {boolean} [requiredDecision=true]
+ * @param {PermissionCheckOptions} [options] e.g. `forbiddenMessage` replaces the default 403 response message
  * @return {*}
  */
 export function requireUnconditionalAuthDecision(
     authDecisionClient: AuthDecisionQueryClient,
     configOrConfigFunc: AuthDecisionReqConfigOrConfigFuncParam,
-    requiredDecision: boolean = true
+    requiredDecision: boolean = true,
+    options?: PermissionCheckOptions
 ) {
     return (req: Request, res: Response, next: () => void) => {
         withAuthDecision(authDecisionClient, configOrConfigFunc)(
@@ -97,7 +107,9 @@ export function requireUnconditionalAuthDecision(
                     return next();
                 } else {
                     res.status(403).send(
-                        `you are not permitted to perform \`${res?.locals?.authDecisionConfig?.operationUri}\` on required resources.`
+                        options?.forbiddenMessage
+                            ? options.forbiddenMessage
+                            : `you are not permitted to perform \`${res?.locals?.authDecisionConfig?.operationUri}\` on required resources.`
                     );
                 }
             }
@@ -118,12 +130,14 @@ type InputDataOrFuncType =
  * @param {AuthDecisionQueryClient} authDecisionClient
  * @param {string} operationUri
  * @param {InputDataOrFuncType} [inputDataFunc] either a function that produce input data (auth decision context data) from `req` & `req` or a plain object
+ * @param {PermissionCheckOptions} [options] e.g. `forbiddenMessage` replaces the default 403 response message
  * @return {*}
  */
 export function requirePermission(
     authDecisionClient: AuthDecisionQueryClient,
     operationUri: string,
-    inputDataOrFunc?: InputDataOrFuncType
+    inputDataOrFunc?: InputDataOrFuncType,
+    options?: PermissionCheckOptions
 ) {
     return (req: Request, res: Response, next: () => void) => {
         try {
@@ -138,11 +152,12 @@ export function requirePermission(
                     config.input = inputDataOrFunc;
                 }
             }
-            requireUnconditionalAuthDecision(authDecisionClient, config, true)(
-                req,
-                res,
-                next
-            );
+            requireUnconditionalAuthDecision(
+                authDecisionClient,
+                config,
+                true,
+                options
+            )(req, res, next);
         } catch (e) {
             console.error(`requirePermission middleware error: ${e}`);
             if (e instanceof ServerError) {

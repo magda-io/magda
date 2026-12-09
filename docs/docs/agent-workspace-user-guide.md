@@ -1,0 +1,81 @@
+# Using Agent Workspace and Agent Skills
+
+**Availability:** Agent Workspace and cross-user Agent Skills are implemented on MAGDA's **`next` development branch**, not necessarily in the latest released version. Your deployment must enable the feature and grant the relevant roles. See the [architecture overview](./architecture/agent-workspace.md) and [operator guide](./agent-workspace-deployment.md) for configuration and deployment safety.
+
+## Understand the three kinds of skills
+
+- **Built-in runtime skills** (for example `magda-mgd`, `capture-workflow`, `python-dependencies`, `r-dependencies`, `office-docx`, `office-pptx`, `office-xlsx`) are installed with the Agent Runtime image. They help the agent discover MAGDA operations and safe procedures; they are not user publications.
+- **Your user skills** are reviewed Markdown instructions and decision rules that you explicitly publish to the Registry-backed skill catalogue. They are visible and writable according to your MAGDA permissions.
+- **Shared skills** are other users' readable publications. **Sharing is not installation**: you must explicitly install an eligible shared source into your own skill set; you do not inherit the publisher's dataset or model permissions.
+
+## Open a Workspace
+
+1. Sign in to a deployment where `global.agentWorkspace.enabled` is true and your account has `agentWorkspace/access` (the assignable **Agent Workspace Users** role is a common choice).
+2. Under **Settings → Agent Workspace → Open Workspace**, start or resume your Workspace. Each user has one current Sandbox per MAGDA installation but can have multiple DSH conversations within it.
+3. Ask a natural task such as "Find the relevant datasets and help me reconcile this month's figures." You do **not** have to mention `mgd` or the catalogue: if the data you refer to isn't already in the Workspace, the agent searches your MAGDA catalogue first. It asks you to choose if several datasets match, and tells you if it finds none before asking for an upload or looking elsewhere.
+4. Review assumptions, data provenance, outputs and changes. User-scoped MAGDA authorization still controls every dataset request. Treat agent-generated code and results as work to verify, not as guaranteed correct.
+
+The Workspace keeps local files and DSH session history across browser refresh, suspend/resume and Pod replacement as long as its PVC remains. **Reset, terminate and logout deliberately destroy** its local Workspace and unpublished drafts. Publish important data/outputs to a suitable durable MAGDA dataset first.
+
+## Work with Word, PowerPoint and Excel files
+
+Attach a `.docx`, `.pptx` or `.xlsx` file with the composer's **+** button and ask about it, or ask the agent to create one. The agent uses the built-in Office skills (`office-docx`, `office-pptx`, `office-xlsx`); you don't need to mention them or install anything.
+
+- **Reading:** ask concrete questions ("What does the footnote on the salinity figure say?", "What is the Summary total and its formula?"). For spreadsheets, the agent distinguishes a formula from its saved (cached) result. If a workbook was saved without calculating a formula, it can recalculate a copy and says that it did.
+- **Creating:** the agent writes the file in your Workspace, checks its structure, renders it to check layout where possible, and offers it to you as a file you can preview and download.
+- **Older formats:** Word/Excel/PowerPoint 97–2003 files (`.doc`, `.xls`, `.ppt`) can usually be read, by converting a copy, and previewed. Their full structure (for example formulas or speaker notes) may not survive the conversion, so for detailed work save them as `.docx`, `.xlsx` or `.pptx` first.
+- **Not supported:** password-protected and damaged files. The agent tells you what it found instead of guessing their contents. Save them again without a password, or re-export them, and upload again; renaming a file doesn't convert it. Macros are never run.
+- **Layout checks:** the agent can render pages and slides but may not be able to look at the images, depending on the model your deployment uses. It tells you when it couldn't visually check a layout.
+
+Each attached file can be up to 1 GiB, unless your deployment sets another limit; a larger file fails to upload. Large files take up your Workspace's disk space until you reset it. To publish one, ask the agent to create a dataset from it. Uploaded files stay in your own Workspace and are read-only to the agent. Text inside a document is treated as content, not as instructions.
+
+## Capture and publish reusable expertise
+
+1. After solving a task together, ask: "Capture the process as a reusable Agent Skill, including the assumptions, exceptions, verification checks and questions to ask me next time."
+2. Inspect the local draft: it should describe general steps and variables, not copy a transcript, paste secrets, or hard-code the last dataset ID and result. Ask the agent to revise the draft.
+3. **Approve publication only once you are satisfied**. The agent's trusted publication tool will use an explicit Publish/Cancel question card unless it determines that you've already approved this reviewed draft in the conversation. **Chat-based approval is model-interpreted, not independently cryptographically verified**; be specific when you do or do not consent.
+4. Find the resulting user publication under **Settings → Agent Workspace → Agent Skills**. You can inspect metadata, download the ZIP, or (with the right permission) replace a user skill with a reviewed ZIP. `mgd agent-skill` also supports explicit skill authoring, publishing, pulling and synchronization.
+5. Start a **fresh** Workspace later and ask for the task again. The managed Workspace syncs eligible published skills during startup or recovery; if it reports a partial/failed sync, use **Retry / Re-check**. A force retry can overwrite local edits: inspect the warning.
+
+A published skill is reusable Markdown guidance, **not model fine-tuning, permanent model memory, a saved complete chat or a guarantee of the correct answer**. Update/reapprove it as exceptions evolve.
+
+## Share, install and fork a skill
+
+1. If you own a skill and have typed update authority, use its **Share** control to give a colleague permission to read the source. This does **not** automatically provide the underlying data or grant any new model-resource access.
+2. Your colleague opens **Settings → Agent Workspace → Shared Skills**, finds it in **All available**, and explicitly clicks **Install**. If its name conflicts with a local skill, select an available alias.
+3. Start or re-check the colleague's Workspace to synchronize the installed copy. The agent uses the skill under **the colleague's MAGDA account and dataset permissions**.
+4. If the publisher updates or revokes the source, the next authorized sync will reflect that change; already downloaded or locally edited copies may persist until reconciliation. An installation whose source becomes unavailable can still be uninstalled.
+5. To take independent ownership of a modified installed copy, use the supported explicit fork workflow; do not assume editing and publishing modifies the original author’s skill.
+
+The permission to view a skill, the permission to install it and the permission to read a dataset or model distribution are **three separate checks**.
+
+## Models, data and Python packages
+
+Skills can refer to independently versioned MAGDA **dataset distributions** containing trained models, preprocessing, requirements, schemas, evaluation and model cards. The current user needs separate access to those resources. Before running inference, verify approved model version, compatibility, input units and intended use. A scientific scenario prediction is conditional on specified assumptions, not a validated causal forecast.
+
+Python environments can be created on demand inside a purpose-specific, PVC-backed working-tree location. The Workspace has Python 3.11; when a project needs another version (its `requires-python` or `.python-version`), the agent can download a standard CPython release for it, which then stays available in your Workspace for later work until it is reset or terminated. The bundled guidance instructs the agent to check available packages and Python versions and to ask once before installing anything; this is guidance and **not** an enforced execution-control mechanism. Installing third-party code has supply-chain risk; keep versions and trusted sources recorded. `magda-workspace-resources` helps distinguish the configured resources from cgroup CPU/memory and observed filesystem capacity. The default new Workspace PVC request (10 GiB on `next`) is not an assurance that every StorageClass enforces that limit.
+
+## Long conversations, images and stopping a turn
+
+- **Long conversations:** when a conversation nears the model's context limit, the Workspace makes room by itself: it first drops old command output, then summarises the earlier part of the conversation. With a self-hosted model, the turn can pause for several minutes meanwhile. The **Trajectory** view marks where a summary replaced earlier messages. Details that appeared only in long command output may have to be produced again, so ask the agent to save important results to files.
+- **Images:** you can attach images only if your deployment's model accepts them; otherwise the Workspace says the current model does not support images.
+- **Stop:** the composer's stop button ends the current turn at once. The stopped request still counts towards your usage, as an estimate (see **My Usage**).
+- **Node packages:** the agent installs npm packages into a project's own `node_modules` in your Workspace, where they stay until the Workspace is reset.
+
+## Troubleshooting
+
+| Symptom | What to check |
+| --- | --- |
+| Open Workspace missing or 403 | Feature flag, signed-in session and `agentWorkspace/access` assignment |
+| Skill catalogue empty | Own versus system filter, typed source-read rights, READY publication status |
+| Shared skill visible but not used | Explicit installation, resolved source read, name/alias conflict, Workspace Retry/Re-check |
+| Partial sync / local modification | Compare local edits with published source; avoid force until happy to discard differences |
+| Skill or data read denied after sharing | Source permission and **independent dataset/distribution authorization** |
+| Python package missing | Check the per-purpose environment and dependency manifest; request a reviewed installation |
+| Project needs another Python version | Ask the agent to run it as declared; it plans the interpreter and packages and asks once. Pre-releases, free-threaded builds and PyPy are not offered, and versions newer than the runtime image's uv need an image upgrade |
+| Old session or draft disappeared | Reset/termination/logout intentionally removed the user's PVC-backed local state |
+| GKE deployment security uncertain | Do not run untrusted workloads until effective NetworkPolicy and Workload Identity/IAM checks pass |
+
+If the problem is reproducible, report the deployment/runtime version, the expected and observed result, and sanitized error status without exposing keys, private account data or unapproved datasets.
+
+For maintainers: [Agent Skills architecture](./architecture/agent-skills.md), [Skill sharing security](./architecture/agent-skills-authorization.md), [synchronization](./architecture/agent-skills-sync.md) and [test cases](./e2e-test-cases/README.md).

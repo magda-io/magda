@@ -7,7 +7,7 @@ import _ from "lodash";
 import supertest from "supertest";
 import URI from "urijs";
 
-import buildApp from "../buildApp.js";
+import buildApp, { proxyTimeoutMs } from "../buildApp.js";
 import * as chai from "chai";
 chai.use(require("chai-as-promised"));
 const { expect, assert } = chai;
@@ -75,13 +75,13 @@ describe("proxying", () => {
     });
 
     describe("Test proxy timeout setting", () => {
-        it("request should be processed sucessfully when proxyTimeout = 2000 and processing take 1 seconds ", function (this) {
+        it("request should be processed sucessfully when proxyTimeout = 2 (seconds) and processing take 1 seconds ", function (this) {
             this.timeout(5000);
 
             app = express();
             app = buildApp(app, {
                 ...defaultAppOptions,
-                proxyTimeout: "2000"
+                proxyTimeout: "2"
             });
 
             nock("http://timeout.com").get("/").delay(1000).reply(200);
@@ -89,13 +89,13 @@ describe("proxying", () => {
             return supertest(app).get("/api/v0/timeout-endpoint").expect(200);
         });
 
-        it("request should timeout when proxyTimeout = 2000 and processing take 3.5 seconds ", async function (this) {
+        it("request should timeout when proxyTimeout = 2 (seconds) and processing take 3.5 seconds ", async function (this) {
             this.timeout(10000);
 
             app = express();
             app = buildApp(app, {
                 ...defaultAppOptions,
-                proxyTimeout: "2000"
+                proxyTimeout: "2"
             });
 
             nock("http://timeout.com").get("/").delay(3500).reply(200);
@@ -108,7 +108,7 @@ describe("proxying", () => {
                         // http-node-proxy (proxyTimeout setting) or node request socket (timeout setting)
                         // here we tried to capture error from our proxy modules and throw an error similar to the error that would be thrown by node request socket
                         if (
-                            res.status === 500 &&
+                            res.status === 502 &&
                             res.text === "Something went wrong."
                         ) {
                             throw new Error("socket hang up");
@@ -118,18 +118,38 @@ describe("proxying", () => {
             );
         });
 
-        it("request should be processed sucessfully when proxyTimeout = 4000 and processing take 3.5 seconds ", function (this) {
+        it("request should be processed sucessfully when proxyTimeout = 4 (seconds) and processing take 3.5 seconds ", function (this) {
             this.timeout(10000);
 
             app = express();
             app = buildApp(app, {
                 ...defaultAppOptions,
-                proxyTimeout: "4000"
+                proxyTimeout: "4"
             });
 
             nock("http://timeout.com").get("/").delay(3500).reply(200);
 
             return supertest(app).get("/api/v0/timeout-endpoint").expect(200);
+        });
+    });
+
+    describe("proxyTimeout units", () => {
+        it("reads seconds and gives http-proxy milliseconds", () => {
+            expect(proxyTimeoutMs("1800")).to.equal(1_800_000);
+            expect(proxyTimeoutMs("0.5")).to.equal(500);
+        });
+
+        it("means no timeout when unset or empty", () => {
+            expect(proxyTimeoutMs(undefined)).to.equal(undefined);
+            expect(proxyTimeoutMs("")).to.equal(undefined);
+        });
+
+        it("refuses a value that isn't a positive number", () => {
+            for (const value of ["0", "-5", "abc", "10s"]) {
+                expect(() => proxyTimeoutMs(value)).to.throw(
+                    "proxyTimeout must be a positive number of seconds"
+                );
+            }
         });
     });
 

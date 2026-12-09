@@ -68,7 +68,10 @@ export type FeatureFlagType =
     | "datasetApprovalWorkflowOn"
     | "useStorageApi"
     | "datasetLikeButton"
-    | "enableAutoMetadataFetchButton";
+    | "enableAutoMetadataFetchButton"
+    | "agentWorkspace"
+    // set from the Helm value `global.llmServices.enabled`
+    | "llmServices";
 
 export type FeatureFlagsConfigType = Partial<Record<FeatureFlagType, boolean>>;
 

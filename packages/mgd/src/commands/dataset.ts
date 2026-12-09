@@ -28,10 +28,18 @@ import {
     storageDownloadUrl,
     getValidObjectKey,
     detectFormat,
+    detectFormatFromUrl,
     DATASETS_BUCKET_DEFAULT
 } from "../recordBuilders.js";
 import { uploadFile } from "../transfer.js";
 import { publishDataset, renderPublishResult } from "../publishing.js";
+import {
+    PublisherRef,
+    publisherField,
+    publisherNote,
+    resolvePublisher,
+    tryReadDatasetPublisher
+} from "../publisher.js";
 
 export async function fetchOwner(
     client: MagdaClient
@@ -227,8 +235,24 @@ export function registerDatasetCommands(program: Command): void {
                     await writeVersionAspect(client, record.id, tagged);
                 }
             }
-            if (opts.json) printData("json", record);
-            else process.stdout.write(record.id + "\n");
+            // A published dataset reports its publisher (#3905); a draft
+            // doesn't, so quick drafts aren't interrupted.
+            let publisher: PublisherRef | undefined;
+            if (opts.publish) {
+                publisher = await resolvePublisher(
+                    client,
+                    (record.aspects["dataset-publisher"] as any)?.publisher
+                ).catch(() => undefined);
+            }
+            if (opts.json)
+                printData("json", {
+                    ...record,
+                    ...publisherField(publisher, record.id)
+                });
+            else {
+                process.stdout.write(record.id + "\n");
+                if (publisher === null) note(publisherNote(record.id));
+            }
         });
 
     dataset
@@ -304,15 +328,20 @@ export function registerDatasetCommands(program: Command): void {
                     description: "Version created on update submission"
                 });
             }
+            const publisher = await tryReadDatasetPublisher(client, datasetId);
             if (opts.json)
                 printData("json", {
                     datasetId,
                     ok: true,
                     ...(version
                         ? { versionNumber: version.currentVersionNumber }
-                        : {})
+                        : {}),
+                    ...publisherField(publisher, datasetId)
                 });
-            else note(`Dataset ${datasetId} updated.`);
+            else {
+                note(`Dataset ${datasetId} updated.`);
+                if (publisher === null) note(publisherNote(datasetId));
+            }
         });
 
     // publish/unpublish deliberately do NOT bump the version aspect: a
@@ -338,7 +367,11 @@ export function registerDatasetCommands(program: Command): void {
                     state,
                     withoutDistributions: Boolean(opts.withoutDistributions)
                 });
-                renderPublishResult(records, resolveMode(opts));
+                const publisher =
+                    state === "published"
+                        ? await tryReadDatasetPublisher(client, datasetId)
+                        : undefined;
+                renderPublishResult(records, resolveMode(opts), publisher);
             });
     }
 
@@ -433,7 +466,7 @@ export function registerDatasetCommands(program: Command): void {
         .option("--desc <description>", "distribution description")
         .option(
             "--format <format>",
-            "data format (default: from file extension)"
+            "data format (default: from the file or URL extension)"
         )
         .option("--bucket <bucket>", "storage bucket", DATASETS_BUCKET_DEFAULT)
         .option(
@@ -458,7 +491,8 @@ export function registerDatasetCommands(program: Command): void {
                         query: [
                             ["optionalAspect", "publishing"],
                             ["optionalAspect", "dataset-distributions"],
-                            ["optionalAspect", "dcat-dataset-strings"]
+                            ["optionalAspect", "dcat-dataset-strings"],
+                            ["optionalAspect", "dataset-publisher"]
                         ]
                     }
                 );
@@ -513,7 +547,9 @@ export function registerDatasetCommands(program: Command): void {
                     accessURL: opts.accessUrl,
                     format:
                         opts.format ??
-                        (fileName ? detectFormat(fileName) : undefined),
+                        (fileName
+                            ? detectFormat(fileName)
+                            : detectFormatFromUrl(opts.accessUrl)),
                     byteSize,
                     owner,
                     publishingState,
@@ -620,8 +656,13 @@ export function registerDatasetCommands(program: Command): void {
                     description: "Distribution added"
                 });
 
+                const publisher = await resolvePublisher(
+                    client,
+                    dataset.aspects?.["dataset-publisher"]?.publisher
+                ).catch(() => undefined);
                 if (opts.json) {
                     printData("json", {
+                        ...publisherField(publisher, datasetId),
                         datasetId,
                         distributionId: distId,
                         ...(downloadURL
@@ -646,6 +687,7 @@ export function registerDatasetCommands(program: Command): void {
                                 : `link ${opts.accessUrl}`
                         } to dataset ${datasetId} as distribution ${distId}.`
                     );
+                    if (publisher === null) note(publisherNote(datasetId));
                 }
             }
         );

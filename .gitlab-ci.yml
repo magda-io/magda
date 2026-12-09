@@ -628,6 +628,17 @@ buildtest:helm-charts:
 
     # The plugin<->Magda helper-contract handshake. Magda's own charts never
     # exercise it, so without this it would first run in a user's cluster.
+    - echo "chart assertions - Agent Services feature and runtime matrix"
+    - bash deploy/helm/magda-core/tests/agent-services-render.sh
+
+    - echo "chart assertions - Agent Workspace Minikube and GKE deployment profiles"
+    - bash deploy/helm/magda-core/tests/agent-workspace-profiles.sh
+
+    # The F5 NGINX rendering of the ingress chart (#4023): mergeable Ingresses
+    # whose nginx.org/* annotations F5 silently ignores when misspelled.
+    - echo "chart assertions - F5 NGINX ingress rendering"
+    - bash deploy/helm/magda-core/tests/ingress-render.sh
+
     - echo "chart assertions - plugin compatibility handshake"
     - bash deploy/helm/magda-core/tests/compatibility-check.sh
 
@@ -758,6 +769,7 @@ dockerize:ui-scss-compiler:
     - yarn docker-build-prod --repository=$CI_REGISTRY/magda-data/magda --version=$CI_COMMIT_REF_SLUG  --platform linux/arm64,linux/amd64
 
 dockerize:typescript:
+  timeout: 120 minutes
   stage: dockerize
   image: registry.gitlab.com/magda-data/magda/magda-builder-docker:$BUILDER_IMG_TAG
   retry: 2
@@ -779,6 +791,16 @@ dockerize:typescript:
     - ./gitlab-ci-buildx-setup.sh
     - yarn run in-submodules -- -f categories.api=true -f language=typescript -- run docker-build-prod --include-filtered-dependencies -- -- --repository=$CI_REGISTRY/magda-data/magda --version=$CI_COMMIT_REF_SLUG  --platform linux/arm64,linux/amd64
     - yarn run in-submodules -- -f categories.dockerizedTool=true -f language=typescript -- run docker-build-prod --include-filtered-dependencies -- -- --repository=$CI_REGISTRY/magda-data/magda --version=$CI_COMMIT_REF_SLUG  --platform linux/arm64,linux/amd64
+    - |
+      RUNTIME_IMAGE="$CI_REGISTRY/magda-data/magda/magda-agent-runtime:$CI_COMMIT_REF_SLUG"
+      RUNTIME_MANIFEST="$(docker buildx imagetools inspect "$RUNTIME_IMAGE")"
+      printf '%s\n' "$RUNTIME_MANIFEST"
+      for platform in linux/amd64 linux/arm64; do
+        if ! printf '%s\n' "$RUNTIME_MANIFEST" | grep -Eq "Platform:[[:space:]]+$platform"; then
+          echo "Runtime image $RUNTIME_IMAGE is missing platform $platform"
+          exit 1
+        fi
+      done
 
 dockerize:migrators:
   stage: buildtest
@@ -1023,7 +1045,19 @@ Deploy Main Branch To Dev:
     - echo "$KUBECTL_CONFIG" > kubectlconfig.yaml
     - export KUBECONFIG=kubectlconfig.yaml
     - kubectl create secret docker-registry regcred --namespace default --docker-server=registry.gitlab.com --docker-username=magdabot --docker-password=$GITLAB_DOCKER_PASSWORD --docker-email=contact@magda.io --dry-run=client -o json | kubectl apply --namespace default -f -
-    - helm upgrade magda deploy/helm/local-deployment --install --recreate-pods -f deploy/helm/magda-dev.yml --timeout 3600m --wait
+    # The site's private values (the model server's address and the Agent
+    # Workspace network settings), kept out of the repository: a File variable.
+    - |
+      if [ -z "${MAGDA_DEV_PRIVATE_VALUES:-}" ] || [ ! -s "$MAGDA_DEV_PRIVATE_VALUES" ]; then
+        echo "Set the MAGDA_DEV_PRIVATE_VALUES File variable: magda-dev.yml needs the site's private values."
+        exit 1
+      fi
+    - helm upgrade magda deploy/helm/local-deployment --install --recreate-pods -f deploy/helm/magda-dev.yml -f "$MAGDA_DEV_PRIVATE_VALUES" --timeout 3600m --wait
+    # Warm Agent Workspace Sandboxes keep the runtime image they started with,
+    # and the main tag doesn't change: replace the unclaimed ones so the pool
+    # refills with this deploy's image. Users' Workspaces pull it when they next
+    # start (global.image.pullPolicy: Always).
+    - kubectl -n default-agents delete sandbox -l agents.x-k8s.io/warm-pool-sandbox --ignore-not-found
 
 pre-release:check-release-version:
   stage: pre-release

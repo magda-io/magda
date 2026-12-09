@@ -63,10 +63,17 @@ export const defaultAnonymousUserInfo: User = {
     ],
     permissions: [],
     orgUnit: null,
-    managingOrgUnitIds: []
+    managingOrgUnitIds: [],
+    orgUnitAncestorIds: []
 };
 
 export interface CreatePermissionOptions {
+    /**
+     * Optional caller-chosen ID (a UUID), so a caller can make creation
+     * retryable: it records the ID first, then creates the permission, and a
+     * retry finds it by that ID (#3838 LIFE-1). An ID already in use is a 409.
+     */
+    id?: string;
     name: string;
     description: string;
     userOwnershipConstraint?: boolean;
@@ -215,7 +222,8 @@ export default class Database {
 
     async getUserApiKeys(
         userId: string,
-        authDecision: AuthDecision = UnconditionalTrueDecision
+        authDecision: AuthDecision = UnconditionalTrueDecision,
+        includeSystemManaged: boolean = false
     ): Promise<APIKeyRecord[]> {
         if (!userId) {
             throw new ServerError("User ID cannot be empty!", 400);
@@ -231,6 +239,9 @@ export default class Database {
                 LEFT JOIN users u ON u.id = a.user_id
                 WHERE ${SQLSyntax.joinWithAnd([
                     sqls`a.user_id = ${userId}`,
+                    ...(includeSystemManaged
+                        ? []
+                        : [sqls`a.system_managed = false`]),
                     authConditions
                 ])}) r ORDER BY r.created_timestamp DESC`.toQuery()
         );
@@ -269,7 +280,8 @@ export default class Database {
 
     async createUserApiKey(
         userId: string,
-        expiryTime?: Date
+        expiryTime?: Date,
+        options: { name?: string; systemManaged?: boolean } = {}
     ): Promise<{ id: string; key: string }> {
         if (!userId) {
             throw new ServerError("User ID cannot be empty!", 400);
@@ -289,18 +301,92 @@ export default class Database {
         const keyHash = await createApiKeyHash(newKey);
 
         const result = await this.pool.query(
-            ...sqls`INSERT INTO "api_keys" 
-                ("id", "user_id", "created_timestamp", "hash", "expiry_time", "enabled") 
+            ...sqls`INSERT INTO "api_keys"
+                ("id", "user_id", "created_timestamp", "hash", "expiry_time", "enabled", "name", "system_managed")
                 VALUES
                 (uuid_generate_v4(), ${userId}, CURRENT_TIMESTAMP, ${keyHash}, ${
                 expiryTime ? expiryTime : null
-            }, True) RETURNING id`.toQuery()
+            }, True, ${options.name || null}, ${
+                options.systemManaged === true
+            }) RETURNING id`.toQuery()
         );
         const apiKeyId = result.rows[0].id;
         return {
             id: apiKeyId,
             key: newKey
         };
+    }
+
+    async getSystemManagedUserApiKeys(
+        userId: string,
+        name: string
+    ): Promise<APIKeyRecord[]> {
+        if (!userId || !name) {
+            throw new ServerError(
+                "User ID and API key name are required!",
+                400
+            );
+        }
+        const result = await this.pool.query(
+            ...sqls`SELECT * FROM api_keys
+                WHERE user_id=${userId}
+                  AND name=${name}
+                  AND system_managed=true
+                ORDER BY created_timestamp DESC`.toQuery()
+        );
+        return result.rows;
+    }
+
+    async deleteSystemManagedUserApiKeys(
+        userId: string,
+        name: string,
+        apiKeyId?: string
+    ): Promise<number> {
+        if (!userId || !name) {
+            throw new ServerError(
+                "User ID and API key name are required!",
+                400
+            );
+        }
+        const result = await this.pool.query(
+            ...sqls`DELETE FROM api_keys
+                WHERE ${SQLSyntax.joinWithAnd([
+                    sqls`user_id=${userId}`,
+                    sqls`name=${name}`,
+                    sqls`system_managed=true`,
+                    ...(apiKeyId ? [sqls`id=${apiKeyId}`] : [])
+                ])}`.toQuery()
+        );
+        return result.rowCount || 0;
+    }
+
+    async updateSystemManagedUserApiKeyExpiry(
+        userId: string,
+        name: string,
+        apiKeyId: string,
+        expiryTime: Date
+    ): Promise<void> {
+        if (!userId || !name || !apiKeyId) {
+            throw new ServerError(
+                "User ID, API key name and API key ID are required!",
+                400
+            );
+        }
+        const result = await this.pool.query(
+            ...sqls`UPDATE api_keys
+                SET expiry_time=GREATEST(expiry_time, ${expiryTime}),
+                    edit_time=CURRENT_TIMESTAMP
+                WHERE user_id=${userId}
+                  AND name=${name}
+                  AND id=${apiKeyId}
+                  AND system_managed=true`.toQuery()
+        );
+        if (!result.rowCount) {
+            throw new ServerError(
+                `Cannot locate system managed API key record with API key id: ${apiKeyId} user id: ${userId}`,
+                404
+            );
+        }
     }
 
     async updateUserApiKey(
@@ -320,7 +406,7 @@ export default class Database {
             return;
         }
         const apiKey = await this.pool.query(
-            ...sqls`SELECT id FROM api_keys WHERE user_id=${userId} AND id=${apiKeyId} LIMIT 1`.toQuery()
+            ...sqls`SELECT id FROM api_keys WHERE user_id=${userId} AND id=${apiKeyId} AND system_managed=false LIMIT 1`.toQuery()
         );
 
         if (!apiKey?.rows?.length) {
@@ -358,7 +444,7 @@ export default class Database {
         }
 
         const apiKey = await this.pool.query(
-            ...sqls`SELECT id FROM api_keys WHERE user_id=${userId} AND id=${apiKeyId} LIMIT 1`.toQuery()
+            ...sqls`SELECT id FROM api_keys WHERE user_id=${userId} AND id=${apiKeyId} AND system_managed=false LIMIT 1`.toQuery()
         );
 
         if (!apiKey?.rows?.length) {
@@ -708,6 +794,7 @@ export default class Database {
         user.permissions = await this.getUserPermissions(userId);
         if (!isUuid(user.orgUnitId)) {
             user.managingOrgUnitIds = [];
+            user.orgUnitAncestorIds = [];
             user.orgUnit = null;
         } else {
             user.orgUnit = (
@@ -725,6 +812,14 @@ export default class Database {
             ).valueOr(null);
             user.managingOrgUnitIds = (
                 await this.orgQueryer.getAllChildren(user.orgUnitId, true, [
+                    "id"
+                ])
+            ).map((item) => item.id);
+            // the user's org unit and its ancestors: LLM access profiles use
+            // them for the "audience" meaning of org unit constrained invoke
+            // permissions (#3838, `magda-opa/policies/llm/access/allow.rego`)
+            user.orgUnitAncestorIds = (
+                await this.orgQueryer.getAllParents(user.orgUnitId, true, [
                     "id"
                 ])
             ).map((item) => item.id);
@@ -929,6 +1024,73 @@ export default class Database {
             } finally {
                 client.release();
             }
+        }
+    }
+
+    /**
+     * The roles holding a permission (#3838: LLM Services lists the roles an
+     * access profile's permission is granted to).
+     */
+    async getPermissionRoles(
+        permissionId: string,
+        offset: number = 0,
+        limit: number = 100
+    ): Promise<{ id: string; name: string; description: string }[]> {
+        if (!isUuid(permissionId)) {
+            throw new ServerError("permission id should be a valid uuid.", 400);
+        }
+        const result = await this.pool.query(
+            ...sqls`SELECT r.id, r.name, r.description
+                FROM role_permissions rp
+                JOIN roles r ON r.id = rp.role_id
+                WHERE rp.permission_id = ${permissionId}
+                ORDER BY r.name, r.id
+                OFFSET ${offset} LIMIT ${limit}`.toQuery()
+        );
+        return result.rows;
+    }
+
+    /**
+     * Delete a permission together with all its role links, in one
+     * transaction (#3838). Unlike `deletePermission`, a permission still held by
+     * roles is removed from them first. Roles and users are never deleted.
+     *
+     * @returns whether the permission existed.
+     */
+    async deletePermissionAndRoleLinks(
+        permissionId?: string
+    ): Promise<boolean> {
+        if (!isUuid(permissionId)) {
+            throw new ServerError("permission id should be a valid uuid.", 400);
+        }
+        const client = await this.pool.connect();
+        try {
+            await client.query("BEGIN");
+            // lock the permission, so a concurrent role assignment (which
+            // references it) waits for this transaction
+            const existing = await client.query(
+                ...sqls`SELECT id FROM permissions WHERE id = ${permissionId} FOR UPDATE`.toQuery()
+            );
+            if (!existing.rows.length) {
+                await client.query("ROLLBACK");
+                return false;
+            }
+            await client.query(
+                ...sqls`DELETE FROM role_permissions WHERE permission_id = ${permissionId}`.toQuery()
+            );
+            await client.query(
+                ...sqls`DELETE FROM permission_operations WHERE permission_id = ${permissionId}`.toQuery()
+            );
+            await client.query(
+                ...sqls`DELETE FROM permissions WHERE id = ${permissionId}`.toQuery()
+            );
+            await client.query("COMMIT");
+            return true;
+        } catch (e) {
+            await client.query("ROLLBACK");
+            throw e;
+        } finally {
+            client.release();
         }
     }
 
@@ -1142,6 +1304,7 @@ export default class Database {
                 );
             }
             let {
+                id,
                 name,
                 description,
                 userOwnershipConstraint,
@@ -1153,6 +1316,10 @@ export default class Database {
                 ownerId,
                 createBy
             } = options;
+
+            if (typeof id !== "undefined" && id !== null && !isUuid(id)) {
+                throw new ServerError("`id` field must be a valid uuid.", 400);
+            }
 
             if (!name || typeof name !== "string") {
                 throw new ServerError(
@@ -1298,6 +1465,10 @@ export default class Database {
                 permissionData["edit_by"] = createBy;
             }
 
+            if (id) {
+                permissionData["id"] = id;
+            }
+
             try {
                 await client.query("BEGIN");
                 const permission = await createTableRecord(
@@ -1305,6 +1476,7 @@ export default class Database {
                     "permissions",
                     permissionData,
                     [
+                        "id",
                         "name",
                         "resource_id",
                         "user_ownership_constraint",
@@ -1315,7 +1487,8 @@ export default class Database {
                         "create_by",
                         "owner_id",
                         "edit_by"
-                    ]
+                    ],
+                    !id
                 );
 
                 const values = (operationIds as string[]).map(
@@ -1331,6 +1504,12 @@ export default class Database {
                 return permission;
             } catch (e) {
                 await client.query("ROLLBACK");
+                if (id && (e as any)?.code === "23505") {
+                    throw new ServerError(
+                        `A permission with id ${id} already exists.`,
+                        409
+                    );
+                }
                 throw e;
             }
         } finally {

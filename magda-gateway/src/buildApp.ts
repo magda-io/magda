@@ -16,6 +16,8 @@ import createGenericProxyRouter from "./createGenericProxyRouter.js";
 import createAuthRouter from "./createAuthRouter.js";
 import createCkanRedirectionRouter from "./createCkanRedirectionRouter.js";
 import createHttpsRedirectionMiddleware from "./createHttpsRedirectionMiddleware.js";
+import createRequestTimeoutMiddleware from "./createRequestTimeoutMiddleware.js";
+import createEarlyRejectionMiddleware from "./createEarlyRejectionMiddleware.js";
 import createOpenfaasGatewayProxy from "./createOpenfaasGatewayProxy.js";
 import Authenticator, { SessionCookieOptions } from "./Authenticator.js";
 import defaultConfig from "./defaultConfig.js";
@@ -78,19 +80,45 @@ export type Config = {
     defaultCacheControl?: string;
     magdaAdminPortalName?: string;
     proxyTimeout?: string;
+    requestTimeout?: number;
+    requestTimeoutPerPathJson?: Record<string, number>;
+    earlyRejectionLingerSeconds?: number;
+    earlyRejectionMaxDiscardBytes?: number;
     websocketHandshakeTimeout?: number;
     skipAuth?: boolean;
     registryQueryCacheMaxKeys: number;
     registryQueryCacheStdTTL: number;
     disableGzip?: boolean;
+    agentManagerUrl?: string;
+    agentManagerControlSecret?: string;
 };
+
+/**
+ * `proxyTimeout` is in seconds; http-proxy takes milliseconds. Unset or empty
+ * means no timeout.
+ */
+export function proxyTimeoutMs(proxyTimeout?: string): number | undefined {
+    if (proxyTimeout === undefined || `${proxyTimeout}`.trim() === "") {
+        return undefined;
+    }
+    const seconds = Number(proxyTimeout);
+    if (!Number.isFinite(seconds) || seconds <= 0) {
+        throw new Error(
+            `proxyTimeout must be a positive number of seconds; got ${proxyTimeout}`
+        );
+    }
+    return seconds * 1000;
+}
 
 export default function buildApp(app: express.Application, config: Config) {
     const baseUrl = getBasePathFromUrl(config?.externalUrl);
     const tenantMode = setupTenantMode(config);
     const mainRouter = express.Router();
-    const proxyTimeout = parseInt(config?.proxyTimeout);
-    console.log("proxyTimeout: ", proxyTimeout);
+    const proxyTimeout = proxyTimeoutMs(config?.proxyTimeout);
+    console.log(
+        "proxyTimeout: ",
+        proxyTimeout === undefined ? "none" : `${proxyTimeout / 1000} seconds`
+    );
 
     let routes = _.isEmpty(config.proxyRoutesJson)
         ? defaultConfig.proxyRoutes
@@ -116,7 +144,11 @@ export default function buildApp(app: express.Application, config: Config) {
         authApiBaseUrl: config.authorizationApi,
         dbPool,
         externalUrl: config.externalUrl,
-        appBasePath: baseUrl
+        appBasePath: baseUrl,
+        jwtSecret: config.jwtSecret,
+        agentManagerUrl: config.agentManagerUrl,
+        systemUserId: config.userId,
+        agentManagerControlSecret: config.agentManagerControlSecret
     });
 
     const skipAuth = config.skipAuth === true ? true : false;
@@ -126,6 +158,22 @@ export default function buildApp(app: express.Application, config: Config) {
     );
 
     console.log(`SkipAuth: ${skipAuth}`);
+
+    // First, so they cover every response and request: see
+    // createEarlyRejectionMiddleware and createRequestTimeoutMiddleware.
+    app.use(
+        createEarlyRejectionMiddleware({
+            lingerSeconds: config.earlyRejectionLingerSeconds ?? 5,
+            maxDiscardBytes:
+                config.earlyRejectionMaxDiscardBytes ?? 16 * 1024 * 1024
+        })
+    );
+    app.use(
+        createRequestTimeoutMiddleware(
+            config.requestTimeout ?? 300,
+            config.requestTimeoutPerPathJson
+        )
+    );
 
     // Log everything
     app.use(require("morgan")("combined"));
@@ -178,7 +226,7 @@ export default function buildApp(app: express.Application, config: Config) {
         authenticator,
         defaultCacheControl: config.defaultCacheControl,
         routes,
-        proxyTimeout,
+        proxyTimeoutMs: proxyTimeout,
         websocketHandshakeTimeout: config.websocketHandshakeTimeout,
         externalUrl: config.externalUrl,
         authClient: authDecisionClient

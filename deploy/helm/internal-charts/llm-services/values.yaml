@@ -1,0 +1,90 @@
+global: {}
+
+image:
+  name: magda-llm-services
+  tag: ""
+  # -- Empty uses `global.image.pullPolicy`, then `IfNotPresent`.
+  pullPolicy: ""
+replicas: 1
+# The served models, and so the deployment-wide model allowlist, are
+# global.llmServices.defaultModel and global.llmServices.additionalModels.
+
+# External LiteLLM-compatible backend. Leave empty when the bundled LiteLLM
+# subchart is enabled. When bundled LiteLLM is disabled all three fields are
+# required, and the operator must ensure every served model alias exists on the
+# external backend.
+backend:
+  url: ""
+  masterKeySecret:
+    name: ""
+    key: ""
+
+# Optional bundled static LiteLLM router. Child values not repeated here use the
+# defaults from the litellm chart.
+litellm:
+  enabled: true
+
+# Usage metering (#3838). Approximate token volume for soft limits, not billing.
+# -- How long, in seconds, a caller's `llm/access/invoke` decision is cached
+# (0 to 30; 0 disables the cache). This is the delay before a revoked grant
+# stops working. Profile changes apply at once.
+decisionCacheSeconds: 30
+
+# Before forwarding a request to a bundled LiteLLM route with
+# `providerParams.api_base`, LLM Services checks that the model server accepts
+# a TCP connection, and if it doesn't, answers at once that the model service is
+# unavailable (#4027). Without the check, LiteLLM retries an unreachable server
+# for minutes and ends with a generic error.
+providerCheck:
+  # -- Check the model servers. Off, every request goes to LiteLLM.
+  enabled: true
+  # -- How long, in seconds, a connection attempt may take (1 to 60).
+  connectTimeoutSeconds: 3
+  # -- How long, in seconds, a successful check is trusted (0 to 3600; 0 checks
+  # every request). For this long after the server stops, requests still take
+  # LiteLLM's slow failure.
+  reachableCacheSeconds: 5
+  # -- How long, in seconds, a failed check is trusted (0 to 3600; 0 checks
+  # every request). For this long after the server is back, requests are still
+  # answered that it is unavailable.
+  unreachableCacheSeconds: 5
+
+noAccessHelp:
+  # -- Optional help for users with no eligible model profile in the Agent
+  # Workspace or My Usage. Replaces the default help text, "Please contact
+  # system admin for access." Plain text, at most 1000 characters.
+  text: ""
+  # -- Optional absolute `http` or `https` link shown with that message, e.g.
+  # an access request form.
+  url: ""
+
+usage:
+  # -- IANA time zone of the usage ledger's days, ISO weeks and months. A
+  # request counts for the local date it started. Don't change it on a live
+  # deployment without a plan: existing dates aren't reinterpreted.
+  timeZone: Australia/Sydney
+  estimate:
+    # -- Provisional bytes-per-token policy for soft budget control, not a
+    # measured tokenizer or billing value. Used for both request and visible
+    # text/tool output bytes. With visible output, no extra allowance is added.
+    # Otherwise outputTokens (or its per-model override) is the fallback.
+    # Estimate = visible + ceil((input + fallbackIfNoVisibleOutput) * factor).
+    # Valid final usage is measured unchanged; non-2xx answers cost nothing.
+    bytesPerToken: 5
+    # -- Provisional fallback tokens only when no visible output was observed.
+    outputTokens: 4096
+    # -- Provisional factor (0 to 1) on input plus fallback for incomplete attempts.
+    # Visible output is never discounted. Normally completed responses use 1.
+    incompleteFactor: 0.25
+    # -- Optional per-model-alias override of `outputTokens`, e.g. `{"my-alias": 8192}`.
+    outputTokensByModel: {}
+  observer:
+    # -- Largest server-sent event, in bytes, the usage observer buffers. A larger
+    # event is skipped for metering (still forwarded unchanged).
+    maxEventBytes: 65536
+    # -- Largest non-streaming JSON response, in bytes, the observer buffers.
+    maxJsonBytes: 1048576
+
+resources:
+  requests: {cpu: 50m, memory: 64Mi}
+  limits: {cpu: 500m, memory: 256Mi}

@@ -1,0 +1,187 @@
+# -- Global values are owned and defaulted by the parent `magda-core` chart.
+# This chart requires `global.externalUrl`, `global.defaultAdminUserId`,
+# `global.defaultDatasetBucket`, `global.llmServices` (the models) and
+# `global.image` from its parent and fails rendering when a required value is
+# absent.
+global: {}
+
+manager:
+  image:
+    name: magda-agent-manager
+    tag: ""
+    # -- Empty uses `global.image.pullPolicy`, then `IfNotPresent`.
+    pullPolicy: ""
+  # -- Must remain one because lifecycle reconciliation is single-writer.
+  replicas: 1
+  resources:
+    requests: {cpu: 50m, memory: 96Mi}
+    limits: {cpu: 500m, memory: 384Mi}
+
+runtime:
+  image:
+    name: magda-agent-runtime
+    tag: ""
+    # -- Empty uses `global.image.pullPolicy`, then `IfNotPresent`. Warm
+    # Sandboxes keep the image they started with; see the deployment guide's
+    # operational notes.
+    pullPolicy: ""
+  dshVersion: 0.2.1-alpha.1
+  storage:
+    # -- Default per-user PVC capacity. Existing PVCs are not resized automatically.
+    size: 10Gi
+    storageClassName: ""
+  # Per-Workspace container resources. Scheduling reserves only `requests`;
+  # `limits` is a cap, and memory above it is OOM-killed. Each LibreOffice Kit
+  # render, conversion or recalculation peaks at about 1.2 GiB, so keep the
+  # memory limit at 2560Mi or higher.
+  resources:
+    requests: {cpu: 100m, memory: 384Mi, ephemeral-storage: 256Mi}
+    limits: {cpu: "1", memory: 2560Mi, ephemeral-storage: 1Gi}
+  # -- (list) `/etc/hosts` entries for Workspace Pods (`hostAliases`), e.g. the
+  # site's hostname mapped to the ingress controller Service's ClusterIP, so
+  # Workspaces reach the site inside the cluster. A running Workspace keeps the
+  # entries it started with until it is suspended and resumed.
+  hostAliases: []
+  # -- (list) Private-range destinations (CIDRs) Workspaces may reach, on
+  # `externalPrivatePorts`: e.g. the ingress controller Service's ClusterIP
+  # (/32) used in `hostAliases`, or an internal package mirror. The broad public
+  # egress rule excludes private ranges.
+  externalPrivateCidrs: []
+  # -- TCP ports allowed to every `externalPrivateCidrs` entry.
+  externalPrivatePorts: [80, 443]
+  # -- (list) Destinations excluded from the broad public egress rule, which
+  # otherwise allows any address outside the private ranges: e.g. a public
+  # control-plane endpoint (/32), the nodes' own addresses or an internal network
+  # that uses public-range addresses. Don't add the Service ClusterIP range.
+  deniedCidrs: []
+  trustedCaSecret:
+    # -- Secret in the Sandbox namespace holding a CA certificate that the
+    # Workspace's Node processes (DSH, `mgd`) trust besides the public CAs, for a
+    # site whose certificate isn't publicly trusted. Empty: none.
+    name: ""
+    # -- Key of the PEM CA certificate in that Secret.
+    key: ca.crt
+  r:
+    # -- CRAN-like repository for on-demand R packages in Workspaces. Empty uses
+    # the runtime image's default: a dated snapshot of Posit Package Manager's
+    # portable Linux binaries (packagemanager.posit.co). For restricted egress,
+    # use an internal mirror; one that serves Linux binaries keeps installs
+    # fast, while a source-only mirror compiles each package and is much slower.
+    # Existing R libraries keep the repository they were created with.
+    repositoryUrl: ""
+  python:
+    # -- Mirror of python-build-standalone releases for on-demand Python
+    # interpreters in Workspaces (uv's UV_PYTHON_INSTALL_MIRROR): a base URL
+    # under which `<build>/<file>` are the release assets, as on
+    # https://github.com/astral-sh/python-build-standalone/releases/download.
+    # Empty downloads from releases.astral.sh, falling back to github.com. For
+    # restricted egress, mirror the builds of the runtime image's uv version;
+    # uv still verifies each download's SHA-256.
+    interpreterMirrorUrl: ""
+
+# runc is intended for trusted local development. Use gvisor or kata for
+# production after qualifying the selected RuntimeClass on the target cluster.
+warmPool:
+  type: gvisor
+  size: 2
+runtimeClasses:
+  gvisor: gvisor
+  kata: kata
+
+sandboxNamespace:
+  create: true
+  annotations:
+    helm.sh/resource-policy: keep
+  labels: {}
+
+managedApiKeyNamePrefix: magda-agent-workspace
+controlPlaneSecret:
+  # Create a stable release-owned secret when true. Set false to reference an
+  # existing operator-managed secret.
+  create: true
+  name: magda-agent-control
+  key: token
+runtimePrefix: /v0/runtime
+magdaApiUrl: ""
+llmApiUrl: ""
+registryApiUrl: http://registry-api/v0
+storageApiUrl: http://storage-api/v0
+tenantId: 0
+skillArchive:
+  maxCompressedBytes: 8388608
+  maxUncompressedBytes: 33554432
+  maxEntries: 256
+  maxPathLength: 240
+  maxNestingDepth: 8
+  maxMarkdownBytes: 1048576
+hardDeleteSeconds: 28800
+idleSuspendSeconds: 1800
+reconcileIntervalSeconds: 30
+# -- Largest buffered request body, in bytes, the Manager accepts for a
+# Workspace's runtime; a larger one is answered with 413. The Manager buffers
+# these requests in memory. Attachment uploads are streamed instead, up to
+# `global.agentWorkspace.maxUploadBytes`.
+runtimeMaxBodyBytes: 16777216
+# -- How long, in seconds, the Manager waits for a Workspace's runtime to send
+# anything (a response, or more of one) before it ends the request and answers
+# 504. Some runtime commands answer only when their work is done: the Compact
+# command (`/compact`) waits for the model to write the summary, which takes
+# minutes on a slow local model. An SSE stream is exempt once it has started.
+runtimeIdleTimeoutSeconds: 1800
+# -- How long, in seconds, a slash command (e.g. `/compact`) may wait for the
+# Workspace's runtime before the Manager starts its answer and sends a space
+# at this interval until the runtime answers (#4034). A proxy in front of the
+# site that ends requests sending nothing (often after 30 to 100 seconds)
+# then doesn't cut the command off. Keep it well below the shortest such
+# timeout on the path.
+runtimeCommandKeepaliveSeconds: 15
+# The Workspace's model: one of the models LLM Services serves
+# (global.llmServices.defaultModel or additionalModels), selected by alias.
+# What the model can do (its limits and reasoning levels) comes only from that
+# entry; only the efforts can be chosen here. Running Workspaces pick up a
+# change the next time they're resumed.
+model:
+  # -- Alias of the Workspace's model. Empty: the default model
+  # (`global.llmServices.defaultModel`).
+  alias: ""
+  # -- (string) The model's reasoning effort for the Workspace's main turns: a
+  # level the model declares. Empty or unset (`null`): the model entry's
+  # `reasoningEffort`.
+  # @default -- `null` (the model entry's)
+  reasoningEffort: null
+  # -- (string) The model's reasoning effort for the Workspace's session
+  # titles and context compaction: a level the model declares. Empty: the
+  # model entry's `reasoningEffort`. Unset (`null`): the model entry's
+  # `auxiliaryReasoningEffort` if set, else the Workspace's main-turn effort.
+  # Must be empty or unset when the Workspace's main-turn effort is the
+  # provider's default.
+  # @default -- `null` (the model entry's, else the main-turn effort)
+  auxiliaryReasoningEffort: null
+# ServiceAccount used by Agent Manager in the Magda release namespace. Sandbox
+# Pods use a separate installation-scoped, no-RBAC ServiceAccount created in the
+# Sandbox namespace; its name is generated to avoid shared-namespace collisions.
+serviceAccount:
+  name: magda-agent-manager
+
+kasValidation:
+  enabled: true
+  image:
+    repository: alpine/k8s
+    tag: 1.31.5
+    pullPolicy: IfNotPresent
+
+# The ingress controller's Pods, which the Workspace NetworkPolicy lets Sandboxes
+# reach on TCP 80/443: a Workspace calls Magda through `global.externalUrl`, and
+# kube-proxy sends that traffic straight to these Pods. The defaults select the
+# F5 NGINX Ingress Controller installed by its Helm chart (`nginx-stable/nginx-ingress`)
+# in namespace `nginx-ingress`, whatever its release name. For community ingress-nginx,
+# use namespace `ingress-nginx` and `podLabels: {app.kubernetes.io/component: controller}`.
+# If these don't match the Pods' labels (`kubectl -n <namespace> get pods --show-labels`),
+# every Workspace request to Magda times out.
+ingressController:
+  # -- Namespace of the ingress controller's Pods.
+  namespace: nginx-ingress
+  # -- (object) Labels that select the ingress controller's Pods. Set, they replace the
+  # default rather than adding to it.
+  # @default -- `{app.kubernetes.io/name: nginx-ingress}`, the F5 chart's Pod label
+  podLabels: {}

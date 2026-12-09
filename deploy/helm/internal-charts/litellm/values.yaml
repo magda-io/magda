@@ -1,0 +1,41 @@
+global: {}
+
+image:
+  # -- Magda's copy of the upstream LiteLLM image (`ghcr.io/berriai/litellm`,
+  # same tag and digest), so a deployment doesn't depend on the upstream
+  # registry.
+  repository: ghcr.io/magda-io
+  name: litellm
+  # -- 1.111.1 sends Claude models that use adaptive thinking (e.g. Opus 5.5
+  # on AWS Bedrock) the thinking setting they accept, so their reasoning
+  # efforts work; 1.83.14 sent one they reject (#3979). Like 1.83.14, it ends
+  # the first streams after a LiteLLM start with `response.completed` and
+  # usage, which 1.81.12 didn't (#3945).
+  tag: v1.111.1
+  pullPolicy: IfNotPresent
+# The models (one route each: alias, provider model, reasoning effort and any
+# extra route parameters, `providerParams`) come only from
+# global.llmServices.defaultModel and additionalModels, so LiteLLM, LLM Services
+# and the Agent Workspace can't disagree. Every route uses the one provider
+# Secret below.
+providerSecret:
+  # -- Provider API-key Secret name. Leave name and key empty for providers that do not need a key.
+  name: litellm-provider
+  # -- Provider API-key Secret key. Leave name and key empty for providers that do not need a key.
+  key: api-key
+masterKeySecret:
+  # Create and retain a stable release-owned master key. Set false to reference
+  # an existing operator-managed secret.
+  create: true
+  name: magda-litellm-master-key
+  key: master-key
+service:
+  name: litellm
+  port: 4000
+# LiteLLM uses about 0.9-1 GB at idle, and little more under load (it
+# plateaued about 30 MiB higher at 16 concurrent 3 MB image requests). The
+# request reserves its real use; the limit leaves about 0.5 GiB of headroom.
+# At a 1Gi limit it was OOM-killed on a request carrying an image (#4004).
+resources:
+  requests: {cpu: 100m, memory: 1Gi}
+  limits: {cpu: "1", memory: 1536Mi}

@@ -33,6 +33,8 @@ export type PublicUser = Partial<
         roles?: Role[];
         permissions?: Permission[];
         managingOrgUnitIds?: string[];
+        // the user's org unit and all its ancestors (#3838 LLM profile audience)
+        orgUnitAncestorIds?: string[];
         orgUnit?: OrgUnit;
     };
 
@@ -76,6 +78,10 @@ export interface APIKeyRecord {
     expiry_time?: Date;
     last_successful_attempt_time?: Date;
     last_failed_attempt_time?: Date;
+    /** Human-readable operational name. */
+    name?: string;
+    /** True only for credentials managed by a trusted Magda service. */
+    system_managed?: boolean;
 }
 export interface Role {
     id: string;
