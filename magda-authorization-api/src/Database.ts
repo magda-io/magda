@@ -805,6 +805,68 @@ export default class Database {
         }
     }
 
+    /**
+     * The org unit details of a user in org unit `orgUnitId` (or in none), as policy decisions use them:
+     * - `orgUnit`: the org unit, with its `left` / `right`;
+     * - `managingOrgUnitIds`: the org unit and every org unit below it;
+     * - `orgUnitAncestorIds`: the org unit and every org unit above it. LLM access profiles use them for
+     *   the "audience" meaning of org unit constrained invoke permissions (#3838,
+     *   `magda-opa/policies/llm/access/allow.rego`).
+     *
+     * @param {string} orgUnitId
+     * @param {pg.PoolClient} [client] read with this client (e.g. in a transaction that holds the org unit
+     * tree lock) instead of the pool
+     */
+    async getUserOrgUnitDetails(
+        orgUnitId: string,
+        client: pg.PoolClient = null
+    ): Promise<
+        Pick<User, "orgUnit" | "managingOrgUnitIds" | "orgUnitAncestorIds">
+    > {
+        if (!isUuid(orgUnitId)) {
+            return {
+                orgUnit: null,
+                managingOrgUnitIds: [],
+                orgUnitAncestorIds: []
+            };
+        }
+        return {
+            orgUnit: (
+                await this.orgQueryer.getNodeById(
+                    orgUnitId,
+                    [
+                        "id",
+                        "name",
+                        "description",
+                        "left",
+                        "right",
+                        "create_by",
+                        "create_time",
+                        "edit_by",
+                        "edit_time"
+                    ],
+                    client
+                )
+            ).valueOr(null),
+            managingOrgUnitIds: (
+                await this.orgQueryer.getAllChildren(
+                    orgUnitId,
+                    true,
+                    ["id"],
+                    client
+                )
+            ).map((item) => item.id),
+            orgUnitAncestorIds: (
+                await this.orgQueryer.getAllParents(
+                    orgUnitId,
+                    true,
+                    ["id"],
+                    client
+                )
+            ).map((item) => item.id)
+        };
+    }
+
     async getCurrentUserInfo(req: any, jwtSecret: string): Promise<User> {
         const userId = getUserId(req, jwtSecret).valueOr(null);
 
@@ -818,38 +880,7 @@ export default class Database {
         }
         user.roles = await this.getUserRoles(userId);
         user.permissions = await this.getUserPermissions(userId);
-        if (!isUuid(user.orgUnitId)) {
-            user.managingOrgUnitIds = [];
-            user.orgUnitAncestorIds = [];
-            user.orgUnit = null;
-        } else {
-            user.orgUnit = (
-                await this.orgQueryer.getNodeById(user.orgUnitId, [
-                    "id",
-                    "name",
-                    "description",
-                    "left",
-                    "right",
-                    "create_by",
-                    "create_time",
-                    "edit_by",
-                    "edit_time"
-                ])
-            ).valueOr(null);
-            user.managingOrgUnitIds = (
-                await this.orgQueryer.getAllChildren(user.orgUnitId, true, [
-                    "id"
-                ])
-            ).map((item) => item.id);
-            // the user's org unit and its ancestors: LLM access profiles use
-            // them for the "audience" meaning of org unit constrained invoke
-            // permissions (#3838, `magda-opa/policies/llm/access/allow.rego`)
-            user.orgUnitAncestorIds = (
-                await this.orgQueryer.getAllParents(user.orgUnitId, true, [
-                    "id"
-                ])
-            ).map((item) => item.id);
-        }
+        Object.assign(user, await this.getUserOrgUnitDetails(user.orgUnitId));
         return user;
     }
 

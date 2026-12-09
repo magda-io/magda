@@ -13,21 +13,28 @@ import {
 import { requireObjectPermission } from "../recordAuthMiddlewares.js";
 import ServerError from "magda-typescript-common/src/ServerError.js";
 import isUuid from "magda-typescript-common/src/util/isUuid.js";
-import AuthDecision, {
-    isTrueEquivalent
-} from "magda-typescript-common/src/opa/AuthDecision.js";
+import { isTrueEquivalent } from "magda-typescript-common/src/opa/AuthDecision.js";
 import { getUserId } from "magda-typescript-common/src/session/GetUserId.js";
-import { sqls } from "sql-syntax";
+import { User } from "magda-typescript-common/src/authorization-api/model.js";
+import {
+    evaluateFullDecision,
+    resourceUriOfOperation,
+    setDecisionUser
+} from "../policyDecision.js";
 
 export interface ApiRouterOptions {
     database: Database;
     authDecisionClient: AuthDecisionQueryClient;
     /**
-     * Identifies the user deleting an org unit: an org unit constrained delete is checked against
-     * their current org unit, read and locked in the delete transaction, and their id is logged
-     * with the deletion. Without it, org unit constrained deletes are refused.
+     * Identifies the user making a request: org unit deletion loads the user, makes its own policy
+     * decisions, and logs the user's id.
      */
-    jwtSecret?: string;
+    jwtSecret: string;
+    /**
+     * OPA's base URL (ending with `/`): org unit deletion makes its policy decisions in process, with
+     * OPA, while it holds the org unit tree lock (see `deleteOrgUnit`).
+     */
+    opaUrl: string;
     /**
      * How long (ms) a delete transaction waits for a lock, e.g. while another org unit change holds
      * the tree lock, before the request fails with 503. Default: 10000.
@@ -37,21 +44,14 @@ export interface ApiRouterOptions {
 
 const DELETE_OPERATION = "authObject/orgUnit/delete";
 
-// How many times an org unit constrained delete makes its policy decision again when the org unit tree
-// changed between the decision and the delete transaction's locks (see the `DELETE /:nodeId` route).
-const CONSTRAINED_DELETE_ATTEMPTS = 3;
-
-/**
- * The policy's conditions for an org unit constrained delete were met before the delete transaction took
- * its locks, but not on the locked tree: the tree changed in between.
- */
-class StaleDeleteDecisionError extends Error {}
+type DeleteGrant = "unconstrained" | "orgUnitConstrained";
 
 export default function createOrgUnitApiRouter(options: ApiRouterOptions) {
     const database = options.database;
     const orgQueryer = database.getOrgQueryer();
     const authDecisionClient = options.authDecisionClient;
     const jwtSecret = options.jwtSecret;
+    const opaUrl = options.opaUrl;
     const deleteLockTimeoutMs =
         Number.isInteger(options.deleteLockTimeoutMs) &&
         options.deleteLockTimeoutMs > 0
@@ -117,6 +117,8 @@ export default function createOrgUnitApiRouter(options: ApiRouterOptions) {
         parent: Record<string, any> | null;
         /** ids of all deleted org units (a sub tree deletion deletes more than one) */
         deletedIds: string[];
+        /** the grant that allowed the deletion */
+        grant: DeleteGrant;
     };
 
     /**
@@ -125,18 +127,15 @@ export default function createOrgUnitApiRouter(options: ApiRouterOptions) {
     function logOrgUnitDeletion(
         req: Request,
         deleted: DeletedOrgUnit,
-        grant: "unconstrained" | "orgUnitConstrained",
         subTree: boolean
     ) {
-        const actorId = jwtSecret
-            ? getUserId(req, jwtSecret).valueOr(null)
-            : null;
+        const actorId = getUserId(req, jwtSecret).valueOr(null);
         console.log(
             JSON.stringify({
                 event: "orgUnitDeleted",
                 time: new Date().toISOString(),
                 actorId,
-                grant,
+                grant: deleted.grant,
                 subTree,
                 orgUnitId: deleted.node.id,
                 orgUnitName: deleted.node.name,
@@ -196,82 +195,62 @@ export default function createOrgUnitApiRouter(options: ApiRouterOptions) {
     }
 
     /**
-     * Delete one org unit. Whatever the grant, it must be a leaf (no org units below it) with no users
-     * assigned, and not the root. With an org unit constrained grant (`constrained` set), it must also be
-     * strictly below the user's own org unit, and meet the conditions of the policy's partial decision.
+     * Delete one org unit, as the user `userInfo` (from `Database.getCurrentUserInfo`, loaded before the
+     * transaction). The policy must allow it, and whatever the grant, it must be a leaf (no org units
+     * below it) with no users assigned, and not the root.
      *
-     * All of these are checked in the delete transaction, with `client` only, after the locks:
+     * Everything is decided in the delete transaction, with `client` only, after the locks:
      * - the tree lock stops concurrent hierarchy changes (moves, new child org units, other deletions);
-     * - with a constrained grant, the user's own record is locked (`FOR SHARE`) before their org unit is
-     *   read, so it can't change until the deletion commits. It's locked before the org unit's row: a
-     *   concurrent update of the user's org unit locks the user's record and then the org unit's row, so
-     *   the same order can't deadlock with it;
+     * - the user's own record is locked (`FOR SHARE`) and their org unit read, so it can't change until
+     *   the deletion commits; their org unit details (bounds, managed org units) are then read from the
+     *   locked tree. The record is locked before the org unit's row: a concurrent update of the user's
+     *   org unit locks the user's record and then the org unit's row, so the same order can't deadlock;
      * - the org unit's row lock stops users being assigned to it: an assignment waits, then fails, as the
      *   org unit is gone.
-     * The policy decision is made before the transaction, as a partial decision with the org unit unknown
-     * (see the route). Here its conditions on the org unit are applied, as SQL, to the locked row, and the
-     * constrained scope is checked against the locked tree. When the scope holds but the conditions don't,
-     * the tree changed since the decision: `StaleDeleteDecisionError` asks the route to decide again.
+     * The policy decisions are full decisions on this current data, made in process with OPA
+     * (`evaluateFullDecision`), which needs no database connection. A decision through the decision
+     * endpoint would need a second pool connection to load the user, and requests waiting for this
+     * transaction's locks can hold all of them.
      */
     function deleteOrgUnit(
+        req: Request,
         nodeId: string,
-        constrained: { actorId: string; decision: AuthDecision } | null
+        userInfo: User
     ): Promise<DeletedOrgUnit> {
-        const actorId = constrained?.actorId ?? null;
         return runDeleteTransaction(async (client) => {
-            let actorOrgUnitId: string | null = null;
-            if (constrained) {
-                if (!actorId) {
-                    throw new ServerError(
-                        constrainedDeleteForbiddenMessage,
-                        403
-                    );
-                }
+            if (isUuid(userInfo?.id)) {
                 const result = await client.query(
                     `SELECT "orgUnitId" FROM "users" WHERE "id" = $1 FOR SHARE`,
-                    [actorId]
+                    [userInfo.id]
                 );
-                actorOrgUnitId = result?.rows?.[0]?.orgUnitId ?? null;
-                if (!actorOrgUnitId) {
-                    throw new ServerError(
-                        constrainedDeleteForbiddenMessage,
-                        403
-                    );
-                }
+                userInfo.orgUnitId = result?.rows?.[0]?.orgUnitId ?? null;
             }
+            Object.assign(
+                userInfo,
+                await database.getUserOrgUnitDetails(userInfo.orgUnitId, client)
+            );
             const node = await orgQueryer.lockNodeWithinTx(client, nodeId);
-            if (actorOrgUnitId) {
-                const actorOrgUnit = (
-                    await orgQueryer.getNodeById(
-                        actorOrgUnitId,
-                        ["id", "left", "right"],
-                        client
-                    )
-                ).valueOr(null);
-                if (
-                    !actorOrgUnit ||
-                    !(
-                        node.left > actorOrgUnit.left &&
-                        node.right < actorOrgUnit.right
-                    )
-                ) {
-                    throw new ServerError(
-                        constrainedDeleteForbiddenMessage,
-                        403
-                    );
-                }
-                // The policy decides too: its conditions on the org unit (from the partial decision
-                // made before this transaction) must hold for the locked row.
-                const policyConditions = constrained.decision.toSql({
-                    prefixes: ["input.authObject.orgUnit"]
-                });
-                const allowed = await client.query(
-                    ...sqls`SELECT 1 FROM "org_units" WHERE "id" = ${nodeId} AND ${policyConditions}`.toQuery()
-                );
-                if (!allowed?.rows?.length) {
-                    throw new StaleDeleteDecisionError();
-                }
+
+            const decisionInput: Record<string, any> = {
+                operationUri: DELETE_OPERATION,
+                resourceUri: resourceUriOfOperation(DELETE_OPERATION)
+            };
+            setDecisionUser(decisionInput, userInfo, req, jwtSecret);
+            // Which grant applies: without the org unit, only an unconstrained grant can allow it.
+            let grant: DeleteGrant;
+            if (await evaluateFullDecision(opaUrl, decisionInput)) {
+                grant = "unconstrained";
+            } else if (
+                await evaluateFullDecision(opaUrl, {
+                    ...decisionInput,
+                    authObject: { orgUnit: node }
+                })
+            ) {
+                grant = "orgUnitConstrained";
+            } else {
+                throw new ServerError(constrainedDeleteForbiddenMessage, 403);
             }
+
             if (node.left === 1) {
                 throw new ServerError(
                     `Cannot delete org unit "${node.name}" (${nodeId}): it's the root of the org unit tree.`,
@@ -297,7 +276,7 @@ export default function createOrgUnitApiRouter(options: ApiRouterOptions) {
                 )
             ).valueOr(null);
             await orgQueryer.deleteNodeWithinTx(client, nodeId);
-            return { node, parent, deletedIds: [nodeId] };
+            return { node, parent, deletedIds: [nodeId], grant };
         });
     }
 
@@ -323,7 +302,12 @@ export default function createOrgUnitApiRouter(options: ApiRouterOptions) {
                 )
             ).valueOr(null);
             await orgQueryer.deleteSubTreeWithinTx(client, nodeId, true);
-            return { node, parent, deletedIds: ids };
+            return {
+                node,
+                parent,
+                deletedIds: ids,
+                grant: "unconstrained" as DeleteGrant
+            };
         });
     }
 
@@ -926,7 +910,7 @@ export default function createOrgUnitApiRouter(options: ApiRouterOptions) {
                     );
                 }
                 const deleted = await deleteOrgUnitSubTree(nodeId);
-                logOrgUnitDeletion(req, deleted, "unconstrained", true);
+                logOrgUnitDeletion(req, deleted, true);
                 res.status(200).json({
                     result: "SUCCESS"
                 });
@@ -976,86 +960,35 @@ export default function createOrgUnitApiRouter(options: ApiRouterOptions) {
                     400
                 );
             }
-            const jwtToken = req.get("X-Magda-Session");
-            // Policy decisions are made here, before the delete transaction: see `runDeleteTransaction`.
-            // Which grant applies: decide with the org unit unknown.
-            // - unconditional true: a permission with no constraint;
-            // - unconditional false: no delete permission that could apply to any org unit;
-            // - conditional: an org unit constrained permission, decided on the org unit below.
+            // Refuse a user with no delete permission that could apply to any org unit before taking
+            // any lock: decide with the org unit unknown. The decisions that allow the deletion are made
+            // in the delete transaction (see `deleteOrgUnit`).
             const decision = await authDecisionClient.getAuthDecision(
                 {
                     operationUri: DELETE_OPERATION,
                     unknowns: ["input.authObject.orgUnit"]
                 },
-                jwtToken
+                req.get("X-Magda-Session")
             );
-            if (decision?.hasResidualRules === false) {
-                if (!isTrueEquivalent(decision?.result)) {
-                    throw new ServerError(
-                        "you are not permitted to perform `authObject/orgUnit/delete`.",
-                        403
-                    );
-                }
-                const deleted = await deleteOrgUnit(nodeId, null);
-                logOrgUnitDeletion(req, deleted, "unconstrained", false);
-            } else {
-                // The constrained scope is checked against the user's current org unit, read in the
-                // delete transaction: it needs the user's id.
-                const actorId = jwtSecret
-                    ? getUserId(req, jwtSecret).valueOr(null)
-                    : null;
-                if (!actorId) {
-                    throw new ServerError(
-                        constrainedDeleteForbiddenMessage,
-                        403
-                    );
-                }
-                // The decision's conditions on the org unit use the bounds the org unit tree had when it
-                // was made. If the tree changed before the delete transaction locked it, the conditions
-                // may not hold on the locked tree although the user's scope does: decide again.
-                let currentDecision = decision;
-                let deleted: DeletedOrgUnit;
-                for (let attempt = 1; ; attempt++) {
-                    try {
-                        deleted = await deleteOrgUnit(nodeId, {
-                            actorId,
-                            decision: currentDecision
-                        });
-                        break;
-                    } catch (e) {
-                        if (!(e instanceof StaleDeleteDecisionError)) {
-                            throw e;
-                        }
-                        if (attempt >= CONSTRAINED_DELETE_ATTEMPTS) {
-                            throw new ServerError(
-                                constrainedDeleteForbiddenMessage,
-                                403
-                            );
-                        }
-                    }
-                    currentDecision = await authDecisionClient.getAuthDecision(
-                        {
-                            operationUri: DELETE_OPERATION,
-                            unknowns: ["input.authObject.orgUnit"]
-                        },
-                        jwtToken
-                    );
-                    if (currentDecision?.hasResidualRules !== true) {
-                        // the user's grants changed meanwhile
-                        if (!isTrueEquivalent(currentDecision?.result)) {
-                            throw new ServerError(
-                                "you are not permitted to perform `authObject/orgUnit/delete`.",
-                                403
-                            );
-                        }
-                        throw new ServerError(
-                            "Your permissions changed while deleting the org unit. Try again.",
-                            409
-                        );
-                    }
-                }
-                logOrgUnitDeletion(req, deleted, "orgUnitConstrained", false);
+            if (
+                decision?.hasResidualRules === false &&
+                !isTrueEquivalent(decision?.result)
+            ) {
+                throw new ServerError(
+                    "you are not permitted to perform `authObject/orgUnit/delete`.",
+                    403
+                );
             }
+            // The user's profile, roles and permissions, as the decision endpoint loads them; their org
+            // unit details are read again in the delete transaction.
+            let userInfo: User;
+            try {
+                userInfo = await database.getCurrentUserInfo(req, jwtSecret);
+            } catch (e) {
+                userInfo = await database.getDefaultAnonymousUserInfo();
+            }
+            const deleted = await deleteOrgUnit(req, nodeId, userInfo);
+            logOrgUnitDeletion(req, deleted, false);
             res.status(200).json(true);
         } catch (e) {
             respondWithError("DELETE /public/orgunits/:nodeId", res, e);

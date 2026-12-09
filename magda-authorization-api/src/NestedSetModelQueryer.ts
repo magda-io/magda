@@ -282,7 +282,7 @@ class NestedSetModelQueryer {
         parentNodeId: string,
         includeMyself: boolean = false,
         fields: string[] = null,
-        client: pg.Client = null,
+        client: pg.Client | pg.PoolClient = null,
         authDecision: AuthDecision = UnconditionalTrueDecision
     ): Promise<NodeRecord[]> {
         const authConditions = authDecision.toSql({
@@ -325,7 +325,7 @@ class NestedSetModelQueryer {
         childNodeId: string,
         includeMyself: boolean = false,
         fields: string[] = null,
-        client: pg.Client = null,
+        client: pg.Client | pg.PoolClient = null,
         authDecision: AuthDecision = UnconditionalTrueDecision
     ): Promise<NodeRecord[]> {
         const authConditions = authDecision.toSql({

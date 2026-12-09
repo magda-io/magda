@@ -432,7 +432,8 @@ export default function createApiRouter(options: ApiRouterOptions) {
         createOrgUnitApiRouter({
             database,
             authDecisionClient,
-            jwtSecret: options.jwtSecret
+            jwtSecret: options.jwtSecret,
+            opaUrl: options.opaUrl
         })
     );
 

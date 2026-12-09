@@ -12,6 +12,11 @@ import Database from "../../Database.js";
 import AuthDecisionQueryClient from "magda-typescript-common/src/opa/AuthDecisionQueryClient.js";
 import { isTrueEquivalent } from "magda-typescript-common/src/opa/AuthDecision.js";
 import buildJwt from "magda-typescript-common/src/session/buildJwt.js";
+import {
+    evaluateFullDecision,
+    resourceUriOfOperation,
+    setDecisionUser
+} from "../../policyDecision.js";
 import getTestDBConfig from "../getTestDBConfig.js";
 
 // #4010, #4017: org unit routes with an `authObject/orgUnit` permission that has an org unit
@@ -58,6 +63,7 @@ describe("Org unit API router: org unit constrained permissions (integration, re
     let orgQueryer: NestedSetModelQueryer;
     let app: express.Express;
     let authDecisionClient: AuthDecisionQueryClient;
+    let database: Database;
     // servers to close after the tests
     const servers: http.Server[] = [];
 
@@ -104,9 +110,28 @@ describe("Org unit API router: org unit constrained permissions (integration, re
         routerOptions: { deleteLockTimeoutMs?: number } = {}
     ) {
         const queryer = createQueryer(stackPool);
+        // the real `Database.getUserOrgUnitDetails`, on this stack's queryer
+        const getUserOrgUnitDetails = (
+            orgUnitId: string,
+            client?: pg.PoolClient
+        ) =>
+            Database.prototype.getUserOrgUnitDetails.call(
+                { orgQueryer: queryer },
+                orgUnitId,
+                client
+            );
         const database = ({
             getPool: () => stackPool,
             getOrgQueryer: () => queryer,
+            getUserOrgUnitDetails,
+            getDefaultAnonymousUserInfo: async () => ({
+                id: undefined as string,
+                displayName: "Anonymous",
+                roles: [] as any[],
+                permissions: [] as any[],
+                managingOrgUnitIds: [] as string[],
+                orgUnitAncestorIds: [] as string[]
+            }),
             // like Database.getCurrentUserInfo: the user's org unit is read from the
             // database for every decision, so it reflects moves made by earlier requests
             getCurrentUserInfo: async () => {
@@ -121,23 +146,7 @@ describe("Org unit API router: org unit constrained permissions (integration, re
                     roles: [] as any[],
                     permissions: userPermissions,
                     orgUnitId,
-                    orgUnit: orgUnitId
-                        ? (await queryer.getNodeById(orgUnitId)).valueOr(null)
-                        : null,
-                    managingOrgUnitIds: orgUnitId
-                        ? (
-                              await queryer.getAllChildren(orgUnitId, true, [
-                                  "id"
-                              ])
-                          ).map((item) => item.id)
-                        : [],
-                    orgUnitAncestorIds: orgUnitId
-                        ? (
-                              await queryer.getAllParents(orgUnitId, true, [
-                                  "id"
-                              ])
-                          ).map((item) => item.id)
-                        : []
+                    ...(await getUserOrgUnitDetails(orgUnitId))
                 };
             }
         } as unknown) as Database;
@@ -169,10 +178,16 @@ describe("Org unit API router: org unit constrained permissions (integration, re
                 database,
                 authDecisionClient: decisionClient,
                 jwtSecret: JWT_SECRET,
+                opaUrl,
                 ...routerOptions
             })
         );
-        return { app: stackApp, queryer, authDecisionClient: decisionClient };
+        return {
+            app: stackApp,
+            queryer,
+            database,
+            authDecisionClient: decisionClient
+        };
     }
 
     // org unit ids, by name; see `createTree`
@@ -217,6 +232,7 @@ describe("Org unit API router: org unit constrained permissions (integration, re
         app = stack.app;
         orgQueryer = stack.queryer;
         authDecisionClient = stack.authDecisionClient;
+        database = stack.database;
     });
 
     after(async () => {
@@ -961,7 +977,7 @@ describe("Org unit API router: org unit constrained permissions (integration, re
             await expectValidTree();
         });
 
-        it("the tree changes between the policy decision and the delete's locks: the delete decides again, and succeeds", async () => {
+        it("a tree change made while the delete waits for the tree lock: the delete decides on the changed tree, and succeeds", async () => {
             const client = await pool.connect();
             let res: request.Response;
             try {
@@ -969,11 +985,11 @@ describe("Org unit API router: org unit constrained permissions (integration, re
                 await client.query(
                     `LOCK TABLE "org_units" IN SHARE ROW EXCLUSIVE MODE`
                 );
-                // the delete makes its decision (with divisionA's current bounds), then waits for the lock
+                // the delete loads the user (with divisionA's current bounds), then waits for the lock
                 const deletion = request(app).delete(`/${ids.teamB}`).then();
                 await waitForLockWaiters(1, deletion);
                 // insert teamA2 under teamA, as NestedSetModelQueryer.insertNode does: teamB and the
-                // right bound of divisionA move by 2, so the decision's bounds are out of date
+                // right bound of divisionA move by 2, so the bounds loaded before the lock are out of date
                 const parent = await client.query(
                     `SELECT "right" FROM "org_units" WHERE "id" = $1`,
                     [ids.teamA]
@@ -1140,6 +1156,82 @@ describe("Org unit API router: org unit constrained permissions (integration, re
                 await smallPool.end();
             }
             expect(await exists(ids.teamB)).to.equal(true);
+        });
+    });
+
+    describe("in-process policy decisions (#4017)", () => {
+        it("agree with the decision endpoint's decisions for the same user and input", async () => {
+            const jwtToken = buildJwt(JWT_SECRET, USER_ID);
+            const req = ({
+                header: (name: string) =>
+                    name.toLowerCase() === "x-magda-session"
+                        ? jwtToken
+                        : undefined
+            } as unknown) as express.Request;
+            let compared = 0;
+            let allowed = 0;
+            for (const permissions of [
+                [orgUnitPermission(true)],
+                [orgUnitPermission(false)],
+                []
+            ]) {
+                userPermissions = permissions;
+                for (const id of Object.values(ids)) {
+                    const node = (await orgQueryer.getNodeById(id)).valueOr(
+                        null
+                    );
+                    for (const operationUri of [
+                        "authObject/orgUnit/delete",
+                        "authObject/orgUnit/update"
+                    ]) {
+                        for (const input of [
+                            {},
+                            { authObject: { orgUnit: node } }
+                        ]) {
+                            const endpointDecision = await authDecisionClient.getAuthDecision(
+                                { operationUri, unknowns: [], input },
+                                jwtToken
+                            );
+                            const decisionInput: Record<string, any> = {
+                                ...input,
+                                operationUri,
+                                resourceUri: resourceUriOfOperation(
+                                    operationUri
+                                )
+                            };
+                            setDecisionUser(
+                                decisionInput,
+                                await database.getCurrentUserInfo(
+                                    req,
+                                    JWT_SECRET
+                                ),
+                                req,
+                                JWT_SECRET
+                            );
+                            const inProcess = await evaluateFullDecision(
+                                opaUrl,
+                                decisionInput
+                            );
+                            expect(inProcess).to.equal(
+                                endpointDecision.hasResidualRules === false &&
+                                    isTrueEquivalent(endpointDecision.result),
+                                `${operationUri} on ${
+                                    node.name
+                                } with ${JSON.stringify(
+                                    permissions.map(
+                                        (p) => p.orgUnitOwnershipConstraint
+                                    )
+                                )} and record: ${!!(input as any).authObject}`
+                            );
+                            compared++;
+                            if (inProcess) allowed++;
+                        }
+                    }
+                }
+            }
+            // both allowed and refused decisions were compared
+            expect(compared).to.equal(3 * 7 * 2 * 2);
+            expect(allowed).to.be.above(0).and.below(compared);
         });
     });
 
