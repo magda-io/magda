@@ -107,7 +107,7 @@ describe("Org unit API router: org unit constrained permissions (integration, re
      */
     async function createStack(
         stackPool: pg.Pool,
-        routerOptions: { lockTimeoutMs?: number } = {}
+        routerOptions: { lockTimeoutMs?: number; opaUrl?: string } = {}
     ) {
         const queryer = createQueryer(stackPool);
         // the real `Database.getUserOrgUnitDetails`, on this stack's queryer
@@ -1637,6 +1637,170 @@ describe("Org unit API router: org unit constrained permissions (integration, re
                 client.release();
                 await smallPool.end();
             }
+        });
+    });
+
+    describe("in-process decisions through a controllable OPA (#4049)", () => {
+        /**
+         * An HTTP server in front of the real OPA, for the router's in-process decisions only (the decision
+         * endpoint, which makes the preliminary checks, still uses the real OPA). It records each decision's
+         * input, and answers 500 while `state.fail` is set.
+         */
+        async function createOpaProxy() {
+            const state = { fail: false, inputs: [] as any[] };
+            const server = http.createServer(async (req, res) => {
+                const chunks: Buffer[] = [];
+                for await (const chunk of req) chunks.push(chunk as Buffer);
+                const body = Buffer.concat(chunks).toString();
+                if (body) state.inputs.push(JSON.parse(body).input);
+                if (state.fail) {
+                    res.writeHead(500, { "Content-Type": "application/json" });
+                    res.end(
+                        JSON.stringify({
+                            code: "internal_error",
+                            message: "test: OPA failure"
+                        })
+                    );
+                    return;
+                }
+                const upstream = await fetch(
+                    new URL(req.url.replace(/^\//, ""), opaUrl),
+                    {
+                        method: req.method,
+                        headers: { "Content-Type": "application/json" },
+                        body: body || undefined
+                    }
+                );
+                res.writeHead(upstream.status, {
+                    "Content-Type":
+                        upstream.headers.get("content-type") ||
+                        "application/json"
+                });
+                res.end(await upstream.text());
+            });
+            await new Promise<void>((resolve) =>
+                server.listen(0, "127.0.0.1", () => resolve())
+            );
+            servers.push(server);
+            const { port } = server.address() as AddressInfo;
+            return { url: `http://127.0.0.1:${port}/`, state };
+        }
+
+        const treeSnapshot = async () =>
+            (
+                await pool.query(
+                    `SELECT "id", "name", "left", "right" FROM "org_units" ORDER BY "left"`
+                )
+            ).rows;
+
+        /**
+         * With OPA failing, `send` (a permitted tree change) answers 500, changes nothing, and leaves no
+         * connection, transaction or lock behind; with OPA back, the same change succeeds.
+         */
+        async function expectOpaFailureRollsBack(
+            send: (app: express.Express) => request.Test,
+            expectChanged: () => Promise<void>
+        ) {
+            const proxy = await createOpaProxy();
+            const smallPool = new pg.Pool({
+                ...dbConfig,
+                database: testDbName,
+                max: 3
+            });
+            try {
+                const stack = await createStack(smallPool, {
+                    opaUrl: proxy.url
+                });
+                const before = await treeSnapshot();
+                proxy.state.fail = true;
+                const res = await send(stack.app);
+                expect(res.status).to.equal(500);
+                // the decision inside the transaction was attempted
+                expect(proxy.state.inputs).to.have.length(1);
+                expect(await treeSnapshot()).to.deep.equal(before);
+                // the connection is back in the pool ...
+                expect(smallPool.idleCount).to.equal(smallPool.totalCount);
+                expect(smallPool.waitingCount).to.equal(0);
+                // ... with no transaction left open, and no lock on the tree
+                const open = await pool.query(
+                    `SELECT COUNT(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND state LIKE 'idle in transaction%'`
+                );
+                expect(open.rows[0].n).to.equal(0);
+                const locks = await pool.query(
+                    `SELECT COUNT(*)::int AS n FROM pg_locks WHERE relation = '"org_units"'::regclass AND pid <> pg_backend_pid()`
+                );
+                expect(locks.rows[0].n).to.equal(0);
+
+                proxy.state.fail = false;
+                expect((await send(stack.app)).status).to.equal(200);
+                await expectChanged();
+                await expectValidTree();
+            } finally {
+                await smallPool.end();
+            }
+        }
+
+        it("an OPA error during a move's decision: 500, nothing changes, nothing is left locked; the move then succeeds", async () => {
+            await expectOpaFailureRollsBack(
+                (stackApp) =>
+                    request(stackApp).put(`/${ids.teamA}/move/${ids.teamB}`),
+                async () => {
+                    expect(await parentNameOf(ids.teamA)).to.equal("teamB");
+                }
+            );
+        });
+
+        it("an OPA error during a delete's decision: 500, nothing changes, nothing is left locked; the delete then succeeds", async () => {
+            await expectOpaFailureRollsBack(
+                (stackApp) => request(stackApp).delete(`/${ids.teamA1}`),
+                async () => {
+                    expect(await exists(ids.teamA1)).to.equal(false);
+                }
+            );
+        });
+
+        it("every authorising decision includes the org unit; only a delete's log label is decided without it", async () => {
+            const proxy = await createOpaProxy();
+            const stack = await createStack(pool, { opaUrl: proxy.url });
+            // the decisions a request makes: [operation, id of the org unit in the input]
+            const decisionsOf = async (send: () => request.Test) => {
+                proxy.state.inputs = [];
+                expect((await send()).status).to.equal(200);
+                return proxy.state.inputs.map((input) => [
+                    input.operationUri,
+                    input.authObject?.orgUnit?.id ?? null
+                ]);
+            };
+            expect(
+                await decisionsOf(() =>
+                    request(stack.app)
+                        .put(`/${ids.teamA}`)
+                        .send({ name: "renamed" })
+                )
+            ).to.deep.equal([["authObject/orgUnit/update", ids.teamA]]);
+            expect(
+                await decisionsOf(() =>
+                    request(stack.app)
+                        .post(`/${ids.teamB}/insert`)
+                        .send({ name: "teamB1" })
+                )
+            ).to.deep.equal([["authObject/orgUnit/create", ids.teamB]]);
+            expect(
+                await decisionsOf(() =>
+                    request(stack.app).put(`/${ids.teamA}/move/${ids.teamB}`)
+                )
+            ).to.deep.equal([
+                ["authObject/orgUnit/update", ids.teamA],
+                ["authObject/orgUnit/create", ids.teamB]
+            ]);
+            expect(
+                await decisionsOf(() =>
+                    request(stack.app).delete(`/${ids.teamA1}`)
+                )
+            ).to.deep.equal([
+                ["authObject/orgUnit/delete", ids.teamA1],
+                ["authObject/orgUnit/delete", null]
+            ]);
         });
     });
 

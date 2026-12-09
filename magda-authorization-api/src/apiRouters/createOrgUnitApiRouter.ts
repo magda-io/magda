@@ -219,15 +219,33 @@ export default function createOrgUnitApiRouter(options: ApiRouterOptions) {
     }
 
     /**
-     * Which grant allows `userInfo` to perform `operationUri` on the org unit `node`, read in the tree
-     * transaction, or refuse (403) with `forbiddenMessage`. Full policy decisions, made in process with OPA
+     * The policy input for `userInfo` performing `operationUri`, as the decision endpoint builds it, without
+     * a record.
+     */
+    function decisionInputOf(
+        req: Request,
+        userInfo: User,
+        operationUri: string
+    ): Record<string, any> {
+        const decisionInput: Record<string, any> = {
+            operationUri,
+            resourceUri: resourceUriOfOperation(operationUri)
+        };
+        setDecisionUser(decisionInput, userInfo, req, jwtSecret);
+        return decisionInput;
+    }
+
+    /**
+     * Decide whether `userInfo` may perform `operationUri` on the org unit `node`, read in the tree
+     * transaction, or refuse (403) with `forbiddenMessage`. A full policy decision, made in process with OPA
      * (`evaluateFullDecision`), which needs no database connection: a decision through the decision
      * endpoint would need a second pool connection to load the user, and requests waiting for the
      * transaction's locks can hold all of them.
-     * - Without the org unit, only an unconstrained grant can allow it.
-     * - With the org unit, the stock policy allows an org unit constrained grant on the user's own org unit
-     *   and below (create, update), or strictly below it (delete). For a sub tree delete, every org unit
-     *   in it then is too.
+     * The decision always includes the org unit, so a policy that restricts an operation on the org unit
+     * it's given is never skipped. With it, the stock policy allows an unconstrained grant on any org unit,
+     * and an org unit constrained grant on the user's own org unit and below (create, update), or strictly
+     * below it (delete). For a sub tree delete, every org unit in it then is too.
+     * An OPA error or timeout throws, so the transaction rolls back: it never allows.
      */
     async function decideOrgUnitOperation(
         req: Request,
@@ -235,24 +253,32 @@ export default function createOrgUnitApiRouter(options: ApiRouterOptions) {
         operationUri: string,
         node: Record<string, any>,
         forbiddenMessage: string
+    ): Promise<void> {
+        const allowed = await evaluateFullDecision(opaUrl, {
+            ...decisionInputOf(req, userInfo, operationUri),
+            authObject: { orgUnit: node }
+        });
+        if (!allowed) {
+            throw new ServerError(forbiddenMessage, 403);
+        }
+    }
+
+    /**
+     * Which grant allowed a delete, for the `orgUnitDeleted` log line only: call it after
+     * `decideOrgUnitOperation` has allowed the delete. "unconstrained" when the policy allows the delete
+     * without the org unit (e.g. an unconstrained grant), "orgUnitConstrained" otherwise. It's a label, and
+     * never authorises anything.
+     */
+    async function deleteGrantOf(
+        req: Request,
+        userInfo: User
     ): Promise<OrgUnitGrant> {
-        const decisionInput: Record<string, any> = {
-            operationUri,
-            resourceUri: resourceUriOfOperation(operationUri)
-        };
-        setDecisionUser(decisionInput, userInfo, req, jwtSecret);
-        if (await evaluateFullDecision(opaUrl, decisionInput)) {
-            return "unconstrained";
-        }
-        if (
-            await evaluateFullDecision(opaUrl, {
-                ...decisionInput,
-                authObject: { orgUnit: node }
-            })
-        ) {
-            return "orgUnitConstrained";
-        }
-        throw new ServerError(forbiddenMessage, 403);
+        return (await evaluateFullDecision(
+            opaUrl,
+            decisionInputOf(req, userInfo, DELETE_OPERATION)
+        ))
+            ? "unconstrained"
+            : "orgUnitConstrained";
     }
 
     /**
@@ -397,7 +423,8 @@ export default function createOrgUnitApiRouter(options: ApiRouterOptions) {
      * Everything is decided in the tree transaction, with `client` only, after the locks:
      * - the tree lock stops concurrent hierarchy changes (moves, new child org units, other deletions);
      * - the user's own record and org unit (see `lockUserOrgUnit`);
-     * - then the policy decides (see `decideOrgUnitOperation`), on the org unit read under the tree lock;
+     * - then the policy decides (see `decideOrgUnitOperation`), on the org unit read under the tree lock, and
+     *   the grant is labelled for the log (see `deleteGrantOf`);
      * - then the org unit's row lock stops users being assigned to it: an assignment waits, then fails, as
      *   the org unit is gone.
      */
@@ -410,13 +437,14 @@ export default function createOrgUnitApiRouter(options: ApiRouterOptions) {
             await lockUserOrgUnit(client, userInfo);
             // Order matters: decide before locking the org unit's row, so a refused request locks no org
             // unit row; then lock it before the users check, so no user can be assigned to it meanwhile.
-            const grant = await decideOrgUnitOperation(
+            await decideOrgUnitOperation(
                 req,
                 userInfo,
                 DELETE_OPERATION,
                 await readNode(client, nodeId),
                 constrainedDeleteForbiddenMessage
             );
+            const grant = await deleteGrantOf(req, userInfo);
             const node = await orgQueryer.lockNodeWithinTx(client, nodeId);
 
             if (node.left === 1) {
@@ -464,13 +492,14 @@ export default function createOrgUnitApiRouter(options: ApiRouterOptions) {
             // Order matters: decide before locking the sub tree's rows, so a refused request (e.g. for the
             // root's sub tree) doesn't lock them; then lock them all before the users check.
             const node = await readNode(client, nodeId);
-            const grant = await decideOrgUnitOperation(
+            await decideOrgUnitOperation(
                 req,
                 userInfo,
                 DELETE_OPERATION,
                 node,
                 constrainedDeleteForbiddenMessage
             );
+            const grant = await deleteGrantOf(req, userInfo);
             const ids = await orgQueryer.lockSubTreeWithinTx(client, nodeId);
             await assertNoUsersAssigned(
                 client,
