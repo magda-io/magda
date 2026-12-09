@@ -36,6 +36,7 @@ import ViewOrgUnitPopUp, {
     RefType as ViewOrgUnitPopUpRefType
 } from "./ViewOrgUnitPopUp";
 import reportError from "../../helpers/reportError";
+import errorMessageOf from "../../helpers/errorMessageOf";
 import OrgUnitFormPopUp, {
     RefType as OrgUnitFormPopUpRefType
 } from "./OrgUnitFormPopUp";
@@ -89,19 +90,6 @@ function searchNodeByIdRecursive(
         }
     }
     return {};
-}
-
-// the `errorMessage` of an Authorization API error response, e.g. why a delete was refused (403 / 409)
-function errorMessageOf(e: any): string {
-    try {
-        const errorMessage = JSON.parse(e?.message)?.errorMessage;
-        if (typeof errorMessage === "string" && errorMessage) {
-            return errorMessage;
-        }
-    } catch (parseError) {
-        // not a JSON error response
-    }
-    return `${e}`;
 }
 
 // shown when deleting org units: resources keep the deleted org unit's id (#4017)
@@ -530,7 +518,7 @@ const OrgUnitsPage: FunctionComponent<PropsType> = (props) => {
                 setIsDataLoading(false);
             } catch (e) {
                 setIsDataLoading(false);
-                reportError(`Failed to move org unit: ${e}`);
+                reportError(`Failed to move org unit: ${errorMessageOf(e)}`);
             }
         },
         [data, expandItemValues]

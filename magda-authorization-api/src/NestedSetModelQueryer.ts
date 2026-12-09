@@ -790,6 +790,8 @@ class NestedSetModelQueryer {
      * Run `fn` in a transaction that holds the tree lock (see `lockTree`): the tree can't change,
      * except through `client`, until `fn` returns.
      * Commits when `fn` resolves, and rolls back when it throws.
+     * Every tree change uses it, so none nests a transaction or takes a second pool connection while it
+     * holds the tree lock: other tree changes wait for the lock holding pool connections.
      *
      * @template T
      * @param {(client: pg.PoolClient) => Promise<T>} fn
@@ -804,6 +806,23 @@ class NestedSetModelQueryer {
     ): Promise<T> {
         const client = await this.pool.connect();
         try {
+            return await this.runTreeTransactionOn(client, fn, options);
+        } finally {
+            client.release();
+        }
+    }
+
+    /**
+     * `runInTreeTransaction` on a connection that the caller supplies and releases.
+     *
+     * @private
+     */
+    private async runTreeTransactionOn<T>(
+        client: pg.PoolClient,
+        fn: (client: pg.PoolClient) => Promise<T>,
+        options: { lockTimeoutMs?: number } = {}
+    ): Promise<T> {
+        try {
             await client.query("BEGIN");
             if (options.lockTimeoutMs !== undefined) {
                 if (
@@ -814,7 +833,8 @@ class NestedSetModelQueryer {
                         "`lockTimeoutMs` must be a positive integer."
                     );
                 }
-                // applies to every lock wait in the transaction, including the tree lock's
+                // applies to every lock wait in the transaction, including the tree lock's.
+                // `SET LOCAL` ends with the transaction, so it never applies to the connection's next user.
                 await client.query(
                     `SET LOCAL lock_timeout = ${options.lockTimeoutMs}`
                 );
@@ -826,8 +846,6 @@ class NestedSetModelQueryer {
         } catch (e) {
             await client.query("ROLLBACK");
             throw e;
-        } finally {
-            client.release();
         }
     }
 
@@ -882,68 +900,72 @@ class NestedSetModelQueryer {
         node: NodeRecord,
         existingClient: pg.PoolClient = null
     ): Promise<string> {
+        const fn = (client: pg.PoolClient) =>
+            this.createRootNodeWithinTx(client, node);
+        return existingClient
+            ? await this.runTreeTransactionOn(existingClient, fn)
+            : await this.runInTreeTransaction(fn);
+    }
+
+    /**
+     * Create the root node of the tree, in the caller's transaction.
+     * Same as `createRootNode`, but the caller must have started the transaction and taken the tree lock,
+     * e.g. with `runInTreeTransaction`.
+     *
+     * @param {pg.PoolClient} client a client in a transaction that holds the tree lock
+     * @param {NodeRecord} node
+     * @returns {Promise<string>} newly created node ID
+     * @memberof NestedSetModelQueryer
+     */
+    async createRootNodeWithinTx(
+        client: pg.PoolClient,
+        node: NodeRecord
+    ): Promise<string> {
         const tbl = this.tableName;
-        const client = existingClient
-            ? existingClient
-            : await this.pool.connect();
         const fields = Object.keys(node);
         if (!fields.length) {
             throw new Error(
                 "`node` parameter cannot be an empty object with no key."
             );
         }
-        let nodeId: string;
-        try {
-            await client.query("BEGIN");
-            await this.lockTree(client);
-            let result = await client.query(
-                `SELECT "id" FROM "${tbl}" WHERE "left" = 1 LIMIT 1`
+        let result = await client.query(
+            `SELECT "id" FROM "${tbl}" WHERE "left" = 1 LIMIT 1`
+        );
+        if (result && isNonEmptyArray(result.rows)) {
+            throw new Error(
+                `A root node with id: ${result.rows[0]["id"]} already exists`
             );
-            if (result && isNonEmptyArray(result.rows)) {
-                throw new Error(
-                    `A root node with id: ${result.rows[0]["id"]} already exists`
-                );
-            }
-            const countResult = await client.query(
-                `SELECT COUNT("id") AS "num" FROM "${tbl}" WHERE "left" != 1`
-            );
-            let countNum =
-                countResult && countResult.rows && countResult.rows.length
-                    ? parseInt(countResult.rows[0].num)
-                    : 0;
-            countNum = isNaN(countNum) ? 0 : countNum;
-
-            const right = countNum ? (countNum + 1) * 2 : 2;
-
-            const sqlValues: any[] = [];
-            result = await client.query(
-                this.getNodesInsertSql(
-                    [
-                        {
-                            ...node,
-                            left: 1,
-                            right
-                        }
-                    ],
-                    sqlValues,
-                    fields.concat(["left", "right"])
-                ) + " RETURNING id",
-                sqlValues
-            );
-            if (!result || !isNonEmptyArray(result.rows)) {
-                throw new Error("Cannot locate create root node ID!");
-            }
-            await client.query("COMMIT");
-            nodeId = result.rows[0]["id"];
-        } catch (e) {
-            await client.query("ROLLBACK");
-            throw e;
-        } finally {
-            if (!existingClient) {
-                client.release();
-            }
         }
-        return nodeId;
+        const countResult = await client.query(
+            `SELECT COUNT("id") AS "num" FROM "${tbl}" WHERE "left" != 1`
+        );
+        let countNum =
+            countResult && countResult.rows && countResult.rows.length
+                ? parseInt(countResult.rows[0].num)
+                : 0;
+        countNum = isNaN(countNum) ? 0 : countNum;
+
+        const right = countNum ? (countNum + 1) * 2 : 2;
+
+        const sqlValues: any[] = [];
+        result = await client.query(
+            this.getNodesInsertSql(
+                [
+                    {
+                        ...node,
+                        left: 1,
+                        right
+                    }
+                ],
+                sqlValues,
+                fields.concat(["left", "right"])
+            ) + " RETURNING id",
+            sqlValues
+        );
+        if (!result || !isNonEmptyArray(result.rows)) {
+            throw new Error("Cannot locate create root node ID!");
+        }
+        return result.rows[0]["id"];
     }
 
     private async getNodeDataWithinTx(
@@ -976,6 +998,31 @@ class NestedSetModelQueryer {
         if (!parentNodeId) {
             throw new Error("`parentNodeId` cannot be empty!");
         }
+        return await this.runInTreeTransaction((client) =>
+            this.insertNodeWithinTx(client, parentNodeId, node)
+        );
+    }
+
+    /**
+     * Insert a node to the tree under a parent node, in the caller's transaction.
+     * Same as `insertNode`, but the caller must have started the transaction and taken the tree lock,
+     * e.g. with `runInTreeTransaction`.
+     *
+     * @param {pg.PoolClient} client a client in a transaction that holds the tree lock
+     * @param {string} parentNodeId
+     * @param {NodeRecord} node
+     * @returns {Promise<string>}
+     * @throws NodeNotFoundError if parent node not found
+     * @memberof NestedSetModelQueryer
+     */
+    async insertNodeWithinTx(
+        client: pg.PoolClient,
+        parentNodeId: string,
+        node: NodeRecord
+    ): Promise<string> {
+        if (!parentNodeId) {
+            throw new Error("`parentNodeId` cannot be empty!");
+        }
         const fields = Object.keys(node);
         if (!fields.length) {
             throw new Error(
@@ -983,52 +1030,41 @@ class NestedSetModelQueryer {
             );
         }
         const tbl = this.tableName;
-        const client = await this.pool.connect();
-        let nodeId: string;
-        try {
-            await client.query("BEGIN");
-            await this.lockTree(client);
-            const {
-                right: parentRight
-            } = await this.getNodeDataWithinTx(client, parentNodeId, ["right"]);
+        const { right: parentRight } = await this.getNodeDataWithinTx(
+            client,
+            parentNodeId,
+            ["right"]
+        );
 
-            await client.query(
-                `UPDATE "${tbl}" 
+        await client.query(
+            `UPDATE "${tbl}" 
                 SET 
                     "left" = CASE WHEN "left" > $1 THEN "left" + 2 ELSE "left" END,
                     "right" = CASE WHEN "right" >= $1 THEN "right" + 2 ELSE "right" END
                 WHERE "right" >= $1`,
-                [parentRight]
-            );
+            [parentRight]
+        );
 
-            const sqlValues: any[] = [];
-            const result = await client.query(
-                this.getNodesInsertSql(
-                    [
-                        {
-                            ...node,
-                            left: parentRight,
-                            right: parentRight + 1
-                        }
-                    ],
-                    sqlValues,
-                    fields.concat(["left", "right"])
-                ) + " RETURNING id",
-                sqlValues
-            );
+        const sqlValues: any[] = [];
+        const result = await client.query(
+            this.getNodesInsertSql(
+                [
+                    {
+                        ...node,
+                        left: parentRight,
+                        right: parentRight + 1
+                    }
+                ],
+                sqlValues,
+                fields.concat(["left", "right"])
+            ) + " RETURNING id",
+            sqlValues
+        );
 
-            if (!result || !isNonEmptyArray(result.rows)) {
-                throw new Error("Cannot locate created node ID!");
-            }
-            await client.query("COMMIT");
-            nodeId = result.rows[0]["id"];
-        } catch (e) {
-            await client.query("ROLLBACK");
-            throw e;
-        } finally {
-            client.release();
+        if (!result || !isNonEmptyArray(result.rows)) {
+            throw new Error("Cannot locate created node ID!");
         }
-        return nodeId;
+        return result.rows[0]["id"];
     }
 
     /**
@@ -1055,11 +1091,7 @@ class NestedSetModelQueryer {
             );
         }
         const tbl = this.tableName;
-        const client = await this.pool.connect();
-        let nodeId: string;
-        try {
-            await client.query("BEGIN");
-            await this.lockTree(client);
+        return await this.runInTreeTransaction(async (client) => {
             const {
                 left: siblingLeft,
                 right: siblingRight
@@ -1100,15 +1132,8 @@ class NestedSetModelQueryer {
             if (!result || !isNonEmptyArray(result.rows)) {
                 throw new Error("Cannot locate created node ID!");
             }
-            await client.query("COMMIT");
-            nodeId = result.rows[0]["id"];
-        } catch (e) {
-            await client.query("ROLLBACK");
-            throw e;
-        } finally {
-            client.release();
-        }
-        return nodeId;
+            return result.rows[0]["id"] as string;
+        });
     }
 
     /**
@@ -1134,39 +1159,66 @@ class NestedSetModelQueryer {
         if (!newParentId) {
             throw new Error("`newParentId` cannot be empty!");
         }
+        await this.runInTreeTransaction((client) =>
+            this.moveSubTreeWithinTx(client, subTreeRootNodeId, newParentId)
+        );
+    }
+
+    /**
+     * Move a subtree to under a new parent, in the caller's transaction.
+     * Same as `moveSubTreeTo`, but the caller must have started the transaction and taken the tree lock,
+     * e.g. with `runInTreeTransaction`.
+     *
+     * @param {pg.PoolClient} client a client in a transaction that holds the tree lock
+     * @param {string} subTreeRootNodeId
+     * @param {string} newParentId
+     * @returns {Promise<void>}
+     * @throws NodeNotFoundError If the node can't be found in the tree
+     * @memberof NestedSetModelQueryer
+     */
+    async moveSubTreeWithinTx(
+        client: pg.PoolClient,
+        subTreeRootNodeId: string,
+        newParentId: string
+    ): Promise<void> {
+        if (!subTreeRootNodeId) {
+            throw new Error("`subTreeRootNodeId` cannot be empty!");
+        }
+        if (!newParentId) {
+            throw new Error("`newParentId` cannot be empty!");
+        }
         const tbl = this.tableName;
-        const client = await this.pool.connect();
-        try {
-            await client.query("BEGIN");
-            await this.lockTree(client);
-            const comparisonResult = await this.compareNodes(
-                subTreeRootNodeId,
-                newParentId,
-                client
+        const comparisonResult = await this.compareNodes(
+            subTreeRootNodeId,
+            newParentId,
+            client
+        );
+        if (comparisonResult === "ancestor") {
+            throw new Error(
+                `Cannot move a higher level node (id: ${subTreeRootNodeId})to its subordinate (id: ${newParentId})`
             );
-            if (comparisonResult === "ancestor") {
-                throw new Error(
-                    `Cannot move a higher level node (id: ${subTreeRootNodeId})to its subordinate (id: ${newParentId})`
-                );
-            }
-            const {
-                left: originRootLeft,
-                right: originRootRight
-            } = await this.getNodeDataWithinTx(client, subTreeRootNodeId, [
-                "left",
-                "right"
-            ]);
+        }
+        const {
+            left: originRootLeft,
+            right: originRootRight
+        } = await this.getNodeDataWithinTx(client, subTreeRootNodeId, [
+            "left",
+            "right"
+        ]);
 
-            if (originRootLeft === "1") {
-                throw new Error("Cannot move Tree root node as substree.");
-            }
+        // `left` is an int4 column, so it's read as a number
+        if (originRootLeft === 1) {
+            throw new Error("Cannot move Tree root node as substree.");
+        }
 
-            const {
-                right: newParentRight
-            } = await this.getNodeDataWithinTx(client, newParentId, ["right"]);
+        const { right: newParentRight } = await this.getNodeDataWithinTx(
+            client,
+            newParentId,
+            ["right"]
+        );
 
-            await client.query(
-                `
+        await client.query(
+            `
             UPDATE "${tbl}" 
             SET 
             "left" = "left" + CASE
@@ -1202,15 +1254,8 @@ class NestedSetModelQueryer {
                     ELSE 0 END
                 ELSE 0 END
             `,
-                [originRootLeft, originRootRight, newParentRight]
-            );
-            await client.query("COMMIT");
-        } catch (e) {
-            await client.query("ROLLBACK");
-            throw e;
-        } finally {
-            client.release();
-        }
+            [originRootLeft, originRootRight, newParentRight]
+        );
     }
 
     /**
@@ -1404,14 +1449,14 @@ class NestedSetModelQueryer {
      *
      * @param {string} nodeId
      * @param {NodeRecord} nodeData
-     * @param {pg.Client} [client=null]
+     * @param {pg.PoolClient} [client=null] Optional pg client, e.g. in a transaction that holds the tree lock; the pool by default
      * @returns {Promise<void>}
      * @memberof NestedSetModelQueryer
      */
     async updateNode(
         nodeId: string,
         nodeData: NodeRecord,
-        client: pg.Client = null
+        client: pg.PoolClient = null
     ): Promise<void> {
         if (!isUuid(nodeId)) {
             throw new Error("nodeId is not valid UUID!");
