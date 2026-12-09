@@ -844,12 +844,17 @@ describe("Org unit API router: org unit constrained permissions (integration, re
 
         // whether `promise` settles within `ms`
         async function settlesWithin(promise: Promise<any>, ms: number) {
-            let settled = false;
-            promise.then(
-                () => (settled = true),
-                () => (settled = true)
-            );
-            await new Promise((resolve) => setTimeout(resolve, ms));
+            let timer: NodeJS.Timeout;
+            const settled = await Promise.race([
+                promise.then(
+                    () => true,
+                    () => true
+                ),
+                new Promise<boolean>((resolve) => {
+                    timer = setTimeout(() => resolve(false), ms);
+                })
+            ]);
+            clearTimeout(timer);
             return settled;
         }
 
@@ -1061,6 +1066,35 @@ describe("Org unit API router: org unit constrained permissions (integration, re
             expect(assigned.error.code).to.equal("23503");
             expect(await orgUnitOfUser(OTHER_USER_ID)).to.equal(null);
             await expectValidTree();
+        });
+
+        it("an out-of-scope delete is refused at once: it doesn't wait for, or take, org unit row locks", async () => {
+            const client = await pool.connect();
+            try {
+                await client.query("BEGIN");
+                // an uncommitted assignment: its foreign key check holds a lock on other1's row
+                await client.query(
+                    `UPDATE "users" SET "orgUnitId" = $1 WHERE "id" = $2`,
+                    [ids.other1, OTHER_USER_ID]
+                );
+                for (const path of [
+                    `/${ids.other1}`,
+                    `/${ids.other1}/subtree`,
+                    `/${ids.root}/subtree`
+                ]) {
+                    const deletion = request(app).delete(path).then();
+                    expect(await settlesWithin(deletion, 2000)).to.equal(
+                        true,
+                        `${path} waited for a row lock`
+                    );
+                    expect((await deletion).status).to.equal(403);
+                }
+            } finally {
+                await client.query("ROLLBACK");
+                client.release();
+            }
+            expect(await exists(ids.other1)).to.equal(true);
+            expect(await exists(ids.root)).to.equal(true);
         });
 
         it("the user's org unit can't change until the delete commits", async () => {

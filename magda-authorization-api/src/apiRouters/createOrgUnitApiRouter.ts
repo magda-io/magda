@@ -1,5 +1,6 @@
 import express, { Request, Response } from "express";
 import type pg from "pg";
+import { NodeNotFoundError } from "../NestedSetModelQueryer.js";
 import type { NodeRecord } from "../NestedSetModelQueryer.js";
 import Database from "../Database.js";
 import respondWithError from "../respondWithError.js";
@@ -239,6 +240,26 @@ export default function createOrgUnitApiRouter(options: ApiRouterOptions) {
     }
 
     /**
+     * Read the org unit to delete, without locking its row, in a delete transaction that holds the tree
+     * lock: the org unit can't move or be deleted meanwhile, so the policy can decide on it before any
+     * org unit row is locked.
+     */
+    async function readNodeToDelete(
+        client: pg.PoolClient,
+        nodeId: string
+    ): Promise<NodeRecord> {
+        const node = (
+            await orgQueryer.getNodeById(nodeId, null, client)
+        ).valueOr(null);
+        if (!node) {
+            throw new NodeNotFoundError(
+                `Cannot locate tree node record with id: ${nodeId}`
+            );
+        }
+        return node;
+    }
+
+    /**
      * Delete one org unit, as the user `userInfo` (from `Database.getCurrentUserInfo`, loaded before the
      * transaction). The policy must allow it, and whatever the grant, it must be a leaf (no org units
      * below it) with no users assigned, and not the root.
@@ -246,9 +267,9 @@ export default function createOrgUnitApiRouter(options: ApiRouterOptions) {
      * Everything is decided in the delete transaction, with `client` only, after the locks:
      * - the tree lock stops concurrent hierarchy changes (moves, new child org units, other deletions);
      * - the user's own record and org unit (see `lockUserOrgUnit`);
-     * - the org unit's row lock stops users being assigned to it: an assignment waits, then fails, as the
-     *   org unit is gone.
-     * The policy decisions are full decisions on this current data (see `decideDeleteGrant`).
+     * - then the policy decides (see `decideDeleteGrant`), on the org unit read under the tree lock;
+     * - then the org unit's row lock stops users being assigned to it: an assignment waits, then fails, as
+     *   the org unit is gone.
      */
     function deleteOrgUnit(
         req: Request,
@@ -257,8 +278,14 @@ export default function createOrgUnitApiRouter(options: ApiRouterOptions) {
     ): Promise<DeletedOrgUnit> {
         return runDeleteTransaction(async (client) => {
             await lockUserOrgUnit(client, userInfo);
+            // Order matters: decide before locking the org unit's row, so a refused request locks no org
+            // unit row; then lock it before the users check, so no user can be assigned to it meanwhile.
+            const grant = await decideDeleteGrant(
+                req,
+                userInfo,
+                await readNodeToDelete(client, nodeId)
+            );
             const node = await orgQueryer.lockNodeWithinTx(client, nodeId);
-            const grant = await decideDeleteGrant(req, userInfo, node);
 
             if (node.left === 1) {
                 throw new ServerError(
@@ -291,9 +318,9 @@ export default function createOrgUnitApiRouter(options: ApiRouterOptions) {
 
     /**
      * Delete an org unit sub tree, as the user `userInfo`, in a delete transaction, like `deleteOrgUnit`:
-     * the user's record and org unit, and every row of the sub tree, are locked before the policy
-     * decides on the sub tree's top org unit (see `decideDeleteGrant`). Refused (409) when users are
-     * assigned to any org unit in it. With an unconstrained grant, the sub tree may be the whole tree.
+     * the policy decides on the sub tree's top org unit (see `decideDeleteGrant`), then every row of the
+     * sub tree is locked before the users check. Refused (409) when users are assigned to any org unit in
+     * it. With an unconstrained grant, the sub tree may be the whole tree.
      */
     function deleteOrgUnitSubTree(
         req: Request,
@@ -302,9 +329,11 @@ export default function createOrgUnitApiRouter(options: ApiRouterOptions) {
     ): Promise<DeletedOrgUnit> {
         return runDeleteTransaction(async (client) => {
             await lockUserOrgUnit(client, userInfo);
-            const node = await orgQueryer.lockNodeWithinTx(client, nodeId);
-            const ids = await orgQueryer.lockSubTreeWithinTx(client, nodeId);
+            // Order matters: decide before locking the sub tree's rows, so a refused request (e.g. for the
+            // root's sub tree) doesn't lock them; then lock them all before the users check.
+            const node = await readNodeToDelete(client, nodeId);
             const grant = await decideDeleteGrant(req, userInfo, node);
+            const ids = await orgQueryer.lockSubTreeWithinTx(client, nodeId);
             await assertNoUsersAssigned(
                 client,
                 ids,

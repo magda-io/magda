@@ -52,11 +52,11 @@ The org unit tree also had no concurrency control: nested set mutations read and
 5. **Deletion checks run in the delete transaction, after locking.**
 
    - Every nested set mutation takes `LOCK TABLE org_units IN SHARE ROW EXCLUSIVE MODE` first. It serialises tree changes, but not reads, or the `FOR KEY SHARE` row locks of foreign key checks.
-   - A delete then locks the deleting user's `users` row (`FOR SHARE`, so their org unit can't change), then the org unit's row, or every row of the sub tree (`FOR UPDATE`). A user assignment's foreign key check locks the org unit's row too, so an assignment in progress commits before the no-users check, and a later one waits and then fails.
+   - A delete then locks the deleting user's `users` row (`FOR SHARE`, so their org unit can't change). The policy decides next (see 6), on the org unit read under the tree lock. Only then does the delete lock the org unit's row, or every row of the sub tree (`FOR UPDATE`), so a refused request (e.g. for the root's sub tree) never holds org unit row locks. A user assignment's foreign key check locks the org unit's row too, so an assignment in progress commits before the no-users check, and a later one waits and then fails.
    - The user's record is locked before org unit rows, the same order as a concurrent update of the user's org unit, so the two can't deadlock.
    - A delete transaction waits at most `lock_timeout` (10 s by default; the request then answers 503).
 
-6. **Deletion's policy decisions are made in process, inside the lock.** After the locks, the delete re-reads the user's org unit details on the locked tree (`Database.getUserOrgUnitDetails`, with the transaction's client). It then makes full policy decisions on current data: first without the org unit (an unconstrained grant), then with it (an org unit constrained grant).
+6. **Deletion's policy decisions are made in process, inside the lock.** Under the tree lock and the user's record lock, the delete re-reads the user's org unit details on the locked tree (`Database.getUserOrgUnitDetails`, with the transaction's client). It then makes full policy decisions on current data: first without the org unit (an unconstrained grant), then with it (an org unit constrained grant).
 
    - The decisions ask OPA directly (`evaluateFullDecision`), with the input built by the same functions as the decision endpoint (`policyDecision.ts`), so both decide alike.
    - Roles and permissions are loaded before the transaction, as for any request; they don't depend on the tree.
