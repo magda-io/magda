@@ -49,6 +49,10 @@ const uvWrapper = await readFile(
     new URL("uv-wrapper.sh", import.meta.url),
     "utf8"
 );
+const npmWrapper = await readFile(
+    new URL("npm-wrapper.sh", import.meta.url),
+    "utf8"
+);
 const workspaceResources = await readFile(
     new URL("workspace-resources.sh", import.meta.url),
     "utf8"
@@ -290,6 +294,39 @@ for (const persistentPath of [".cache/uv", ".cache/pip", ".tmp", ".venvs"]) {
         `Runtime startup must initialise ${persistentPath}`
     );
 }
+// npm (#4040): cache, temporary files and global installs in the managed
+// working tree; the wrapper scopes TMPDIR to npm, as uv's does to uv.
+for (const npmEnvironment of [
+    "npm_config_cache=/data/workspace/agent-harness/default-workspace/.cache/npm \\",
+    "npm_config_prefix=/data/workspace/agent-harness/default-workspace/.npm-global \\",
+    "MAGDA_NODE_TMPDIR=/data/workspace/agent-harness/default-workspace/.tmp \\",
+    'ENV PATH="${PATH}:/data/workspace/agent-harness/default-workspace/.npm-global/bin"\n',
+    "RUN rm /usr/local/bin/npm /usr/local/bin/npx\n",
+    "COPY --chmod=0755 component/npm-wrapper.sh /usr/local/bin/npm\n",
+    "COPY --chmod=0755 component/npm-wrapper.sh /usr/local/bin/npx\n",
+    "RUN node /usr/local/lib/magda-agent/qualification/test-image-node.mjs\n"
+]) {
+    assert.ok(
+        dockerfile.includes(npmEnvironment),
+        `Runtime image must include: ${npmEnvironment}`
+    );
+}
+for (const wrapperEnvironment of [
+    'export TMPDIR="${MAGDA_NODE_TMPDIR:?}"',
+    'exec /usr/local/bin/node "/usr/local/lib/node_modules/npm/bin/$(basename "$0")-cli.js" "$@"'
+]) {
+    assert.ok(
+        npmWrapper.includes(wrapperEnvironment),
+        `npm wrapper must include ${wrapperEnvironment}`
+    );
+}
+assert.ok(
+    entrypoint.includes('"${npm_config_cache}" "${npm_config_prefix}"') &&
+        entrypoint.includes('"${MAGDA_NODE_TMPDIR}"') &&
+        bootstrap.includes('path.join(managedWorkspace, ".cache/npm")') &&
+        bootstrap.includes('path.join(managedWorkspace, ".npm-global")'),
+    "Fresh and existing Workspaces must both get npm's directories"
+);
 assert.ok(
     entrypoint.includes('"${UV_PYTHON_INSTALL_DIR}"') &&
         bootstrap.includes('path.join(managedWorkspace, ".python")'),

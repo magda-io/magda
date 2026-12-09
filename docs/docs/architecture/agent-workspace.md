@@ -212,7 +212,7 @@ Chat Completions, see [below](#qwen-models-served-locally-3998).
 
 The merged [#3896](https://github.com/magda-io/magda/pull/3896) runtime retains Debian Python and pandas, provides pinned multi-architecture `uv`, Python pip/venv fallback, and purpose-specific, **PVC-backed** environments inside DSH's writable working tree (`/data/workspace/agent-harness/default-workspace/{.venvs,.cache,.tmp}`). Global system-Python modifications remain disabled; uv-managed interpreter downloads stayed disabled until [#3992](#python-interpreters-on-demand-with-uv-3992). Package installation consent is requested by the bundled `python-dependencies` guidance, **not technically enforced by a separate approval gate**.
 
-Merged [#3898](https://github.com/magda-io/magda/pull/3898) adds `magda-workspace-resources` to report configured CPU/memory and **requested** PVC size separately from effective cgroup CPU/memory, current memory use and observed `/data` filesystem capacity. Defaults are 1 CPU, a 2560 MiB memory limit (raised from 1536 MiB for LibreOffice Kit rendering, see [Office documents](#office-documents)), 1 GiB ephemeral storage and a **10 GiB new PVC request**. The memory request stays 384 MiB. An existing PVC does not automatically expand; Minikube hostpath `df /data` may show host capacity, **not** an enforced user quota. Environments survive Pod replacement/suspend, but reset and logout delete them with the PVC. See [operations](../agent-workspace-deployment.md#on-demand-python-environments-and-storage), [runtime-bundled skill naming](./agent-skills.md#runtime-bundled-skill-naming-3896) and [ADR 0009](../adrs/0009-on-demand-python-environments-in-sandboxes.md).
+Merged [#3898](https://github.com/magda-io/magda/pull/3898) adds `magda-workspace-resources` to report configured CPU/memory and **requested** PVC size separately from effective cgroup CPU/memory, current memory use and observed `/data` filesystem capacity. Defaults are 1 CPU, a 2560 MiB memory limit (raised from 1536 MiB for LibreOffice Kit rendering, see [Office documents](#office-documents)), 1 GiB ephemeral storage and a **10 GiB new PVC request**. The memory request stays 384 MiB. An existing PVC does not automatically expand; Minikube hostpath `df /data` may show host capacity, **not** an enforced user quota. Environments survive Pod replacement/suspend, but reset and logout delete them with the PVC. See [operations](../agent-workspace-deployment/packages-and-storage.md#on-demand-python-environments-and-storage), [runtime-bundled skill naming](./agent-skills.md#runtime-bundled-skill-naming-3896) and [ADR 0009](../adrs/0009-on-demand-python-environments-in-sandboxes.md).
 
 ### On-demand R packages and the shared build toolchain (#3990)
 
@@ -225,7 +225,7 @@ Decisions, with the evidence gathered in December 2026:
 - **Toolchain.** `r-base-dev` (about 130 MB compressed on arm64) makes source builds a fallback instead of a hard failure, and also serves Python native extensions and Node addons (`npm_config_nodedir=/usr/local`). Binaries remain the normal path; packages needing other system libraries still fail, with the build log's error.
 - **Package manager.** Plain `install.packages()` behind the helper was compared with rv 0.23.3 and renv + pak on the same snapshot and limits (1 CPU, 2560 MiB). The helper was fastest for a fresh Workspace (18–23 s for a 41-package analysis stack, against 25–29 s for rv with 4 workers and 65–72 s with 1) and for recreating a library from its record; rv was a few seconds faster only for later incremental steps. The tested renv + pak setup failed to write and then to restore its lockfile. The helper records a manifest (snapshot, R version, platform and every version) and verifies it on restore; it is not a dependency solver. Existing `renv.lock` projects are restored with renv itself.
 
-See [operations](../agent-workspace-deployment.md#on-demand-r-versions-packages-and-the-build-toolchain).
+See [operations](../agent-workspace-deployment/packages-and-storage.md#on-demand-r-versions-packages-and-the-build-toolchain).
 
 ### R versions on demand with rig (#3993)
 
@@ -240,7 +240,7 @@ Decisions, with the evidence gathered in December 2026:
 - **Snapshots per runtime.** Each library already records its repository snapshot. At the 2026-11-27 snapshot the qualification stack (dplyr, readr, ggplot2, ranger, randomForest, data.table, tidyr and dependencies, 44 packages) was all prebuilt binaries for R 4.6, 4.5 and 4.4 on both architectures; older R versions need older snapshots as current packages start requiring a newer R, which `plan` reports.
 - **Emulated amd64.** Posit's portable x86_64 builds crash under Docker Desktop's Rosetta emulation (their ELF program headers were rewritten by patchelf), and some package binaries crash under QEMU 7.2; they work under QEMU 10. The amd64 image therefore can't be built on an Apple Silicon Mac with Rosetta, only natively (as CI does) or under a current QEMU. On native amd64, only the image build's own checks (the default R) have run, in CI.
 
-See [operations](../agent-workspace-deployment.md#on-demand-r-versions-packages-and-the-build-toolchain).
+See [operations](../agent-workspace-deployment/packages-and-storage.md#on-demand-r-versions-packages-and-the-build-toolchain).
 
 ### Python interpreters on demand with uv (#3992)
 
@@ -262,7 +262,7 @@ Decisions, with the evidence gathered in December 2026 (uv 0.13.6, arm64 nativel
 - **Recording and reuse.** A venv's `pyvenv.cfg` names only the minor version, so `list` reports the exact version, release and environments from the interpreter itself. A project's own requirements (`requires-python`, `.python-version`, `uv.lock`) plus the recorded build recreate it in a new Workspace with the same uv. The catalogue is uv's: uv 0.13.6 can't install a build it doesn't list, even with `UV_PYTHON_CPYTHON_BUILD` naming an older release.
 - **Tested matrix.** The image build installs CPython 3.12.16 and 3.13.18 (python-build-standalone 20261026) from a local `file://` mirror, as UID 10001 and offline, on each architecture it builds (arm64 natively on an Apple Silicon Mac; amd64 natively in CI), and checks selection, project isolation, the native build, refusals and removal. Under emulation, amd64 installed 3.12.16 and 3.13.18 from the real hosts.
 
-See [operations](../agent-workspace-deployment.md#python-interpreters-on-demand).
+See [operations](../agent-workspace-deployment/packages-and-storage.md#python-interpreters-on-demand).
 
 ### Pinned DSH release
 
@@ -307,15 +307,16 @@ Without `qwenLocal`, neither layer loads, and the Workspace is DSH's as before. 
 - oMLX enforces `thinking_budget` (a 64-token budget gave 131 characters of reasoning, against 3,210 without one), and `enable_thinking: false` turns thinking off even when a `reasoning_effort` is also sent;
 - LiteLLM forwards `chat_template_kwargs` and `thinking_budget` (as provider-specific body fields) and `reasoning_effort`, returns `reasoning_content` deltas, tool-call deltas and usage, and forwards replayed `reasoning_content` on assistant messages.
 
-**Behaviour parity with upstream 0.3.8.**
+**Behaviour parity with upstream 0.3.9.**
 
 | Upstream behaviour | In MAGDA | Why |
 | --- | --- | --- |
 | Chat Completions adapter: Qwen thinking dialects (`enable_thinking`, effort placement, `thinking_budget` / `reasoning_budget_tokens`), budget per level with a fallback | Retained | Budgets from `qwenLocal.thinkingBudgets` (upstream's defaults), rendered only for the declared levels; effort values from `reasoningEfforts` (the plugin's `thinkingLevelMap`); default effort from `reasoningEffort`, which must be set |
 | Selectable levels: `off` plus every budget level | Adapted: the fork's `efforts` option, set from `reasoningEfforts` | The deployment's declared levels are the ones offered, as for other models. Trimming the budgets can't do it: the plugin's settings schema fills every level back in |
 | Thinking off for session titles and compaction; a summary keeps at least the output cap | Retained | `auxiliaryReasoningEffort` has no effect with `qwenLocal` |
+| Session-title and compaction requests carry the tools, and the model may call one | Changed in the fork: they send `tool_choice: "none"`, keeping the tools | A summary reply that ends in a tool call has no summary text, and the compaction fails ([#4021](https://github.com/magda-io/magda/issues/4021)). The tools stay for the prompt cache. Offered upstream ([Yunado/dsh-qwen38-local-qol#7](https://github.com/Yunado/dsh-qwen38-local-qol/pull/7)) |
 | Reasoning replay (`reasoning_content`), control-token scrubbing, tool-call assembly, usage (cached and reasoning tokens), finish and error mapping, cancellation | Retained | — |
-| A stream that ends without a `finish_reason` reported as a stop | Changed in the fork: it fails as `PROVIDER_PROTOCOL_ERROR` | A cut-off answer, tool call or summary must not be taken as complete. Offered upstream ([Yunado/dsh-qwen38-local-qol#5](https://github.com/Yunado/dsh-qwen38-local-qol/pull/5)) |
+| A stream that ends without a `finish_reason` fails as `PROVIDER_PROTOCOL_ERROR` | Retained (upstream since 0.3.9) | A cut-off answer, tool call or summary must not be taken as complete. MAGDA's change, adopted upstream from [Yunado/dsh-qwen38-local-qol#5](https://github.com/Yunado/dsh-qwen38-local-qol/pull/5); the fork carried it in `magda/0.3.8/1.0.1` |
 | Image input always declared | Adapted: the fork's `imageInput` option | The model entry's `imageInput` decides, as for other models |
 | Compaction backend: live trigger percent, guard below the window, trimmed summary prefill (recent reasoning only, images as text, tool results capped at 2,000 characters), adaptive summary cap, refusal before an impossible summary | Retained | Trigger from `compactThresholdPct`, summary floor from `summaryMaxTokens`, window and cap from the model entry; trim settings from `qwenLocal.summarize`, upstream's defaults unless set |
 | `qwen38` agent preset, made the registry default | Adapted: DSH's `standard` preset with the plugin's compaction row | Upstream's preset copies DSH 0.2.2's roster (it drops `time-context`, the schedule tools and subagent listing that the pinned DSH has); the compaction row is its only Qwen-specific part |
@@ -330,9 +331,15 @@ The other agent presets (`ptc`, `minimal`, `cordis`) keep DSH's compaction, as u
 - **LLM Services streams without buffering** ([`createApp.ts`](../../../magda-llm-services/src/createApp.ts), tested in `createApp.spec.ts`). Proxied model responses are `Cache-Control: private, no-store, no-transform`, and streams also get `X-Accel-Buffering: no`. Without them, the Gateway's `compression()` (which compresses `text/event-stream`) and nginx hold small writes back: streamed tokens arrive in bursts, and keepalive comments don't arrive at all, so a long silence ends the request.
 - **LiteLLM keepalives** (`providerParams.keepalive_seconds` on the model entry). There is no MAGDA code for this: `providerParams` passes it to the route. It helps any model that is slow to send its first token, such as a self-hosted model or a long prompt: DSH's HTTP client ends a response after 300 s without data, and LLM Services after 120 s.
 
+#### Compaction in a long session
+
+**When it runs.** Automatic compaction is DSH's pressure check before each step of a turn. It prices the session as the previous model request carried it, and compares that with the threshold: the lower of `compactThresholdPct` of the window and the window less `maxTokens` and a guard of a quarter of it. At or above the threshold, DSH's compaction engine first clears old tool results (the tool-result pruner) and measures again; only if the session is still above the threshold does it write a summary. The summary covers everything before a retained recent tail of at least 16% of the window less `maxTokens`, cut at a message boundary, so a large recent message stays verbatim. Because the check uses the previous request, one large tool result or pasted message can take the next request well past the threshold before compaction runs. The threshold keeps `maxTokens` and the guard free below the window for that growth, and a request the server refuses as too long makes DSH compact and retry it.
+
+**Prompts read again.** A local server reads a prompt before it sends anything, and caches what it has read. A session's prompt is read again from the point where it changed: after a summary, after old tool results are cleared, and for the summary request itself. With the plugin's default `summarize`, the summary request is a shortened copy of the conversation (older reasoning, images and long tool results cut) that the server hasn't seen, so it reads all of it. With `keepTurns: 1000`, `toolChars: 0` and `images: keep`, the request repeats the conversation as it was sent, and the server reads most of it from its cache. The plugin refuses, before sending it, a summary whose request leaves less than the summary's output cap and a 2,048-token margin of the window; the cap is at least the larger of `summaryMaxTokens` and `maxTokens`. A full copy reaches that limit sooner, so it suits a large window and the default threshold. The measured times are in the [Qwen on oMLX qualification record](../../investigations/v8-qwen-omlx-qualification.md).
+
 **Updating.** Adopt a new upstream release in the fork (its `MAGDA.md`), release it, then update `QWEN_QOL_RELEASE_TAG`, `QWEN_QOL_VERSION` and `QWEN_QOL_SHA256` and check upstream's release notes against the table above. A DSH update regenerates the preset patch from the new release's `standard` preset.
 
-See [operations](../agent-workspace-deployment.md#models).
+See [operations](../agent-workspace-deployment/models.md).
 
 ### Office documents
 
@@ -375,14 +382,35 @@ The accepted lifecycle is 30 minutes of meaningful inactivity before suspension
 and eight hours before permanent deletion. Both values are configurable. For the
 alpha, **meaningful activity** begins when Agent Manager accepts an authenticated,
 allowlisted DSH mutation RPC (for example prompt, session/terminal create, rename,
-write, cancel, or delete), plus an explicit resume or an executing foreground
-Agent turn. The lease is persisted before the mutation is sent to DSH; if lease
-persistence fails, the proxy rejects the request without executing it. DSH uses
+write, cancel, delete, or a slash command such as `/compact`), plus an explicit
+resume or an executing foreground Agent turn. The lease is persisted before the
+mutation is sent to DSH; if lease persistence fails, the proxy rejects the
+request without executing it. While such a request waits for its answer, Agent
+Manager keeps renewing the lease at the same interval as for a running turn:
+DSH runs `/compact` outside a turn, so no running status covers it, and its
+answer comes only once the summary is written. If DSH hasn't answered a slash
+command (`commands/execute`) within 15 seconds, Agent Manager starts the
+answer itself (200, `application/json`, `Cache-Control: no-transform`,
+`X-Accel-Buffering: no`) and writes a space every 15 seconds until DSH
+answers, so a proxy in front of the site that ends requests sending nothing
+doesn't cut the command off (#4034). DSH answers commands, failed ones too,
+with a JSON envelope and HTTP 200, and its client parses the body with
+`response.json()`, which skips the leading spaces; any other answer then ends
+the response as a failed connection. Agent Manager asks DSH for slash command
+answers uncompressed (`Accept-Encoding: identity`), because the runtime gzips
+responses of unknown length and the answer must follow the spaces as it is.
+The Gateway keeps an upstream `no-transform` when a request's `no-cache` makes
+it replace `Cache-Control`, so its compression doesn't hold the spaces back.
+DSH uses
 HTTP `POST` for both reads and writes, so method alone is deliberately
 insufficient. DSH reports foreground execution through the
 `api-session/status` Remote event. While that state is running, Agent Manager
 renews activity at a bounded interval, including turns longer than the
-30-minute suspension threshold. Per-socket ownership prevents one of several
+30-minute suspension threshold. The proxy reads the Host-to-browser WebSocket
+frames as they pass and inspects only text messages of at most 64 KiB. It skips
+larger messages without buffering them, such as the history DSH sends in a
+single frame when the UI opens a long session, and keeps watching that
+connection for status events. Per-socket ownership prevents one of several
 browser sockets from clearing another, a short disconnect grace covers transport
 reconnect, and the authoritative `session/list` running snapshot restores the
 baseline after reconnect. Each request is tagged with its browser-connection
@@ -401,6 +429,11 @@ renew an abandoned workspace forever. Page loads, other list/catalog/status RPCs
 unauthenticated or non-allowlisted requests, oversized bodies rejected by the
 proxy, lifecycle polling, merely opening a WebSocket, ordinary Remote-stream
 traffic, and WebSocket heartbeat/ping-pong frames do not renew the deadline.
+Agent Manager logs each transition (`Foreground activity: ...`): a session
+reported running or settled, a `session/list` snapshot that changes the running
+set or is ignored (with the reason), each renewal, sessions it stops renewing
+after a browser disconnects (saying whether any browser connection remains),
+and a WebSocket it stops observing.
 
 A meaningful request first advances the persisted claim activity timestamp and
 `SandboxClaim.spec.lifecycle.shutdownTime`, then extends the managed Magda API

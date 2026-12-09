@@ -19,8 +19,10 @@ for publication and synchronization details.
 
 ## Prerequisites
 
-- Minikube with the `ingress` addon and enough memory for Magda plus a DSH
-  sandbox.
+- Minikube with the F5 NGINX Ingress Controller on the node's ports 80/443
+  (not the `ingress` addon), installed as in the deployment guide's
+  [Minikube-specific setup](../agent-workspace-deployment/minikube.md),
+  and enough memory for Magda plus a DSH sandbox.
 - Kubernetes Agent Sandbox **v1.0.4** (the qualified version):
 
   ```sh
@@ -31,7 +33,7 @@ for publication and synchronization details.
 
 - The local Agent Manager, LLM Services and Agent Runtime images, plus the
   changed existing components listed in
-  [Build local images](../agent-workspace-deployment.md#build-local-images)
+  [Build local images](../agent-workspace-deployment/install.md#build-local-images)
   (including `magda-opa` and `magda-storage-api`), built and loaded into
   Minikube. Reset any workspace created by an earlier development
   image before qualification: bootstrap configuration is PVC-backed and an
@@ -41,37 +43,34 @@ for publication and synchronization details.
   `deploy/helm/local-deployment` (`local-deployment → magda → magda-core`).
   Component values are under `magda.magda-core`, while shared `global` values
   remain at the overlay root. Install with the documented
-  [umbrella Helm command](../agent-workspace-deployment.md#minikube-specific-setup). For a local
+  [umbrella Helm command](../agent-workspace-deployment/minikube.md). For a local
   self-signed ingress, route the in-Sandbox API URL through the ingress service
   and copy its CA into the Sandbox namespace before installing:
 
   ```sh
-  INGRESS_IP=$(kubectl -n ingress-nginx get svc ingress-nginx-controller \
+  INGRESS_IP=$(kubectl -n nginx-ingress get svc nginx-ingress-controller \
     -o jsonpath='{.spec.clusterIP}')
   kubectl create namespace magda-agent --dry-run=client -o yaml | kubectl apply -f -
-  kubectl -n ingress-nginx get secret magda-test-tls \
+  kubectl -n nginx-ingress get secret magda-test-tls \
     -o jsonpath='{.data.tls\.crt}' | base64 --decode >/tmp/magda-agent-ca.crt
   kubectl -n magda-agent create secret generic magda-agent-trusted-ca \
     --from-file=ca.crt=/tmp/magda-agent-ca.crt --dry-run=client -o yaml | kubectl apply -f -
   ```
 
   The certificate copied into the Sandbox must also be the certificate served
-  by the ingress Service. When the local Ingress omits `tls.secretName`, make
-  `magda-test-tls` the ingress-nginx default certificate (add the argument only
-  once), then wait for the controller rollout:
+  by the ingress Service. The local Ingress omits `tls.secretName`, so F5 serves
+  its wildcard certificate for `magda.test`; check the controller runs with
+  `-wildcard-tls-secret=nginx-ingress/magda-test-tls`:
 
   ```sh
-  kubectl -n ingress-nginx get deploy ingress-nginx-controller \
+  kubectl -n nginx-ingress get deploy nginx-ingress-controller \
     -o jsonpath='{.spec.template.spec.containers[0].args}' | \
-    grep -- '--default-ssl-certificate=ingress-nginx/magda-test-tls' || \
-    kubectl -n ingress-nginx patch deploy ingress-nginx-controller --type=json \
-      -p='[{"op":"add","path":"/spec/template/spec/containers/0/args/-","value":"--default-ssl-certificate=ingress-nginx/magda-test-tls"}]'
-  kubectl -n ingress-nginx rollout status deploy/ingress-nginx-controller
+    grep -- '-wildcard-tls-secret=nginx-ingress/magda-test-tls'
   ```
 
   Alternatively, set the Ingress `tls.secretName`, with the TLS Secret in the
   same namespace as the Ingress. Do not trust a copied certificate while the
-  controller is still serving its generated fake certificate.
+  controller serves a different one.
 
   Generate the cluster-specific Helm override (do not commit the ephemeral
   Service IP) and pass it after `deploy/helm/agent-workspace-minikube.yml`:
@@ -996,8 +995,8 @@ follows:
   host-only Minikube port such as `:18443`. Keep `DSH_PUBLIC_URL` browser-facing,
   but set `agent-services.llmApiUrl` to the in-cluster ingress URL on port 443.
 - `self-signed certificate`: `runtime.trustedCaSecret` is absent/stale, or
-  ingress-nginx is serving its generated fake certificate instead of the
-  certificate copied into that Secret. Compare SHA-256 fingerprints and configure
+  the ingress controller is serving another certificate (for F5, its wildcard
+  certificate) than the one copied into that Secret. Compare SHA-256 fingerprints and configure
   the controller default certificate or an Ingress `tls.secretName`.
 - HTTP 401: transport is repaired. A subsequent DSH turn should authenticate;
   inspect LLM Services and LiteLLM only if it still fails.

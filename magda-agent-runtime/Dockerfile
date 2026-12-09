@@ -23,9 +23,9 @@ ARG DSH_UPSTREAM_SHA=5badb15009ae1756c3afe0ae0cef1faafc290ccc
 # magda-io/dsh-qwen38-local-qol-fork (see its MAGDA.md), installed from the
 # package tarball its CI attaches to the release and pinned by SHA-256. Adopt a
 # new release by updating these three from the release and its SHA256SUMS.
-ARG QWEN_QOL_RELEASE_TAG=magda/0.3.8/1.0.1
-ARG QWEN_QOL_VERSION=0.3.8-magda.1.0.1
-ARG QWEN_QOL_SHA256=7b8d6ef1bb79bf370ace4a3c8e4987e62e1dcd961e56d00141f02a9628a9d65c
+ARG QWEN_QOL_RELEASE_TAG=magda/0.3.9/1.0.1
+ARG QWEN_QOL_VERSION=0.3.9-magda.1.0.1
+ARG QWEN_QOL_SHA256=cb060a4663fdcc42df9de3b38266684da3bb8515034d9e91cbe55ee221dea4e9
 ARG QWEN_QOL_URL=https://github.com/magda-io/dsh-qwen38-local-qol-fork/releases/download/${QWEN_QOL_RELEASE_TAG}/dsh-qwen38-local-qol-${QWEN_QOL_VERSION}.tgz
 ARG UV_VERSION=0.13.6
 ARG UV_IMAGE_DIGEST=sha256:af22a52f5eafef3d78e551599d405c02df61919d18028f0cea8eda93bc9986d0
@@ -166,6 +166,11 @@ LABEL io.magda.dsh.source="${DSH_SOURCE_REPO}" \
   io.magda.dsh.version="${DSH_VERSION}"
 COPY --from=uv /uv /usr/local/lib/magda-agent/uv
 COPY --chmod=0755 component/uv-wrapper.sh /usr/local/bin/uv
+# npm and npx keep their temporary files on the user's PVC too (#4040): the
+# wrappers replace the base image's links to npm's own CLI scripts.
+RUN rm /usr/local/bin/npm /usr/local/bin/npx
+COPY --chmod=0755 component/npm-wrapper.sh /usr/local/bin/npm
+COPY --chmod=0755 component/npm-wrapper.sh /usr/local/bin/npx
 RUN apt-get update \
   && apt-get install -y --no-install-recommends \
     bubblewrap ca-certificates curl file git jq less patch procps python3 \
@@ -328,6 +333,9 @@ ENV DSH_HOME=/data/agent-home \
   MAGDA_R_TMPDIR=/data/workspace/agent-harness/default-workspace/.tmp \
   MAGDA_R_REPOSITORY_URL=${R_REPOSITORY_URL} \
   npm_config_nodedir=/usr/local \
+  npm_config_cache=/data/workspace/agent-harness/default-workspace/.cache/npm \
+  npm_config_prefix=/data/workspace/agent-harness/default-workspace/.npm-global \
+  MAGDA_NODE_TMPDIR=/data/workspace/agent-harness/default-workspace/.tmp \
   UV_PYTHON_DOWNLOADS=manual \
   UV_PYTHON_PREFERENCE=system \
   PIP_REQUIRE_VIRTUALENV=true \
@@ -335,6 +343,8 @@ ENV DSH_HOME=/data/agent-home \
   DSH_TELEMETRY_DISABLED=1 \
   DSH_PERMISSION_MODE=workspace-write \
   DSH_BUNDLED_SKILL_DIR=/usr/local/lib/magda-agent/skills
+# Commands from global npm installs, after the image's own.
+ENV PATH="${PATH}:/data/workspace/agent-harness/default-workspace/.npm-global/bin"
 USER 10001:10001
 RUN mgd skills install --agent codex
 WORKDIR /data/workspace
@@ -364,6 +374,10 @@ RUN --mount=type=bind,from=python-test-download,source=/opt/python-mirror,target
   PYTHON_TEST_MIRROR=/tmp/python-mirror PYTHON_TEST_BUILD="${PYTHON_TEST_BUILD}" \
     PYTHON_TEST_VERSIONS="${PYTHON_TEST_VERSION_A} ${PYTHON_TEST_VERSION_B}" UV_VERSION="${UV_VERSION}" \
     node /usr/local/lib/magda-agent/qualification/test-image-python.mjs
+# npm, offline: a project install, npm ci, npx and a global install keep the
+# cache, temporary files and global packages in the managed working tree.
+COPY --chmod=0644 component/test-image-node.mjs /usr/local/lib/magda-agent/qualification/test-image-node.mjs
+RUN node /usr/local/lib/magda-agent/qualification/test-image-node.mjs
 RUN DSH_RELEASE_TAG="${DSH_RELEASE_TAG}" DSH_RELEASE_SHA="${DSH_RELEASE_SHA}" \
     DSH_UPSTREAM_REF="${DSH_UPSTREAM_REF}" DSH_UPSTREAM_SHA="${DSH_UPSTREAM_SHA}" \
     DSH_VERSION="${DSH_VERSION}" QWEN_QOL_VERSION="${QWEN_QOL_VERSION}" node /usr/local/lib/magda-agent/qualification/test-image.mjs \

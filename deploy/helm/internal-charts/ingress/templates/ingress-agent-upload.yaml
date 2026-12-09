@@ -3,9 +3,10 @@ Agent Workspace attachment uploads (DSH's upload route) stream through the
 gateway and the Agent Manager, up to global.agentWorkspace.maxUploadBytes.
 This path gets its own body-size limit, with request buffering off so nginx
 streams the upload instead of writing it to disk first; every other path keeps
-proxyBodySize. GCE ingress doesn't use these annotations.
+proxyBodySize. GCE ingress doesn't use these annotations. ingress-nginx only:
+the F5 NGINX version is in ingress-f5.yaml.
 */ -}}
-{{- if and (dig "agentWorkspace" "enabled" false .Values.global) (ne (.Values.ingressClass | default "") "gce") }}
+{{- if and (dig "agentWorkspace" "enabled" false .Values.global) (ne (.Values.ingressClass | default "") "gce") (not (include "magda.ingress.isF5" .)) }}
 {{- $domain := include "magda.getExternalDomain" . }}
 apiVersion: networking.k8s.io/v1
 kind: Ingress

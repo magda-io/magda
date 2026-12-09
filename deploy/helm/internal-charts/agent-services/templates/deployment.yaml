@@ -72,6 +72,8 @@ spec:
             - {name: IDLE_SUSPEND_SECONDS, value: {{ .Values.idleSuspendSeconds | quote }}}
             - {name: RECONCILE_INTERVAL_SECONDS, value: {{ .Values.reconcileIntervalSeconds | quote }}}
             - {name: RUNTIME_MAX_BODY_BYTES, value: {{ .Values.runtimeMaxBodyBytes | int64 | quote }}}
+            - {name: RUNTIME_IDLE_TIMEOUT_SECONDS, value: {{ .Values.runtimeIdleTimeoutSeconds | int64 | quote }}}
+            - {name: RUNTIME_COMMAND_KEEPALIVE_SECONDS, value: {{ .Values.runtimeCommandKeepaliveSeconds | int64 | quote }}}
             - {name: RUNTIME_MAX_UPLOAD_BYTES, value: {{ dig "agentWorkspace" "maxUploadBytes" 1073741824 .Values.global | int64 | quote }}}
             # The Workspace model config (agent-services.model). The Manager
             # writes it into a claimed Sandbox's Pod template on resume, so a

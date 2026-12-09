@@ -13,6 +13,9 @@ metadata:
   name: llm-services
 spec:
   replicas: {{ .Values.replicas }}
+  strategy:
+    rollingUpdate:
+      maxUnavailable: {{ .Values.global.rollingUpdate.maxUnavailable | default 0 }}
   selector:
     matchLabels: {service: llm-services}
   template:
@@ -37,6 +40,10 @@ spec:
             - {name: AUTH_API_URL, value: "http://authorization-api/v0"}
             - {name: LITELLM_URL, value: {{ $backendUrl | quote }}}
             - {name: ALLOWED_MODELS, value: {{ $allowedModelsJson | quote }}}
+            - {name: MODEL_PROVIDER_ENDPOINTS, value: {{ include "llm-services.providerEndpointsJson" . | quote }}}
+            - {name: PROVIDER_CHECK_CONNECT_TIMEOUT_SECONDS, value: {{ .Values.providerCheck.connectTimeoutSeconds | int | quote }}}
+            - {name: PROVIDER_CHECK_REACHABLE_CACHE_SECONDS, value: {{ .Values.providerCheck.reachableCacheSeconds | int | quote }}}
+            - {name: PROVIDER_CHECK_UNREACHABLE_CACHE_SECONDS, value: {{ .Values.providerCheck.unreachableCacheSeconds | int | quote }}}
             - name: LITELLM_MASTER_KEY
               valueFrom:
                 secretKeyRef:

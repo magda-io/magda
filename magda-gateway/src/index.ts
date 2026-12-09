@@ -258,7 +258,7 @@ const argv = addJwtSecretFromEnvVar(
         })
         .option("proxyTimeout", {
             describe:
-                "How long time (in seconds) before upstream service must complete request in order to avoid request timeout error.",
+                "How long (in seconds) the upstream request, and the client's connection, may go without data before the gateway ends the request. Unset means no timeout.",
             type: "string"
         })
         .option("agentManagerUrl", {

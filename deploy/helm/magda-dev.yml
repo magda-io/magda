@@ -12,6 +12,35 @@ global:
   enablePriorityClass: true
   defaultContactEmail: "magda-test@googlegroups.com"
   enableMultiTenants: false
+  # Agent Workspace with a Qwen model served by oMLX (#3997). Users get it only
+  # through access an administrator grants (an LLM access profile and the
+  # Agent Workspace role). The model server's address (`providerParams.api_base`)
+  # and the site's network settings for Workspaces are deployment-private: the
+  # deploy job adds them from the MAGDA_DEV_PRIVATE_VALUES values file.
+  agentWorkspace:
+    enabled: true
+  llmServices:
+    enabled: true
+    defaultModel:
+      displayName: Qwen3.8 27B
+      providerModel: openai/Qwen3.8-27B-oQ8e-mtp
+      providerParams:
+        # LiteLLM keepalives while the model reads a long prompt (#3998, #4000).
+        keepalive_seconds: 15
+      contextWindow: 131072
+      maxTokens: 20480
+      # Qwen3.8 27B reads images on oMLX 0.8.5 (checked through LLM Services and LiteLLM).
+      imageInput: true
+      reasoningEfforts: {"off": none, low: low, medium: medium, xhigh: xhigh}
+      reasoningEffort: medium
+      qwenLocal:
+        dialect: omlx
+        # Compaction summaries read mostly from oMLX's prompt cache (#4000):
+        # they repeat the conversation as sent, images included.
+        summarize:
+          keepTurns: 1000
+          toolChars: 0
+          images: keep
 
 tags:
   all: true
@@ -34,6 +63,10 @@ magda:
       data.act.gov.au: 30
   magda-core:
     ingress:
+      # The F5 NGINX Ingress Controller (the chart's default `controller`).
+      # Its IngressClass is `nginx`, and it allows snippets.
+      f5Nginx:
+        enableSnippets: true
       hostname: dev.magda.io
       ingressClass: nginx
       enableTls: true
@@ -43,6 +76,16 @@ magda:
         - dev.magda.io
         - "*.dev.magda.io"
 
+    agent-services:
+      warmPool:
+        type: gvisor
+        size: 1
+    llm-services:
+      litellm:
+        # The oMLX server's API key, created by hand in the release namespace.
+        providerSecret:
+          name: litellm-provider
+          key: api-key
     gateway:
       enableCkanRedirection: false
       enableAuthEndpoint: true
@@ -70,9 +113,11 @@ magda:
             scriptSrc:
             - "'self'"
             - https://*.googletagmanager.com
-            # the following two domains are for downloading Magda UI plugins from github release
+            # the following domains are for downloading Magda UI plugins from github release
+            # (GitHub now redirects release downloads to release-assets.githubusercontent.com)
             - github.com
             - objects.githubusercontent.com
+            - release-assets.githubusercontent.com
             imgSrc:
             - "'self'"
             - "data:"

@@ -22,11 +22,15 @@ Kubernetes: `>= 1.24.0-0`
 | decisionCacheSeconds | int | `30` | How long, in seconds, a caller's `llm/access/invoke` decision is cached (0 to 30; 0 disables the cache). This is the delay before a revoked grant stops working. Profile changes apply at once. |
 | global | object | `{}` |  |
 | image.name | string | `"magda-llm-services"` |  |
-| image.pullPolicy | string | `"IfNotPresent"` |  |
+| image.pullPolicy | string | `""` | Empty uses `global.image.pullPolicy`, then `IfNotPresent`. |
 | image.tag | string | `""` |  |
 | litellm.enabled | bool | `true` |  |
 | noAccessHelp.text | string | `""` | Optional help for users with no eligible model profile in the Agent Workspace or My Usage. Replaces the default help text, "Please contact system admin for access." Plain text, at most 1000 characters. |
 | noAccessHelp.url | string | `""` | Optional absolute `http` or `https` link shown with that message, e.g. an access request form. |
+| providerCheck.connectTimeoutSeconds | int | `3` | How long, in seconds, a connection attempt may take (1 to 60). |
+| providerCheck.enabled | bool | `true` | Check the model servers. Off, every request goes to LiteLLM. |
+| providerCheck.reachableCacheSeconds | int | `5` | How long, in seconds, a successful check is trusted (0 to 3600; 0 checks every request). For this long after the server stops, requests still take LiteLLM's slow failure. |
+| providerCheck.unreachableCacheSeconds | int | `5` | How long, in seconds, a failed check is trusted (0 to 3600; 0 checks every request). For this long after the server is back, requests are still answered that it is unavailable. |
 | replicas | int | `1` |  |
 | resources.limits.cpu | string | `"500m"` |  |
 | resources.limits.memory | string | `"256Mi"` |  |

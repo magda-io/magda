@@ -21,6 +21,9 @@ import ProfileService from "./profiles/ProfileService.js";
 import createProfileRouter from "./profiles/createProfileRouter.js";
 import { DEFAULT_USAGE_TIME_ZONE } from "./usage/periods.js";
 import createUsageRouter, { NoAccessHelp } from "./usage/createUsageRouter.js";
+import ProviderReachability, {
+    MODEL_UNAVAILABLE_MESSAGE
+} from "./ProviderReachability.js";
 import UserDirectory from "./usage/UserDirectory.js";
 
 export function parseAllowedModels(value: string | undefined): Set<string> {
@@ -86,6 +89,11 @@ export interface LlmServicesConfig {
     noAccessHelp?: NoAccessHelp;
     /** API-12 user names and search; by default against `authApiUrl`. */
     userDirectory?: UserDirectory;
+    /**
+     * Checks that a model's server accepts connections before a request is
+     * forwarded (#4027); by default, no model is checked.
+     */
+    providerReachability?: ProviderReachability;
 }
 
 // Upstream connection errors where the request can't have reached the model
@@ -131,6 +139,58 @@ export default function createApp(config: LlmServicesConfig) {
         allowedModels,
         servedModels
     });
+
+    const providerReachability =
+        config.providerReachability ?? new ProviderReachability(new Map());
+
+    /**
+     * The model's server can't be reached: say so at once, as the error the
+     * client already handles for that kind of request, instead of letting
+     * LiteLLM retry for minutes and end with a generic error (#4027). Nothing
+     * was forwarded, so nothing is charged.
+     */
+    function sendModelUnavailable(
+        res: Response,
+        path: string,
+        stream: boolean
+    ) {
+        res.setHeader("cache-control", "private, no-store, no-transform");
+        if (!stream) {
+            // OpenAI SDKs retry 5xx answers unless told not to
+            res.setHeader("x-should-retry", "false");
+            sendError(
+                res,
+                503,
+                MODEL_UNAVAILABLE_MESSAGE,
+                "llm_model_unavailable"
+            );
+            return;
+        }
+        res.status(200);
+        res.setHeader("content-type", "text/event-stream; charset=utf-8");
+        res.setHeader("x-accel-buffering", "no");
+        if (path === "/v1/responses") {
+            res.end(
+                `event: error\ndata: ${JSON.stringify({
+                    type: "error",
+                    code: "llm_model_unavailable",
+                    message: MODEL_UNAVAILABLE_MESSAGE,
+                    param: null,
+                    sequence_number: 0
+                })}\n\n`
+            );
+            return;
+        }
+        res.end(
+            `data: ${JSON.stringify({
+                error: {
+                    message: MODEL_UNAVAILABLE_MESSAGE,
+                    type: "service_unavailable",
+                    code: "llm_model_unavailable"
+                }
+            })}\n\ndata: [DONE]\n\n`
+        );
+    }
 
     function sendError(
         res: Response,
@@ -432,6 +492,12 @@ export default function createApp(config: LlmServicesConfig) {
                 return;
             }
             if (res.destroyed) return; // the client left during admission
+            if ((await providerReachability.isReachable(model)) === false) {
+                if (res.destroyed) return;
+                sendModelUnavailable(res, path, request.stream === true);
+                return;
+            }
+            if (res.destroyed) return; // the client left during the check
             const prepared = prepareRequestBody(path, body, request);
             const meter = new RequestMeter({
                 userId: res.locals.userId,

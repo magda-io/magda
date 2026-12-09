@@ -15,8 +15,9 @@
 # `agent-workspace-gke-magda-core.yml` for the direct `magda-core` shape.
 #
 # Images tagged localhost:5000/*:latest must be loaded into the Minikube node.
-# The LiteLLM provider Secret and the cluster-specific ingress Service IP
-# override are created separately; see docs/docs/agent-workspace-deployment.md.
+# The F5 NGINX Ingress Controller, the LiteLLM provider Secret and the
+# cluster-specific ingress Service IP override are created separately; see
+# docs/docs/agent-workspace-deployment.md.
 global:
   externalUrl: https://magda.test:18443
   useCombinedDb: true
@@ -186,9 +187,14 @@ magda:
         tag: latest
         pullPolicy: Never
 
+    # The F5 NGINX Ingress Controller, with snippets and the magda.test
+    # wildcard certificate, as in the deployment guide's Minikube setup.
     ingress:
       hostname: magda.test
+      controller: f5-nginx
       ingressClass: nginx
+      f5Nginx:
+        enableSnippets: true
       enableTls: true
       useDefaultCertificate: true
 

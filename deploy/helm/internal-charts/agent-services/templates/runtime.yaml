@@ -52,7 +52,9 @@ spec:
                 kubernetes.io/metadata.name: {{ .Values.ingressController.namespace }}
             podSelector:
               matchLabels:
-{{ toYaml .Values.ingressController.podLabels | indent 16 }}
+{{- /* An empty default, not a default map: a parent's map would merge into it,
+and a key set to null doesn't remove a subchart default in every Helm version. */}}
+{{ toYaml (.Values.ingressController.podLabels | default (dict "app.kubernetes.io/name" "nginx-ingress")) | indent 16 }}
         ports:
           - {port: 80, protocol: TCP}
           - {port: 443, protocol: TCP}

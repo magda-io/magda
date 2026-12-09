@@ -634,6 +634,11 @@ buildtest:helm-charts:
     - echo "chart assertions - Agent Workspace Minikube and GKE deployment profiles"
     - bash deploy/helm/magda-core/tests/agent-workspace-profiles.sh
 
+    # The F5 NGINX rendering of the ingress chart (#4023): mergeable Ingresses
+    # whose nginx.org/* annotations F5 silently ignores when misspelled.
+    - echo "chart assertions - F5 NGINX ingress rendering"
+    - bash deploy/helm/magda-core/tests/ingress-render.sh
+
     - echo "chart assertions - plugin compatibility handshake"
     - bash deploy/helm/magda-core/tests/compatibility-check.sh
 
@@ -1040,7 +1045,19 @@ Deploy Main Branch To Dev:
     - echo "$KUBECTL_CONFIG" > kubectlconfig.yaml
     - export KUBECONFIG=kubectlconfig.yaml
     - kubectl create secret docker-registry regcred --namespace default --docker-server=registry.gitlab.com --docker-username=magdabot --docker-password=$GITLAB_DOCKER_PASSWORD --docker-email=contact@magda.io --dry-run=client -o json | kubectl apply --namespace default -f -
-    - helm upgrade magda deploy/helm/local-deployment --install --recreate-pods -f deploy/helm/magda-dev.yml --timeout 3600m --wait
+    # The site's private values (the model server's address and the Agent
+    # Workspace network settings), kept out of the repository: a File variable.
+    - |
+      if [ -z "${MAGDA_DEV_PRIVATE_VALUES:-}" ] || [ ! -s "$MAGDA_DEV_PRIVATE_VALUES" ]; then
+        echo "Set the MAGDA_DEV_PRIVATE_VALUES File variable: magda-dev.yml needs the site's private values."
+        exit 1
+      fi
+    - helm upgrade magda deploy/helm/local-deployment --install --recreate-pods -f deploy/helm/magda-dev.yml -f "$MAGDA_DEV_PRIVATE_VALUES" --timeout 3600m --wait
+    # Warm Agent Workspace Sandboxes keep the runtime image they started with,
+    # and the main tag doesn't change: replace the unclaimed ones so the pool
+    # refills with this deploy's image. Users' Workspaces pull it when they next
+    # start (global.image.pullPolicy: Always).
+    - kubectl -n default-agents delete sandbox -l agents.x-k8s.io/warm-pool-sandbox --ignore-not-found
 
 pre-release:check-release-version:
   stage: pre-release

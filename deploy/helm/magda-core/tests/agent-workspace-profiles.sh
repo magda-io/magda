@@ -131,11 +131,22 @@ grep -q 'value: "https://magda.test:18443/api/v0/agent/runtime/"' "$tmp/minikube
 # Dynamic ingress IP override nested under magda.magda-core.agent-services.
 grep -Eq '^ +ip: 10\.96\.12\.34$' "$tmp/minikube.yaml"
 grep -q 'cidr: "10.96.12.34/32"' "$tmp/minikube.yaml"
+# F5 NGINX: a master with the host and TLS, and the Workspace minions.
 ingress="$(resource_document Ingress ingress "$tmp/minikube.yaml")"
-grep -q 'kubernetes.io/ingress.class: nginx' <<<"$ingress"
+grep -q 'nginx.org/mergeable-ingress-type: "master"' <<<"$ingress"
+grep -q 'ingressClassName: "nginx"' <<<"$ingress"
 grep -q 'host: "\?magda.test"\?' <<<"$ingress"
-grep -q 'nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"' <<<"$ingress"
-grep -q 'nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"' <<<"$ingress"
+grep -q '^  tls:$' <<<"$ingress"
+agent_ingress="$(resource_document Ingress ingress-agent "$tmp/minikube.yaml")"
+grep -q 'nginx.org/websocket-services: "gateway"' <<<"$agent_ingress"
+grep -q 'nginx.org/proxy-read-timeout: "3600"' <<<"$agent_ingress"
+grep -q 'nginx.org/proxy-buffering: "false"' <<<"$agent_ingress"
+resource_document Ingress ingress-agent-upload "$tmp/minikube.yaml" |
+    grep -q 'nginx.org/location-snippets: "proxy_request_buffering off;"'
+if grep -q 'nginx.ingress.kubernetes.io/' "$tmp/minikube.yaml"; then refuted $LINENO; fi
+# The Workspace NetworkPolicy allows the F5 controller's Pods.
+grep -A4 'kubernetes.io/metadata.name: nginx-ingress$' "$tmp/minikube.yaml" |
+    grep -q 'app.kubernetes.io/name: nginx-ingress$'
 grep -q '/api/v0/agent/runtime' "$tmp/minikube.yaml"
 # The provider credential is referenced, never committed.
 grep -q 'name: litellm-provider' "$tmp/minikube.yaml"
@@ -161,13 +172,21 @@ helm template magda "$chart" --namespace magda -f "$gke_profile" \
 if grep -q 'Source: magda-core/charts/agent-services/' "$tmp/gke.yaml"; then refuted $LINENO; fi
 grep -q 'Source: magda-core/charts/llm-services/' "$tmp/gke.yaml"
 gke_ingress="$(resource_document Ingress ingress "$tmp/gke.yaml")"
-grep -q 'kubernetes.io/ingress.class: magda-agent-nginx' <<<"$gke_ingress"
-grep -q 'nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"' <<<"$gke_ingress"
-grep -q 'nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"' <<<"$gke_ingress"
+grep -q 'nginx.org/mergeable-ingress-type: "master"' <<<"$gke_ingress"
+grep -q 'ingressClassName: "nginx"' <<<"$gke_ingress"
+# LLM Services without the Workspace: the unbuffered LLM route only.
+resource_document Ingress ingress-llm "$tmp/gke.yaml" | grep -q 'nginx.org/proxy-buffering: "false"'
+if resource_document Ingress ingress-agent "$tmp/gke.yaml" | grep -q .; then refuted $LINENO; fi
 
 helm template magda "$chart" --namespace magda -f "$gke_profile" \
     --set global.agentWorkspace.enabled=true >"$tmp/gke-enabled.yaml"
 gke_sandbox="$(resources_of_kind SandboxTemplate "$tmp/gke-enabled.yaml")"
+grep -A4 'kubernetes.io/metadata.name: nginx-ingress$' <<<"$gke_sandbox" |
+    grep -q 'app.kubernetes.io/name: nginx-ingress$'
+helm template magda "$chart" --namespace magda -f "$gke_profile" \
+    --set global.agentWorkspace.enabled=true --set tags.ingress=true >"$tmp/gke-enabled-ingress.yaml"
+resource_document Ingress ingress-agent-upload "$tmp/gke-enabled-ingress.yaml" |
+    grep -q 'nginx.org/location-snippets: "proxy_request_buffering off;"'
 grep -q 'runtimeClassName: "gvisor"' <<<"$gke_sandbox"
 grep -q 'storage: 10Gi' <<<"$gke_sandbox"
 grep -q 'storageClassName: "\?standard-rwo"\?' <<<"$gke_sandbox"

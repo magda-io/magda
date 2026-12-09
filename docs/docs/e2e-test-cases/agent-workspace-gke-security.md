@@ -4,7 +4,7 @@
 
 Record each run's environment, results and findings in the [GKE qualification investigation](../../investigations/v8-agent-workspace-gke-qualification.md).
 
-Use the [integrated Agent Workspace E2E](./agent-workspace.md) first to verify lifecycle, browser/DSH and model functionality on the deployed build; this extension is **provider-specific**. Read [security architecture](../architecture/agent-workspace-security.md) and the [GKE operator profile](../agent-workspace-deployment.md#gke-alpha-reference-profile).
+Use the [integrated Agent Workspace E2E](./agent-workspace.md) first to verify lifecycle, browser/DSH and model functionality on the deployed build; this extension is **provider-specific**. Read [security architecture](../architecture/agent-workspace-security.md) and the [GKE operator profile](../agent-workspace-deployment/gke.md#gke-alpha-reference-profile).
 
 ## GKE alpha qualification procedure
 
@@ -31,9 +31,10 @@ kubectl get ingressclass "$INGRESS_CLASS" -o jsonpath='{.spec.controller}{"\n"}'
 kubectl get storageclass "$STORAGE_CLASS" -o yaml
 ```
 
-The IngressClass controller must be `k8s.io/ingress-nginx` for the alpha reference
-path. A class owned by `nginx.org/ingress-controller` is F5 NGINX and is not a
-compatible substitute.
+The IngressClass controller must be `nginx.org/ingress-controller` (F5 NGINX)
+for Magda's ingress chart with its default `ingress.controller: f5-nginx`. A class
+owned by `k8s.io/ingress-nginx` is the retired community controller, which needs
+`ingress.controller: ingress-nginx`.
 
 ### L4 NLB shape
 
@@ -45,7 +46,7 @@ There must be no URL map or target HTTP(S) proxy. Discover the rule from the
 controller Service address and archive the complete resource chain:
 
 ```sh
-NLB_IP=$(kubectl -n ingress-nginx get svc ingress-nginx-controller \
+NLB_IP=$(kubectl -n nginx-ingress get svc nginx-ingress-controller \
   -o jsonpath='{.status.loadBalancer.ingress[0].ip}')
 gcloud compute forwarding-rules list \
   --filter="IPAddress=$NLB_IP" \
@@ -264,7 +265,8 @@ explicitly qualified alternative identity-isolation policy is adopted.
 
 ### WebSocket and reload behavior
 
-Verify rendered ingress annotations contain 3600-second read/send timeouts. Test:
+Verify the rendered Workspace Ingresses carry 3600-second read/send timeouts
+(with F5 NGINX, `ingress-agent`, `ingress-llm` and `ingress-agent-upload`). Test:
 
 1. a quiet DSH WebSocket beyond 60 seconds and beyond the chosen operational
    window;
@@ -272,11 +274,12 @@ Verify rendered ingress annotations contain 3600-second read/send timeouts. Test
 3. browser reconnect after Gateway and Agent Manager restart; and
 4. a controller configuration reload while a socket is open.
 
-Community ingress-nginx can close the old worker's socket after its
-`worker-shutdown-timeout` (240 seconds by default) without a WebSocket close
-frame. The browser must reconnect and recover. Retain timing and reconnect
-artifacts. The retired controller's alpha evidence cannot be inherited by a
-successor without rerunning these tests.
+A controller can close the old worker's socket after a reload: community
+ingress-nginx after its `worker-shutdown-timeout` (240 seconds by default),
+without a WebSocket close frame. F5 NGINX 5.8.1 kept sockets on the old worker
+through a reload in the qualification runs. Either way, the browser must
+reconnect and recover. Retain timing and reconnect artifacts, and rerun these
+tests for every controller and version.
 
 ### PD CSI and cleanup
 

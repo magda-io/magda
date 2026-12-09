@@ -11,6 +11,10 @@ import ProfileRepository from "./profiles/ProfileRepository.js";
 import ProfileService from "./profiles/ProfileService.js";
 import { isUuid } from "./profiles/validation.js";
 import { parseNoAccessHelp } from "./usage/createUsageRouter.js";
+import ProviderReachability, {
+    parseProviderCheckOptions,
+    parseProviderEndpoints
+} from "./ProviderReachability.js";
 
 const port = Number(process.env.PORT || 80);
 const jwtSecret = process.env.JWT_SECRET;
@@ -52,6 +56,10 @@ const app = createApp({
     liteLlmUrl: new URL(process.env.LITELLM_URL || "http://litellm:4000"),
     liteLlmKey,
     allowedModels: parseAllowedModels(process.env.ALLOWED_MODELS),
+    providerReachability: new ProviderReachability(
+        parseProviderEndpoints(process.env.MODEL_PROVIDER_ENDPOINTS),
+        parseProviderCheckOptions(process.env)
+    ),
     pool,
     usageEstimate: parseUsageEstimateConfig(process.env),
     observerLimits: parseUsageObserverLimits(process.env),

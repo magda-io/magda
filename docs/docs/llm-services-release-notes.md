@@ -48,4 +48,4 @@ The following behavior is part of the accounting contract:
 
 `403 llm_no_eligible_profile`, `429 llm_quota_exceeded` and `503 llm_usage_unavailable` distinguish missing access, exhausted limits and accounting failure. Quota refusals send `x-should-retry: false`. Remaining quota is an admission indicator, not a promise of tokens a running call may consume. User-specific responses are `private, no-store`.
 
-See the [operator procedure](./agent-workspace-deployment.md#llm-access-profiles-and-usage), [architecture](./architecture/llm-services.md), [test procedure](./e2e-test-cases/llm-services.md), [ADR 0013](./adrs/0013-central-llm-profile-management-and-invoke-grants.md) and [ADR 0014](./adrs/0014-translate-llm-invoke-decisions-to-profile-sql.md).
+See the [operator procedure](./agent-workspace-deployment/llm-services.md#llm-access-profiles-and-usage), [architecture](./architecture/llm-services.md), [test procedure](./e2e-test-cases/llm-services.md), [ADR 0013](./adrs/0013-central-llm-profile-management-and-invoke-grants.md) and [ADR 0014](./adrs/0014-translate-llm-invoke-decisions-to-profile-sql.md).

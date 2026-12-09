@@ -154,6 +154,8 @@ for expected in \
     'name: SKILL_ARCHIVE_MAX_NESTING_DEPTH, value: "8"' \
     'name: SKILL_ARCHIVE_MAX_MARKDOWN_BYTES, value: "1048576"' \
     'name: RUNTIME_MAX_BODY_BYTES, value: "16777216"' \
+    'name: RUNTIME_IDLE_TIMEOUT_SECONDS, value: "1800"' \
+    'name: RUNTIME_COMMAND_KEEPALIVE_SECONDS, value: "15"' \
     'name: RUNTIME_MAX_UPLOAD_BYTES, value: "1073741824"'; do
     grep -Fq "$expected" "$tmp/model-default.yaml"
 done
@@ -225,6 +227,10 @@ expect_model "$tmp/qwen-defaults.yaml" 'eq(m.qwenLocal, {dialect: "omlx", thinki
 if resource_document ConfigMap litellm-config "$tmp/qwen-defaults.yaml" | grep -qi 'qwenLocal\|thinking'; then refuted $LINENO; fi
 # LiteLLM's keepalive while a local model reads a long prompt is a route parameter.
 resource_document ConfigMap litellm-config "$tmp/qwen-defaults.yaml" | grep -Fq '"keepalive_seconds": 15'
+# LLM Services checks that a route's api_base accepts connections before it
+# forwards a request, so a model server that is off is reported at once (#4027).
+resource_document Deployment llm-services "$tmp/qwen-defaults.yaml" |
+    grep -Fq 'name: MODEL_PROVIDER_ENDPOINTS, value: "{\"magda-agent-default\":\"http://omlx.test:8000/v1\"}"'
 render "$tmp/qwen-custom.yaml" magda test "${qwen_args[@]}" \
     --set global.llmServices.defaultModel.maxTokens=32768 \
     --set-json 'global.llmServices.defaultModel.qwenLocal={"dialect":"llamacpp","thinkingBudgets":{"xhigh":16384},"compactThresholdPct":65,"summaryMaxTokens":16384,"summarize":{"images":"keep","keepTurns":1000,"toolChars":0,"capRatio":1.5}}'
@@ -433,6 +439,19 @@ expect_failure 'agent-services.warmPool.size must be a non-negative integer' \
         --set global.agentWorkspace.enabled=true \
         --set global.llmServices.enabled=true \
         --set-string agent-services.warmPool.size=one
+expect_failure 'agent-services.runtimeIdleTimeoutSeconds must be a positive integer' \
+    helm template magda "$chart" --namespace test \
+        --set global.agentWorkspace.enabled=true \
+        --set global.llmServices.enabled=true \
+        --set agent-services.runtimeIdleTimeoutSeconds=0
+expect_failure 'agent-services.runtimeCommandKeepaliveSeconds must be a positive integer' \
+    helm template magda "$chart" --namespace test \
+        --set global.agentWorkspace.enabled=true \
+        --set global.llmServices.enabled=true \
+        --set agent-services.runtimeCommandKeepaliveSeconds=0
+render "$tmp/command-keepalive.yaml" magda test "${model_args[@]}" \
+    --set agent-services.runtimeCommandKeepaliveSeconds=30
+grep -Fq 'name: RUNTIME_COMMAND_KEEPALIVE_SECONDS, value: "30"' "$tmp/command-keepalive.yaml"
 expect_failure 'agent-services.skillArchive.maxCompressedBytes must be a positive integer' \
     helm template magda "$chart" --namespace test \
         --set global.agentWorkspace.enabled=true \
@@ -654,6 +673,24 @@ expect_model "$tmp/provider-params.yaml" '!("providerParams" in m) && !("provide
 [[ "$(grep -c 'aws_region_name' "$tmp/provider-params.yaml")" == 1 ]]
 # Unset, a route has no extra parameters.
 if resource_document ConfigMap litellm-config "$tmp/model-default.yaml" | grep -q 'aws_region_name'; then refuted $LINENO; fi
+# Without an api_base, a model isn't checked.
+resource_document Deployment llm-services "$tmp/model-default.yaml" |
+    grep -Fq 'name: MODEL_PROVIDER_ENDPOINTS, value: "{}"'
+# The check's timings, and turning it off.
+for expected in \
+    'name: PROVIDER_CHECK_CONNECT_TIMEOUT_SECONDS, value: "3"' \
+    'name: PROVIDER_CHECK_REACHABLE_CACHE_SECONDS, value: "5"' \
+    'name: PROVIDER_CHECK_UNREACHABLE_CACHE_SECONDS, value: "5"'; do
+    resource_document Deployment llm-services "$tmp/model-default.yaml" | grep -Fq "$expected"
+done
+render "$tmp/provider-check-off.yaml" magda test "${qwen_args[@]}" \
+    --set-json 'global.llmServices.defaultModel.providerParams={"api_base":"http://omlx.test:8000/v1"}' \
+    --set llm-services.providerCheck.enabled=false \
+    --set llm-services.providerCheck.reachableCacheSeconds=30
+resource_document Deployment llm-services "$tmp/provider-check-off.yaml" |
+    grep -Fq 'name: MODEL_PROVIDER_ENDPOINTS, value: "{}"'
+resource_document Deployment llm-services "$tmp/provider-check-off.yaml" |
+    grep -Fq 'name: PROVIDER_CHECK_REACHABLE_CACHE_SECONDS, value: "30"'
 # Additional models carry their own.
 render "$tmp/provider-params-additional.yaml" magda test "${model_args[@]}" \
     --set-json 'global.llmServices.additionalModels=[{"alias":"magda-bedrock","providerModel":"bedrock/au.anthropic.claude-opus-5-5","providerParams":{"aws_region_name":"ap-southeast-2"},"contextWindow":1000000,"maxTokens":128000}]'
@@ -785,6 +822,8 @@ render "$tmp/external-multi-model.yaml" magda test \
 if grep -q 'Source: magda-core/charts/llm-services/charts/litellm/' "$tmp/external-multi-model.yaml"; then refuted $LINENO; fi
 expect_model "$tmp/external-multi-model.yaml" 'm.alias === "external-agent"'
 grep -Fq 'name: ALLOWED_MODELS, value: "[\"external-agent\",\"other-model\"]"' "$tmp/external-multi-model.yaml"
+# An external backend's models aren't checked: their addresses aren't known.
+grep -Fq 'name: MODEL_PROVIDER_ENDPOINTS, value: "{}"' "$tmp/external-multi-model.yaml"
 # A minimal entry gets the defaults: text only, the default levels, and no
 # effort for main turns, titles or compaction.
 render "$tmp/minimal-entry.yaml" magda test "${model_args[@]}" \
@@ -984,22 +1023,22 @@ gateway_config_json "$tmp/request-timeouts-override.yaml" >"$tmp/gateway-request
 resource_document Deployment gateway "$tmp/request-timeouts-override.yaml" | grep -Fq '"--requestTimeout", "0",'
 resource_document Deployment gateway "$tmp/request-timeouts-override.yaml" | grep -Fq '"--earlyRejectionLingerSeconds", "10",'
 
-# #3847: ingress-nginx WebSocket timeouts.
+# #3847: ingress-nginx WebSocket timeouts. F5 NGINX: ingress-render.sh.
 ingress_annotations() {
     resource_document Ingress ingress "$1" | sed -n '/^  annotations:$/,/^  [a-z]/p'
 }
-render "$tmp/ingress-disabled.yaml" magda test --set tags.ingress=true
-render "$tmp/ingress-llm-only.yaml" magda test --set tags.ingress=true \
+render "$tmp/ingress-disabled.yaml" magda test --set tags.ingress=true --set ingress.controller=ingress-nginx
+render "$tmp/ingress-llm-only.yaml" magda test --set tags.ingress=true --set ingress.controller=ingress-nginx \
     --set global.llmServices.enabled=true
-render "$tmp/ingress-enabled.yaml" magda test --set tags.ingress=true \
+render "$tmp/ingress-enabled.yaml" magda test --set tags.ingress=true --set ingress.controller=ingress-nginx \
     --set global.agentWorkspace.enabled=true \
     --set global.llmServices.enabled=true
-render "$tmp/ingress-override.yaml" magda test --set tags.ingress=true \
+render "$tmp/ingress-override.yaml" magda test --set tags.ingress=true --set ingress.controller=ingress-nginx \
     --set global.agentWorkspace.enabled=true \
     --set global.llmServices.enabled=true \
     --set ingress.proxyReadTimeout=7200 \
     --set ingress.proxySendTimeout=1800
-render "$tmp/ingress-disabled-explicit.yaml" magda test --set tags.ingress=true \
+render "$tmp/ingress-disabled-explicit.yaml" magda test --set tags.ingress=true --set ingress.controller=ingress-nginx \
     --set ingress.proxyReadTimeout=120
 for file in ingress-disabled ingress-llm-only; do
     [[ "$(count_kind Ingress "$tmp/$file.yaml")" == 1 ]]
@@ -1026,7 +1065,7 @@ upload_ingress "$tmp/ingress-enabled.yaml" | grep -qx '    nginx.ingress.kuberne
 upload_ingress "$tmp/ingress-enabled.yaml" | grep -qx '      - pathType: Exact'
 upload_ingress "$tmp/ingress-enabled.yaml" | grep -qx '        path: /api/v0/agent/runtime/api/session/uploadFileBinary'
 ingress_annotations "$tmp/ingress-enabled.yaml" | grep -qx '    nginx.ingress.kubernetes.io/proxy-body-size: "100M"'
-render "$tmp/ingress-upload-500m.yaml" magda test --set tags.ingress=true \
+render "$tmp/ingress-upload-500m.yaml" magda test --set tags.ingress=true --set ingress.controller=ingress-nginx \
     --set global.agentWorkspace.enabled=true \
     --set global.llmServices.enabled=true \
     --set global.agentWorkspace.maxUploadBytes=524288000
@@ -1044,6 +1083,40 @@ for value in 0 -1 1.5 abc; do
         --set global.llmServices.enabled=true \
         --set global.agentWorkspace.maxUploadBytes=$value
 done
+
+# Agent Manager, the Workspace runtime and LLM Services follow
+# global.image.pullPolicy, like the other Magda images; a component's own
+# image.pullPolicy still wins (#3997).
+pull_policies() {
+    local file="$1"
+    resource_document Deployment agent-manager "$file" | sed -n 's/^ *imagePullPolicy: //p'
+    resources_of_kind SandboxTemplate "$file" | sed -n 's/^ *imagePullPolicy: //p'
+    resource_document Deployment llm-services "$file" | sed -n 's/^ *imagePullPolicy: //p'
+}
+pull_policy_args=(--set global.agentWorkspace.enabled=true --set global.llmServices.enabled=true)
+render "$tmp/pull-default.yaml" magda test "${pull_policy_args[@]}"
+[[ "$(pull_policies "$tmp/pull-default.yaml" | tr '\n' ' ')" == '"IfNotPresent" "IfNotPresent" "IfNotPresent" ' ]]
+render "$tmp/pull-global.yaml" magda test "${pull_policy_args[@]}" \
+    --set global.image.pullPolicy=Always
+[[ "$(pull_policies "$tmp/pull-global.yaml" | tr '\n' ' ')" == '"Always" "Always" "Always" ' ]]
+render "$tmp/pull-own.yaml" magda test "${pull_policy_args[@]}" \
+    --set global.image.pullPolicy=Always \
+    --set agent-services.manager.image.pullPolicy=Never \
+    --set agent-services.runtime.image.pullPolicy=IfNotPresent \
+    --set llm-services.image.pullPolicy=Never
+[[ "$(pull_policies "$tmp/pull-own.yaml" | tr '\n' ' ')" == '"Never" "IfNotPresent" "Never" ' ]]
+
+# LLM Services rolls out like the other Magda Deployments: its
+# maxUnavailable is global.rollingUpdate.maxUnavailable. With 1, `helm upgrade
+# --wait` doesn't wait for its readiness, which needs the `llm` database that
+# the post-upgrade migrator creates.
+llm_max_unavailable() {
+    resource_document Deployment llm-services "$1" | sed -n 's/^ *maxUnavailable: //p'
+}
+[[ "$(llm_max_unavailable "$tmp/pull-default.yaml")" == 0 ]]
+render "$tmp/llm-rolling-update.yaml" magda test "${pull_policy_args[@]}" \
+    --set global.rollingUpdate.maxUnavailable=1
+[[ "$(llm_max_unavailable "$tmp/llm-rolling-update.yaml")" == 1 ]]
 
 # Other annotations are unchanged by the Workspace flag.
 diff <(ingress_annotations "$tmp/ingress-disabled.yaml") \
