@@ -568,11 +568,17 @@ For a `create` operation, the decision is made on the resource to be created. So
 
 Each resource type's policy decides which constraints it honours, and for which operations. A resource that is only managed centrally can honour unconstrained permissions only: e.g. roles and permissions themselves (`authObject/role/*`, `authObject/permission/*`). Registry records have one extra rule: an org unit constrained `read` also covers records with no org unit.
 
-Org units themselves (`authObject/orgUnit/*`) honour unconstrained and org unit constrained permissions. With an org unit constrained permission, a user can read, create (under), update and move org units within their own org unit's sub tree, which includes their own org unit:
+Org units themselves (`authObject/orgUnit/*`) honour unconstrained and org unit constrained permissions. With an org unit constrained permission, a user can read, create (under), update and move org units within their own org unit's sub tree, which includes their own org unit, and delete empty org units and sub trees below it:
 
 - **Update:** the user's org unit or any org unit below it.
 - **Move** (`PUT /v0/auth/orgunits/:nodeId/move/:newParentId`): needs `update` on the moved org unit and `create` on its new parent, so the move must stay within the user's sub tree. As a result, the user can't move their own org unit.
-- **Delete:** never allowed under the constraint; it needs an unconstrained `authObject/orgUnit/delete`. Deleting an org unit doesn't reassign the users and records that belong to it, and a user whose access is limited to their sub tree can't see or fix those.
+- **Delete** (`DELETE /v0/auth/orgunits/:nodeId`, and `DELETE /v0/auth/orgunits/:nodeId/subtree` for a sub tree): only an org unit, or a sub tree whose top org unit is, strictly below the user's own org unit (never their own org unit or one above it). The policy decides this, in the delete transaction, on the locked org unit tree and the user's current org unit.
+
+Whatever the grant, only an org unit with no org units below it and no users assigned to it can be deleted, and a sub tree only when no users are assigned to any org unit in it; otherwise the request is refused with 409. Move or delete the org units below it, and assign its users to other org units, first. The policy decision and the checks run in the delete transaction, under the org unit tree lock, and the rows being deleted are locked before the checks, so concurrent changes can't change the outcome; a delete that waits for the locks longer than 10 seconds fails with 503.
+
+Deleting an org unit doesn't change the records and other resources that belong to it (e.g. datasets, access groups, storage objects, LLM access profiles): they keep the deleted org unit's id. A deleted org unit isn't in anyone's `managingOrgUnitIds` or `orgUnitAncestorIds`, so org unit constrained permissions no longer reach those resources, and they aren't treated as having no org unit (the "no org unit" read rules don't apply to them). Deleting even an empty org unit can therefore remove access that managers of the org units above it had through it. Other grants (unconstrained, owner, pre-authorised, exemption) still apply: to recover, a user with such a grant (e.g. an administrator) assigns the resources to an existing org unit. Deleted org unit ids are never reused. Each deletion is logged by the Authorization API as an `orgUnitDeleted` JSON line.
+
+[ADR 0016](../adrs/0016-delegated-org-unit-management.md) explains why org unit permissions work this way, including the alternatives considered.
 
 A `Role` can be simply considered as a container of `Permissions`. We can't assign `Permission` directly to a user. Instead, we need to assign a `Role` to a user. The access of a user depends on all `Permissions` that are associated with the user via all user's `Roles`.
 

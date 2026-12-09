@@ -3,13 +3,17 @@ import { Router } from "express";
 import _ from "lodash";
 import Database from "./Database.js";
 import { User } from "magda-typescript-common/src/authorization-api/model.js";
-import { getUserSession } from "magda-typescript-common/src/session/GetUserSession.js";
 import OpaCompileResponseParser from "magda-typescript-common/src/OpaCompileResponseParser.js";
 import setResponseNoCache from "magda-typescript-common/src/express/setResponseNoCache.js";
 import GenericError from "magda-typescript-common/src/authorization-api/GenericError.js";
 import fetch, { RequestInit } from "node-fetch";
 import urijs from "urijs";
 import objectPath from "object-path";
+import {
+    resourceUriOfOperation,
+    setDecisionUser,
+    toFullDecisionResponse
+} from "./policyDecision.js";
 
 export interface OpaRouterOptions {
     opaUrl: string;
@@ -177,13 +181,7 @@ export default function createOpaRouter(options: OpaRouterOptions): Router {
 
         normaliseInputField(reqData);
 
-        reqData.input.user = userInfo;
-
-        const sessionClaim = getUserSession(req, jwtSecret).valueOr({});
-
-        reqData.input.user.session = sessionClaim.session;
-
-        reqData.input.timestamp = Date.now();
+        setDecisionUser(reqData.input, userInfo, req, jwtSecret);
 
         reqOpts.json = reqData;
 
@@ -290,12 +288,7 @@ export default function createOpaRouter(options: OpaRouterOptions): Router {
             operationUri = operationUri.substring(1);
         }
 
-        const opUriParts = operationUri.split("/");
-
-        let resourceUri =
-            opUriParts.length > 1
-                ? opUriParts.slice(0, opUriParts.length - 1).join("/")
-                : opUriParts[0];
+        let resourceUri = resourceUriOfOperation(operationUri);
 
         if (
             req?.query?.resourceUri &&
@@ -686,22 +679,7 @@ export default function createOpaRouter(options: OpaRouterOptions): Router {
                     if (!reqOpts.json.unknowns) {
                         // result here is from policy full evaluation endpoint
                         // response is in shape of: { result: any }
-                        if (
-                            !data ||
-                            typeof data !== "object" ||
-                            !data.hasOwnProperty("result")
-                        ) {
-                            throw new Error(
-                                "Invalid response from policy query endpoint: " +
-                                    JSON.stringify(data)
-                            );
-                        }
-                        const resData = {
-                            hasResidualRules: false,
-                            result: data?.result,
-                            hasWarns: false,
-                            unknowns: [] as string[]
-                        };
+                        const resData = toFullDecisionResponse(data);
                         if (options?.debug === true) {
                             console.log(
                                 `Auth decision: ${JSON.stringify(resData)}`
