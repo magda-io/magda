@@ -35,3 +35,4 @@ wondering "why was it done this way?".
 - [0013 — Central LLM profile management with audience and role-based invoke grants](./0013-central-llm-profile-management-and-invoke-grants.md)
 - [0014 — Translate one caller invoke decision into profile SQL](./0014-translate-llm-invoke-decisions-to-profile-sql.md)
 - [0015 — Explicit `mgd publisher` commands, with the agent skill owning the publisher question](./0015-explicit-mgd-publisher-commands.md)
+- [0016 — Delegated org unit deletion: local integrity checks, fail-closed resource references](./0016-delegated-org-unit-deletion.md)
