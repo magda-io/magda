@@ -15,6 +15,8 @@
 3. Ask a natural task such as "Find the relevant datasets and help me reconcile this month's figures." You do **not** have to mention `mgd` or the catalogue: if the data you refer to isn't already in the Workspace, the agent searches your MAGDA catalogue first. It asks you to choose if several datasets match, and tells you if it finds none before asking for an upload or looking elsewhere.
 4. Review assumptions, data provenance, outputs and changes. User-scoped MAGDA authorization still controls every dataset request. Treat agent-generated code and results as work to verify, not as guaranteed correct.
 
+To get more room, select **Full screen** in the Workspace toolbar. The Workspace then fills the browser window, without MAGDA's header, Settings navigation and footer; your conversation and any running task carry on as they were. Select **Exit full screen** to return to the normal layout. The page also returns to it by itself when the Workspace is suspended or stops being ready.
+
 The Workspace keeps local files and DSH session history across browser refresh, suspend/resume and Pod replacement as long as its PVC remains. **Reset, terminate and logout deliberately destroy** its local Workspace and unpublished drafts. Publish important data/outputs to a suitable durable MAGDA dataset first.
 
 ## Work with Word, PowerPoint and Excel files
