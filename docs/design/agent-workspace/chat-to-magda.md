@@ -19,7 +19,7 @@ The design below follows the existing source inspection. The proposed API shapes
 *Design mock-up, not a screenshot of implemented behaviour. All three toolbar actions are delivered in Stage 1.*
 
 - Keep the existing floating **Chat to Magda** button on catalogue pages that currently support it (home, search, organisations, dataset/distribution details, drafts, all datasets, content pages and the existing error route as appropriate).
-- Clicking the launcher deliberately starts or resumes the workspace if needed, or immediately reuses the READY workspace; initialise a dedicated chat conversation on first open. Show progress and recovery states if the workspace is not ready.
+- Clicking the launcher and opening the drawer is an explicit, one-time request to prepare the assistant: automatically start an ABSENT workspace or resume a SUSPENDED workspace, or immediately reuse a READY workspace. Show progress without a redundant Start/Resume click. Once the opening preparation is consumed, a subsequently suspended/absent workspace must not automatically resume/start merely because the drawer remains open; show an explicit recovery button. See section 7.
 - Keep the existing right-hand drawer and close control. Use one responsive default width (approximately 600–700px on desktop as an initial suggestion, adapting to available space; full viewport width on mobile). Do not reproduce the legacy Small / Large / Full Screen size selector in agent mode.
 - Embed the native DSH current-session UI in a lite presentation, hiding only the **left navigation sidebar and its collapsed icon rail** (including left-navigation entry points as necessary). Retain the native right-hand preview sidebar, its open/collapse and preview fullscreen controls, Chat/Trajectory, session action menu where appropriate, composer, tool execution and approvals, attachments, charts, file results, document previews, to-do panel and session statistics. DSH owns its responsive layout, including the narrow preview-only presentation when the right panel occupies the available space.
 - Apart from the title and existing close control, expose exactly three Magda toolbar actions: **Open in Agent Workspace**, **+ New Chat**, and a compact icon-only **Full screen / Exit full screen** toggle with an accessible name and tooltip. Move the Open in Agent Workspace action into this toolbar, not a separate row. Wrap/adapt controls on narrow screens so actions remain accessible; when the drawer already fills the viewport, an expand action may be omitted or disabled.
@@ -249,21 +249,59 @@ Unlike browser-local WebLLM, the new implementation needs a managed sandbox and 
 
 ```mermaid
 flowchart TD
-    O["User deliberately opens Chat to Magda"] --> S["Check workspace status and access"]
-    S --> R["READY: reuse workspace"]
-    S --> A["ABSENT: start workspace"]
-    S --> U["SUSPENDED: resume workspace"]
-    S --> E["Transition / failure / denied: show progress or recovery UI"]
-    A --> P["Wait until READY"]
+    O["User clicks Chat to Magda and opens drawer"] --> S["Check current status and access; one opening preparation intent"]
+    S --> R["READY: reuse workspace; consume opening intent"]
+    S --> A["ABSENT: consume intent; start once"]
+    S --> U["SUSPENDED: consume intent; resume once"]
+    S --> T["SUSPENDING at initial open: wait; if SUSPENDED and still eligible, resume once"]
+    S --> B["Already starting/resuming: observe transition; no duplicate write"]
+    S --> E["Deleting / failure / denied: no automatic write; recovery UI"]
+    T --> U
+    A --> P["Observe lifecycle progress"]
     U --> P
-    P --> C["Create or reopen selected chat session"]
-    R --> C
+    B --> P
+    P --> R
+    R --> C["Create or reopen selected native chat session"]
     C --> D["Render DSH lite view"]
+    D --> L["Later suspension / absence"]
+    L --> M["Explicit Resume / Start button; no automatic restart"]
+    M --> P
 ```
 
 Much of the existing lifecycle logic is in [AgentWorkspacePage.tsx](../../../magda-web-client/src/Components/Settings/AgentWorkspacePage.tsx). Consider extracting reusable logic into a hook/controller (e.g. `useAgentWorkspace()`) and reusable lifecycle components. Both the Settings page and drawer can use [AgentWorkspaceApis.ts](../../../magda-web-client/src/api-clients/AgentWorkspaceApis.ts). Keep backend lifecycle authoritative, deduplicate where practical and avoid changing behaviour of the Settings page. Reuse existing polling/visibility handling (at original inspection, 10 seconds for stable READY and two seconds during transitions or active skill sync).
 
-Opening the launcher may implicitly start/resume if needed, with clear progress and explanation of workspace resource/retention semantics. Alternatively provide the appropriate explicit start/resume affordance if qualification identifies a better UX. No workspace should be provisioned simply by visiting a page with a launcher. Surface allocating, bootstrapping, resuming, suspending, deleting, failed, degraded, denied and model-access/skill-sync states with appropriate guidance. Do not introduce destructive controls into the lite drawer unless justified. Existing logout, reset, termination, authorisation revocation and suspension remain authoritative for the entire workspace.
+### 7A. Automatic preparation on deliberate drawer opening
+
+**Decision:** Automatically prepare the workspace in response to a user action; never automatically keep it alive. The transition from a closed drawer to an open drawer, caused by clicking the eligible Chat to Magda launcher, is the sole implicit start/resume trigger. This supersedes the earlier optional explicit-start/resume UX and the initial implementation in [PR #4060](https://github.com/magda-io/magda/pull/4060). Ordinary Settings Agent Workspace retains its explicit lifecycle controls, and the legacy WebGPU chatbot is unchanged.
+
+| Lifecycle state | Initial opening preparation | Later while the same drawer remains open |
+| --- | --- | --- |
+| ABSENT | Automatically start once | Explicit Start button; never recreate automatically |
+| SUSPENDED | Automatically resume once | Explicit Resume button; never resume automatically |
+| READY | Reuse immediately; consume opening intent without a lifecycle write | Continue existing runtime |
+| Allocating / bootstrapping / resuming (existing operation) | Observe progress; consume opening intent without starting another operation | Observe progress |
+| SUSPENDING | Observe progress; if this was the initial status, resume once after confirmed SUSPENDED while the same opening intent is valid | Let suspension complete; show Resume |
+| DELETING / destructive transition | Observe status; invalidate opening intent; do not recreate when ABSENT | Observe status; explicit Start if allowed once ABSENT |
+| FAILED / DEGRADED / status request or mutation error | Clear opening intent; meaningful error/recovery UI | No automatic retry; explicit recovery |
+| Access denied / revoked / logout | Invalidate opening intent and use existing access/logout behaviour | Same; do not recreate or resume |
+
+An opening intent is per deliberate closed-to-open interaction, not per status update, React mount/effect execution, render, route, tab visibility, polling tick, resize or iframe reconnect. A genuine close followed by a new launcher click creates a new intent. Opening an already-open drawer (including repeated clicks) does not. Once the initial preparation is satisfied (READY or existing provisioning), a start/resume is dispatched, or the intent is invalidated, it cannot be reused by subsequent lifecycle transitions. The initial SUSPENDING exception permits waiting for that specific transition, not a recurring state-driven resume loop. If the transition becomes deleting, failed, denied or otherwise unsafe, invalidate the intent. In particular, observing ABSENT after deletion must never trigger automatic provisioning using an old opening intent.
+
+For normal initial start/resume, replace the extra Start/Resume button with a loading/progress view (e.g. **Preparing your assistant…** or **Resuming your conversation…**). Keep the existing title/close control, disabled session-dependent toolbar actions, accessible progress/status, existing model-access/skill-sync warnings and useful lifecycle details. Reuse READY workspace and restore the remembered session after resume; no new chat merely because the workspace was suspended. Inform users that this uses their private shared workspace and configured server-side model, that workspace resources/charges may apply, and that logout destroys local workspace state. Retain this information in appropriate first-use/progress guidance and user/deployment documentation; opening must not submit a prompt or initiate inference by itself.
+
+If the workspace suspends later while the drawer is still open (including because the browser was hidden/inactive), display the existing suspended-state explanation and **Resume Agent Workspace** action, as in #4060. Resume is now an explicit user decision. If the workspace is later absent, show an explicit Start action if authorised. A failed start/resume displays a meaningful error and a user-activated Retry/appropriate recovery action; Retry may refresh status and request one new preparation attempt, not blindly repeat a POST with an unknown outcome. No automatic error retry or restart loop. Preserve the selected session where it still exists; respect existing stale-session/recovery rules after destructive operations.
+
+### 7B. Suggested implementation against #4060
+
+The current implementation already separates the intentionally opened [AgentChatLauncher.tsx](https://github.com/magda-io/magda/blob/4442a9a39f607a61fece17333a05a90d985cbe68/magda-web-client/src/Components/Chatbot/AgentChatLauncher.tsx), [AgentChatBox.tsx](https://github.com/magda-io/magda/blob/4442a9a39f607a61fece17333a05a90d985cbe68/magda-web-client/src/Components/Chatbot/AgentChatBox.tsx) and [useAgentWorkspace.ts](https://github.com/magda-io/magda/blob/4442a9a39f607a61fece17333a05a90d985cbe68/magda-web-client/src/Components/Settings/useAgentWorkspace.ts). The launcher mounts the drawer only when opened; the drawer currently offers explicit Start and Resume buttons; the shared controller already has request generations, a mutation-pending guard, status polling and unmount invalidation. Reuse these seams.
+
+- Keep the automatic preparation policy specific to the chatbot surface; do not change default behaviour of the shared lifecycle hook for the Settings page. Prefer an opening-scoped intent/token or equivalent guarded state machine; exact implementation is up to the implementer. Consume the intent before dispatching the mutation, not after the promise resolves. Use current confirmed authorised status, not cached or stale status after a user or workspace change.
+- Prevent duplicates from repeated clicks, rerenders, React Strict Mode/effect replay, status refresh races, simultaneous surfaces/tabs, and polling/visibility events. Keep existing single-flight and request-generation guards; the manager remains authoritative for per-user resources and concurrent lifecycle operations. Reconcile status if a concurrent client starts/resumes first. No second start/resume for the same opening when an existing operation is already progressing.
+- Invalidate pending preparation on drawer close, unmount, handoff, unsupported navigation, user change, logout, revocation or destructive lifecycle transition. Ignore late status responses and never dispatch a new write after invalidation. Closing while an already-dispatched start/resume request is in flight is not a promise to cancel the backend operation; do not send a destructive compensating action or reconnect a closed drawer. Existing backend inactivity/cleanup policy governs the resulting workspace.
+- No changes to backend inactivity, foreground activity, disconnect grace, auth, model policy or resource allocation. A visible open drawer does not imply permission to indefinitely recover a workspace; polling and visibility changes may observe state but cannot manufacture opening intents. Preserve existing explicit resume/start behaviour after later suspension/absence and after failures.
+- Update the user/deployment guidance and regression tests in #4060 to reflect this UX rather than describing explicit initial start/resume. No DSH, Agent Manager or Helm change is expected for this refinement; verify against actual implementation and backend contracts.
+
+No workspace should be provisioned simply by visiting a catalogue page with a launcher. Continue surfacing meaningful lifecycle/recovery states, keep existing resource and permission rules, and do not introduce destructive controls into the lite drawer.
 
 ## 8. Important architectural considerations
 
@@ -275,9 +313,10 @@ Opening the launcher may implicitly start/resume if needed, with clear progress 
 | --- | --- |
 | Enter/exit drawer full screen or resize browser | Keep iframe, session, draft, right preview and connection intact; return to the normal responsive width on exit |
 | Open in Agent Workspace | Handoff the same session to the full view; no new session or sandbox; qualify reconnect and active-turn behaviour |
-| Close drawer while idle | Disconnect the embedded runtime |
+| Close drawer while idle | Disconnect embedded runtime and invalidate any unused opening preparation intent |
+| Workspace suspends after opening preparation | Show explicit Resume; no automatic wake-up or extension of inactivity lifetime |
 | Close drawer while agent is running | Warn and offer to continue viewing or close; explicit stop may be offered if supported |
-| Reopen drawer | Reopen the previous chat session |
+| Reopen drawer | New deliberate opening intent; automatically start/resume if necessary and restore the previous chat session when available |
 | New chat | Start a fresh session |
 | Navigate to another supported catalogue page (including clicking an agent link in Stage 2) | Keep drawer, iframe, live session and preview intact; update current page context in Stage 2 |
 | Close browser tab | Existing disconnection and inactivity rules apply |
@@ -351,7 +390,10 @@ Acceptance criteria:
 
 - [ ] Helm/config tests cover master off, legacy default, agent opt-in, inconsistent combinations and upgrade/rollback; WebGPU mode remains unchanged.
 - [ ] Agent-mode launcher uses existing access and model restrictions, no Chrome extension requirement; no implicit legacy fallback for user-level failures.
-- [ ] No sandbox starts before intentional open; READY is reused, ABSENT/SUSPENDED handled and transition/recovery UI works; no extra sandbox/PVC/key.
+- [ ] No sandbox starts before intentional open; READY reused with zero lifecycle writes; initial ABSENT/SUSPENDED automatically starts/resumes once without a second click; no extra sandbox/PVC/key. Initial SUSPENDING waits and resumes once only if the opening intent remains valid; existing provisioning is observed without duplicate writes.
+- [ ] After initial preparation, later SUSPENDED/ABSENT shows explicit Resume/Start; no automatic mutation from polling, visibility, navigation, resize, reconnection or repeated renders/effect replay. Explicit Resume and deliberate close/reopen recover the same session where available.
+- [ ] Closing/handoff/logout/user change/revocation or destructive lifecycle transition invalidates pending preparation; late status responses, deletion followed by ABSENT and close during a pending start/resume cannot trigger unwanted writes/reconnection. Failed operations show explicit recovery without an automatic retry loop. Test normal Settings page's unchanged manual controls and legacy WebGPU behaviour.
+- [ ] Add focused frontend regressions for opening-intent consumption, concurrent/status races and recovery; extend #4060's real browser qualification for automatic initial preparation and subsequent suspension while the drawer remains open. Use disposable test workspaces for destructive checks rather than risking existing user files.
 - [ ] Agent drawer has close/title and exactly three toolbar actions (Open in Agent Workspace, + New Chat, icon-only Full screen/Exit full screen); no Small/Large selector. Normal width is responsive, full screen fills the browser viewport and exit restores normal width. Legacy size controls unchanged.
 - [ ] Zero-width left navigation at every width, including full screen; native DSH conversation, right preview open/collapse/fullscreen, tab switching, tools/approvals, attachments and previews functional, including narrow preview-only mode.
 - [ ] Same iframe and source across full-screen toggles, browser resize and breakpoints; active turn, connection, draft, session and preview state preserved. Keyboard/focus, scrolling and responsive controls work.
