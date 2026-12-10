@@ -249,8 +249,10 @@ cookie:
   sameSite: "lax"
   secure: true
 
-# defaultCacheControl -- If a response that goes through the gateway doesn't set Cache-Control, it'll be set to this value. Set to null to disable.
-defaultCacheControl: "public, max-age=60"
+# defaultCacheControl -- If a successful `GET` response that goes through the gateway doesn't set Cache-Control, it'll be set to this value; an error response gets `private, no-store` instead. Set to null to disable.
+# The default lets the user's browser reuse a response for 60 seconds; the web client sends `Cache-Control: no-cache` when it needs a fresh one.
+# Keep it `private`: most API responses depend on the signed-in user, and `public` only adds that shared caches (a CDN or caching proxy) may store a response and serve it to other users.
+defaultCacheControl: "private, max-age=60"
 
 # proxyTimeout -- (int) How long (in seconds) a proxied request may go without data before the gateway ends it.
 # It applies to the request to the upstream service and to the client's connection, so it also ends a long streaming response

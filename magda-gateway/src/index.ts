@@ -229,7 +229,7 @@ const argv = addJwtSecretFromEnvVar(
         })
         .option("defaultCacheControl", {
             describe:
-                "A default value to put in the cache-control header of GET responses",
+                "The cache-control header for successful GET responses that set none (error responses get `private, no-store`)",
             type: "string"
         })
         .option("requestTimeout", {
