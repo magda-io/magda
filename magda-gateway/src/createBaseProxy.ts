@@ -276,14 +276,21 @@ export default function createBaseProxy(
                 )
             );
         } else if (
-            // Add a default cache time of 60 seconds on GETs so the CDN can cache in times of high load.
-            // the default cache header can be configured to a different value via helm
+            // Add a default cache time (`private, max-age=60` unless configured
+            // otherwise via helm) on GETs, so browsers can reuse responses of
+            // heavy APIs for a short while. Clients ask for a fresh response
+            // with a `no-cache` request header (the branch above).
             req.method === "GET" &&
             options.defaultCacheControl &&
             !reqCacheControlHeaderVal &&
             !getHeaderValue(proxyRes.headers, "Cache-Control")
         ) {
-            proxyRes.headers["Cache-Control"] = options.defaultCacheControl;
+            // An error (e.g. a 403 before sign-in) mustn't be reused once the
+            // cause is gone.
+            proxyRes.headers["Cache-Control"] =
+                (proxyRes.statusCode || 0) >= 400
+                    ? "private, no-store"
+                    : options.defaultCacheControl;
         }
 
         /**
