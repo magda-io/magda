@@ -16,15 +16,31 @@ The design below follows the existing source inspection. The proposed API shapes
 
 ![Illustrative Chat to Magda drawer with generic dataset search, native conversation, file result and composer](./_resources/chat-to-magda-drawer.svg)
 
-*Design mock-up, not a screenshot of implemented behaviour. The Open in Agent Workspace action is delivered in Stage 2.*
+*Design mock-up, not a screenshot of implemented behaviour. All three toolbar actions are delivered in Stage 1.*
 
 - Keep the existing floating **Chat to Magda** button on catalogue pages that currently support it (home, search, organisations, dataset/distribution details, drafts, all datasets, content pages and the existing error route as appropriate).
 - Clicking the launcher deliberately starts or resumes the workspace if needed, or immediately reuses the READY workspace; initialise a dedicated chat conversation on first open. Show progress and recovery states if the workspace is not ready.
-- Keep the existing right-hand drawer, close control and **Small / Large / Full Screen** selector. Use a suitable full-width drawer for small screens. Full Screen means filling the browser viewport, not necessarily invoking the native browser Fullscreen API.
-- Embed the native DSH current-session UI in a lite presentation, without its left sidebar or collapsed icon rail. Keep the conversation, Chat/Trajectory, composer, tool execution, approvals, attachments, charts, file results, document previews and right panel as appropriate.
-- Expose **New chat** in the outer drawer, and reopen the previous dedicated conversation when the drawer is closed and reopened. New chat creates a fresh session rather than resetting the workspace.
-- In Stage 2, provide context-aware assistance and an **Open in Agent Workspace** action to continue that exact conversation in the full Settings workspace UI.
+- Keep the existing right-hand drawer and close control. Use one responsive default width (approximately 600–700px on desktop as an initial suggestion, adapting to available space; full viewport width on mobile). Do not reproduce the legacy Small / Large / Full Screen size selector in agent mode.
+- Embed the native DSH current-session UI in a lite presentation, hiding only the **left navigation sidebar and its collapsed icon rail** (including left-navigation entry points as necessary). Retain the native right-hand preview sidebar, its open/collapse and preview fullscreen controls, Chat/Trajectory, session action menu where appropriate, composer, tool execution and approvals, attachments, charts, file results, document previews, to-do panel and session statistics. DSH owns its responsive layout, including the narrow preview-only presentation when the right panel occupies the available space.
+- Apart from the title and existing close control, expose exactly three Magda toolbar actions: **Open in Agent Workspace**, **+ New Chat**, and a compact icon-only **Full screen / Exit full screen** toggle with an accessible name and tooltip. Move the Open in Agent Workspace action into this toolbar, not a separate row. Wrap/adapt controls on narrow screens so actions remain accessible; when the drawer already fills the viewport, an expand action may be omitted or disabled.
+- Open in Agent Workspace continues the exact current session in the full Settings workspace UI (Stage 1). New Chat creates a fresh session rather than resetting the workspace; reopening the drawer restores the previous dedicated conversation.
+- Full screen temporarily expands the **same lite drawer** to fill the browser viewport, without navigation or a new session; the icon and tooltip change to Exit full screen, which restores the responsive drawer. Browser tabs/address bar remain available. The left sidebar remains hidden in both modes, and native DSH right-panel preview functionality remains available.
+- Stage 2 adds context-aware assistance and optional contextual shortcuts, not the basic same-session handoff.
 - Every conversation remains available in normal Agent Workspace session history, subject to existing retention and workspace lifecycle rules. The full workspace retains native DSH sidebar navigation and its existing collapse/expand behaviour.
+
+### Why one toggle instead of a size selector?
+
+The legacy WebGPU chatbot presents multimedia such as charts and images in its message area and benefits from multiple sizes. The native DSH slim view already supports responsive conversations and a dedicated file/preview sidebar; no separate Large mode or Magda-owned multimedia renderer is needed. The two ways to expand serve different purposes:
+
+| | Full screen toggle | Open in Agent Workspace |
+| --- | --- | --- |
+| Working area | Entire browser viewport, same lite view | Comprehensive workspace UI (with its own full-screen control, #4050) |
+| Left DSH navigation | Hidden | Available |
+| Right DSH preview | Retained | Retained |
+| Catalogue page | Remains underneath; exit/close returns directly | May navigate away |
+| Runtime iframe | Same DOM node, source and live connection | Handoff may require disconnect/reconnect; qualify running turns |
+
+Magda owns the launcher, drawer, lifecycle and toolbar actions. DSH owns everything inside the conversation; lite mode is a layout configuration, not a new conversation implementation.
 
 ## 2. Reuse the existing chatbot infrastructure
 
@@ -39,17 +55,17 @@ The following Magda source files on `next` already provide much of the required 
 | [AgentWorkspaceApis.ts](../../../magda-web-client/src/api-clients/AgentWorkspaceApis.ts) | Existing workspace status, start, resume and other lifecycle calls. |
 | [agentWorkspaceAccess.tsx](../../../magda-web-client/src/Components/Settings/agentWorkspaceAccess.tsx) | Existing workspace permission hint and access guard. |
 
-The legacy drawer already supports a size prop. A sketch of the replacement body in agent mode:
+The legacy RSuite drawer already supports a size prop, including `size="full"`. In agent mode use a single stable drawer, with a boolean full-screen state and a responsive default width. A sketch (the actual default size and CSS should be qualified):
 
 ```tsx
 <Drawer
     className="magda-chat-box-drawer"
     open={isOpen}
     backdrop="static"
-    size={size as any}
+    size={isFullScreen ? "full" : responsiveDrawerSize}
     onClose={handleClose}
 >
-    {makeDrawerHeader()}
+    {makeDrawerHeader({ isFullScreen, onToggleFullScreen, onOpenWorkspace, onNewChat })}
     <Drawer.Body>
         <iframe
             src={agentWorkspaceEmbedUrl}
@@ -60,9 +76,9 @@ The legacy drawer already supports a size prop. A sketch of the replacement body
 </Drawer>
 ```
 
-This is illustrative, not a complete implementation. `agentWorkspaceEmbedUrl` denotes a proposed embedded-mode URL based on the existing `AGENT_WORKSPACE_RUNTIME_URL`. Mount the iframe only when the lifecycle is ready; do not change its source or remount it on resizing. Intentional closing should disconnect it under the policy in section 8.
+This is illustrative, not a complete implementation. `agentWorkspaceEmbedUrl` denotes a proposed embedded-mode URL based on the existing `AGENT_WORKSPACE_RUNTIME_URL`. Mount the iframe only when the lifecycle is ready; do not change its source or remount it when entering/exiting full screen or resizing the browser. The example assumes the existing toolbar handlers are supplied. Use responsive CSS or the supported Drawer size API without switching component trees. Intentional closing should disconnect it under the policy in section 8.
 
-The new path does not need the existing Google Chrome or extension checks; retain those checks and the existing WebLLM loading/agent/tool implementation for the legacy path. Avoid introducing agent-specific provisioning or downloads when rendering the legacy launcher.
+The new path does not need the existing Google Chrome or extension checks; retain those checks, the existing Small / Large / Full Screen controls and the existing WebLLM loading/agent/tool implementation for the legacy path. Avoid introducing agent-specific provisioning or downloads when rendering the legacy launcher.
 
 ## 3. Suggested architecture
 
@@ -83,11 +99,11 @@ flowchart TD
 
 Both agent-backed interfaces use the existing same-origin runtime endpoint `/api/v0/agent/runtime/`, existing HTTP/WebSocket forwarding, Agent Manager authorisation and LLM Services. A new chat is a native DSH session within the user's existing managed filesystem workspace, not a new Kubernetes sandbox. Consult the [Agent Workspace architecture](../../docs/architecture/agent-workspace.md) and [security design](../../docs/architecture/agent-workspace-security.md) for the implemented boundaries. No new agent backend, independent datastore, broad permissions or independent model-provider configuration is anticipated.
 
-## 4. Completely hide the DSH sidebar in lite view
+## 4. Hide the DSH left navigation sidebar in lite view
 
 ![Existing narrow DSH view with a 56px rail versus a proposed zero-width sidebar view](./_resources/chat-to-magda-lite-view.svg)
 
-*Illustrative layout comparison. The lite view keeps the native session UI, not a new chat renderer.*
+*Illustrative layout comparison: existing narrow navigation rail, proposed lite chat, and native DSH preview occupying the narrow view. The lite view keeps the native session UI, not a new chat renderer.*
 
 The Magda runtime [Dockerfile](../../../magda-agent-runtime/Dockerfile) pinned DSH fork commit `a32caf75031439f3a4804abbc321686ab602449f` at the time of the original source inspection. Recheck the active pin during implementation. The relevant code is:
 
@@ -111,7 +127,7 @@ Magda already has a [managed-profile DSH client plugin](../../../magda-agent-run
 /api/v0/agent/runtime/?view=chat
 ```
 
-This URL is proposed, not an existing API. Prefer supported plugin/slot/layout mechanisms. Because the layout computes actual grid widths inside AppFrame, a small focused fork change may be more robust than a CSS override. Do not spoof desktop platform attributes or simulate DOM clicks. Ensure left navigation controls/keyboard interactions do not unexpectedly reopen the sidebar. Lite mode is a presentation choice, not an authorisation boundary. Preserve normal DSH desktop/browser and full Settings workspace behaviour; qualify right-panel document previews and responsive layout in the embedded mode.
+This URL is proposed, not an existing API. Prefer supported plugin/slot/layout mechanisms. Because the layout computes actual grid widths inside AppFrame, a small focused fork change may be more robust than a CSS override. Do not spoof desktop platform attributes or simulate DOM clicks. Ensure left navigation controls/keyboard interactions do not unexpectedly reopen the sidebar. Lite mode is a presentation choice, not an authorisation boundary. Preserve normal DSH desktop/browser and full Settings workspace behaviour. In lite mode, preserve the existing right-panel open/collapse, tab switching and native preview fullscreen behaviour, including when a preview takes over a narrow frame. Test image/chart, spreadsheet and document previews, switching back to chat and the DSH responsive layout at normal and expanded drawer widths. Do not confuse the right preview sidebar with the left navigation sidebar or disable the right-side keyboard controls. The outer full-screen toggle is independent of DSH's preview fullscreen state.
 
 ## 5. Starting and reopening native sessions
 
@@ -131,6 +147,10 @@ sessions.create({ workspaceId })
 Use the existing managed filesystem workspace and native session APIs rather than simulating clicking New Session or building a parallel session system. `startSession` supports initialising the prompt draft, which may be useful for contextual entry points in Stage 2. The native new-session flow can reuse a blank session; an explicit New chat must start a fresh conversation without taking another view's blank session or unsent draft. A first open may create or resolve a dedicated blank session where safe.
 
 Keep the chatbot's selected session ID explicit and independent of the full workspace's selection (section 8B). Reopening should select the same session, not create another one on each launch. Sessions created by the drawer should appear in full workspace history. Handle startup readiness, duplicate clicks, concurrent views, archived or missing sessions, and stale identity after reset/termination/logout. Do not open an unrelated session as a silent fallback.
+
+### Open in Agent Workspace (Stage 1)
+
+Stage 1 must provide an explicit toolbar action (available once the current session is resolved) that opens the full Settings workspace UI with **the same session ID** selected (e.g. via a validated route/query/bridge and `uiWorkspace.openSession`). Do not create a second session, workspace or sandbox. Preserve history and files and qualify handoff during active tasks; avoid overlapping writers, duplicate submissions and unnecessary activity renewal. Coordinate disconnect/reconnect with existing foreground activity rules. If the session no longer exists or access is revoked, show a clear recovery state. Same-tab navigation is a reasonable starting point, but choose the final UX after testing. No raw credentials or arbitrary target URLs in navigation.
 
 ## 6. Make the chatbot aware of the current Magda page (Stage 2)
 
@@ -167,9 +187,6 @@ If using `postMessage`, define a versioned protocol, readiness handshake, acknow
 
 Inspect DSH's supported prompt-context/draft extension points before choosing between structured context, attachments and draft initialisation. Compare existing WebGPU search and tabular analysis (including SQL and chart workflows); document differences and consider linking to existing SQLConsole instead of rebuilding each legacy tool.
 
-### Open in Agent Workspace
-
-Stage 2 should add an explicit action that opens the full Settings workspace UI with **the same session ID** selected (e.g. via a validated route/query/bridge and `uiWorkspace.openSession`). Do not create a second session, workspace or sandbox. Preserve history and files and qualify handoff during active tasks; avoid overlapping writers, duplicate submissions and unnecessary activity renewal. Coordinate disconnect/reconnect with existing foreground activity rules. If the session no longer exists or access is revoked, show a clear recovery state. Same-tab navigation is a reasonable starting point, but choose the final UX after testing. No raw credentials or arbitrary target URLs in navigation.
 
 ## 7. Workspace lifecycle management
 
@@ -201,7 +218,8 @@ Opening the launcher may implicitly start/resume if needed, with clear progress 
 
 | User action | Expected behaviour |
 | --- | --- |
-| Change drawer size | Keep iframe and connection intact |
+| Enter/exit drawer full screen or resize browser | Keep iframe, session, draft, right preview and connection intact; return to the normal responsive width on exit |
+| Open in Agent Workspace | Handoff the same session to the full view; no new session or sandbox; qualify reconnect and active-turn behaviour |
 | Close drawer while idle | Disconnect the embedded runtime |
 | Close drawer while agent is running | Warn and offer to continue viewing or close; explicit stop may be offered if supported |
 | Reopen drawer | Reopen the previous chat session |
@@ -222,9 +240,9 @@ persist: { name: 'dsh.sessions.current' }
 
 Both views are same-origin, so shared persisted selection could cause interference, especially on reload/restoration. Keep embedded selection independent of ordinary UI restoration, scoped to the correct user and workspace instance. Coordinate session selection and startup readiness, and validate stale IDs. Test multiple tabs and simultaneous drawer/full workspace use; do not assume simultaneous writers to the same session are supported. The existing DSH session state, files and security semantics remain authoritative.
 
-### 8C. Avoid iframe remounting during resize
+### 8C. Avoid iframe remounting during full-screen toggle or resize
 
-The current ChatBox uses separate `Small` and `Medium` responsive drawer component trees. For an agent iframe, crossing a responsive breakpoint must not remount or reparent the runtime. Use one stable drawer/iframe and change only its dimensions. Preserve iframe identity, source, ongoing WebSocket connection, current session, composer draft and previews while resizing, including Full Screen. Consider route-level persistence for catalogue navigation where practical. Apply the same continuity principle as #4050, but that issue is not a prerequisite.
+The current ChatBox uses separate `Small` and `Medium` responsive drawer component trees. For an agent iframe, crossing a responsive breakpoint must not remount or reparent the runtime. Use one stable drawer/iframe and change only its dimensions. Preserve iframe identity, source, ongoing WebSocket connection, current session, composer draft and previews when entering/exiting full screen and while resizing. Keep the same lite mode even when expanded. Use a keyboard-accessible toggle with a clear Full screen/Exit full screen accessible name and tooltip; restore focus and background scroll behaviour. Keep the close control available and avoid conflicting with native DSH preview shortcuts. No separate route or browser Fullscreen API is required. Consider route-level persistence for catalogue navigation where practical. Apply the same continuity principle as #4050, but that issue is not a prerequisite.
 
 ### 8D. Access control, deployment configuration and compatibility
 
@@ -262,36 +280,38 @@ The new flag defaults to false and selects the implementation deployment-wide, n
 
 ### Stage 1 — Agent Workspace-powered chatbot ([#4053](https://github.com/magda-io/magda/issues/4053))
 
-Deliver the deployment selector and backwards-compatible legacy mode; reuse the launcher/drawer; share workspace lifecycle; implement the stable lite iframe and native session creation/reopening. Qualify embedding, sidebar removal, lifecycle, access, session identity and activity before Stage 2. No automatic page context or same-session handoff required in this stage.
+Deliver the deployment selector and backwards-compatible legacy mode; reuse the launcher/drawer; share workspace lifecycle; implement the stable lite iframe, native session creation/reopening, responsive default width, full-screen toggle and same-session handoff to the full workspace. All three toolbar actions are included in Stage 1. Qualify embedding, native right preview, left-sidebar removal, lifecycle, access, session identity and activity before Stage 2. Automatic page context is not required in this stage.
 
 Acceptance criteria:
 
 - [ ] Helm/config tests cover master off, legacy default, agent opt-in, inconsistent combinations and upgrade/rollback; WebGPU mode remains unchanged.
 - [ ] Agent-mode launcher uses existing access and model restrictions, no Chrome extension requirement; no implicit legacy fallback for user-level failures.
 - [ ] No sandbox starts before intentional open; READY is reused, ABSENT/SUSPENDED handled and transition/recovery UI works; no extra sandbox/PVC/key.
-- [ ] Correct drawer controls, zero left sidebar at every width, native conversation/tools/approvals/attachments/previews functional.
-- [ ] Same iframe and source across resize and breakpoints; active turn, draft and session preserved.
+- [ ] Agent drawer has close/title and exactly three toolbar actions (Open in Agent Workspace, + New Chat, icon-only Full screen/Exit full screen); no Small/Large selector. Normal width is responsive, full screen fills the browser viewport and exit restores normal width. Legacy size controls unchanged.
+- [ ] Zero-width left navigation at every width, including full screen; native DSH conversation, right preview open/collapse/fullscreen, tab switching, tools/approvals, attachments and previews functional, including narrow preview-only mode.
+- [ ] Same iframe and source across full-screen toggles, browser resize and breakpoints; active turn, connection, draft, session and preview state preserved. Keyboard/focus, scrolling and responsive controls work.
 - [ ] New chat/reopen work with full history, concurrent views and stale IDs; no selection interference or accidental blank reuse.
+- [ ] Open in Agent Workspace selects the existing session and files/history; no extra sandbox/session, duplicate prompt or indefinite hidden activity. Verify running-turn handoff, overlapping writers, stale IDs and revoked access.
 - [ ] Close and unmount disconnect as intended; active-turn warning, foreground renewal, disconnect grace, suspend/reset/terminate/revocation/logout behaviour verified.
 - [ ] Add unit/integration/browser tests and update deployment/user documentation.
 
 ### Stage 2 — Context-aware catalogue assistant ([#4054](https://github.com/magda-io/magda/issues/4054))
 
-Depends on Stage 1. Add accurate current-page context and same-session handoff; optional draft-prefill shortcuts. Preserve existing mode selection and lifecycle.
+Depends on Stage 1. Add accurate current-page context and optional draft-prefill shortcuts. Preserve existing mode selection, lifecycle, native preview, full-screen toggle and same-session handoff delivered in Stage 1.
 
 Acceptance criteria:
 
 - [ ] Context is correct for dataset, distribution, organisation and search pages; absent/minimal elsewhere, with stale/racing context handled.
 - [ ] Follow-up turns use the correct context snapshot; no automatic execution or unsafe disclosure; users can understand the referenced context.
 - [ ] Agent resolves data through authorised APIs/tools; normal approvals remain and unauthorised data access is denied.
-- [ ] Open in Agent Workspace selects the existing session and files/history; no extra sandbox/session, duplicate prompt or indefinite hidden activity. Verify running-turn handoff, overlapping writers, stale IDs and revoked access.
+- [ ] Stage 1 same-session handoff remains correct when page context is present, without duplicate prompts or stale context.
 - [ ] Legacy WebGPU mode and Stage 1 responsive/lifecycle behaviour remain unchanged; context protocol rejects invalid messages/origins/sources.
 - [ ] Add appropriate regression coverage and update user/operator docs.
 
 ## 10. Complexity and open decisions
 
-Reusing the launcher, drawer and iframe should be straightforward. The greater engineering work lies in shared lifecycle, explicit session selection, reliable sidebar-free embedding, contextual integration and concurrent-client/resource behaviour. The original source-based rough estimates were 1–2 engineering days for a basic prototype and 4–7 for a production-ready implementation; these are not measured commitments. Significant Agent Manager, Kubernetes provisioning, OPA, database or LLM Services changes are not expected, but qualification may reveal required adjustments. A focused DSH fork update may be appropriate.
+Reusing the launcher, drawer and iframe should be straightforward. Removing multiple selectable widths reduces Magda-owned layout state; the single full-screen toggle can use the existing drawer size capability. Moving same-session handoff to Stage 1 adds qualification work there. The greater engineering work lies in shared lifecycle, explicit session selection, reliable sidebar-free embedding, contextual integration and concurrent-client/resource behaviour. The original source-based rough estimates were 1–2 engineering days for a basic prototype and 4–7 for a production-ready implementation; these are not measured commitments. Significant Agent Manager, Kubernetes provisioning, OPA, database or LLM Services changes are not expected, but qualification may reveal required adjustments. A focused DSH fork update may be appropriate.
 
-Open decisions include the exact Helm key and inconsistent-config policy, the supported embed/layout seam, the initial blank-session strategy, session identity storage and handoff transport, and context representation. Keep implementation choices flexible, but treat backwards compatibility, per-user resource identity, authorisation, visible session continuity and bounded resource usage as requirements.
+Open decisions include the exact Helm key and inconsistent-config policy, the supported embed/layout seam, the initial blank-session strategy, session identity storage and handoff transport, normal responsive drawer width and toolbar wrapping, and context representation. Keep implementation choices flexible, but treat backwards compatibility, per-user resource identity, authorisation, visible session continuity and bounded resource usage as requirements.
 
 This proposal belongs under the open [Agent Workspace designs](./README.md). Once implemented, reconcile maintained architecture, deployment, user documentation and tests, and archive or remove superseded proposal material according to that directory's conventions.
