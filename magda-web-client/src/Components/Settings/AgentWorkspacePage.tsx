@@ -14,6 +14,7 @@ import Panel from "rsuite/Panel";
 import Breadcrumb from "./Breadcrumb";
 import SideNavigation from "./SideNavigation";
 import NoModelAccessNotice from "./NoModelAccessNotice";
+import useDocumentIsolation from "./useDocumentIsolation";
 import {
     AGENT_WORKSPACE_RUNTIME_URL,
     AgentWorkspaceSkillSync,
@@ -392,6 +393,7 @@ export const SkillSyncRetryDialog: FunctionComponent<{
 
 export const AgentWorkspaceReady: FunctionComponent<{
     skillSync?: AgentWorkspaceStatus["skillSync"];
+    fullScreenButton?: React.ReactNode;
     terminateButton?: React.ReactNode;
     resetButton?: React.ReactNode;
     retryingSkillSync?: boolean;
@@ -400,6 +402,7 @@ export const AgentWorkspaceReady: FunctionComponent<{
     onDismissSkillSyncError?: () => void;
 }> = ({
     skillSync,
+    fullScreenButton,
     terminateButton,
     resetButton,
     retryingSkillSync,
@@ -448,6 +451,7 @@ export const AgentWorkspaceReady: FunctionComponent<{
                             </Button>
                         )
                     ) : null}
+                    {fullScreenButton}
                     {terminateButton}
                     {resetButton}
                 </ButtonToolbar>
@@ -487,6 +491,17 @@ const AgentWorkspacePage: FunctionComponent = () => {
         typeof document === "undefined" || document.visibilityState !== "hidden"
     );
     const requestSequence = useRef(0);
+    // Full screen only applies to a READY workspace: leaving READY returns to
+    // the normal layout, so the lifecycle screens stay reachable.
+    const [fullScreenChosen, setFullScreenChosen] = useState(false);
+    const running = isAgentWorkspaceRunning(status?.state);
+    const fullScreen = fullScreenChosen && running;
+    const mainRef = useRef<HTMLElement>(null);
+    const fullScreenButtonRef = useRef<HTMLButtonElement>(null);
+    useDocumentIsolation(fullScreen, mainRef, fullScreenButtonRef);
+    useEffect(() => {
+        if (!running) setFullScreenChosen(false);
+    }, [running]);
 
     const refresh = useCallback(async (showLoading = false) => {
         const sequence = ++requestSequence.current;
@@ -605,6 +620,16 @@ const AgentWorkspacePage: FunctionComponent = () => {
         }
     };
 
+    const fullScreenButton = (
+        <Button
+            ref={fullScreenButtonRef}
+            aria-pressed={fullScreen}
+            onClick={() => setFullScreenChosen(!fullScreen)}
+        >
+            {fullScreen ? "Exit full screen" : "Full screen"}
+        </Button>
+    );
+
     const terminateButton = (
         <Button
             appearance="ghost"
@@ -682,6 +707,7 @@ const AgentWorkspacePage: FunctionComponent = () => {
             return (
                 <AgentWorkspaceReady
                     skillSync={status.skillSync}
+                    fullScreenButton={fullScreenButton}
                     terminateButton={terminateButton}
                     resetButton={resetButton}
                     retryingSkillSync={retryingSkillSync}
@@ -752,9 +778,13 @@ const AgentWorkspacePage: FunctionComponent = () => {
     };
 
     return (
-        <div className="flex-main-container setting-page-main-container agent-workspace-page">
+        <div
+            className={`flex-main-container setting-page-main-container agent-workspace-page${
+                fullScreen ? " agent-workspace-page--full-screen" : ""
+            }`}
+        >
             <SideNavigation />
-            <main className="main-content-container">
+            <main className="main-content-container" ref={mainRef}>
                 <Breadcrumb
                     items={[
                         { title: "Agent Workspace" },
