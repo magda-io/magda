@@ -143,6 +143,12 @@
     gap: 8px;
 }
 
+// Material icons have built-in padding: at the text size they look small.
+.agent-workspace-page .rs-btn-start-icon svg {
+    width: 1.25em;
+    height: 1.25em;
+}
+
 .agent-workspace-skill-chip {
     align-self: center;
 }
