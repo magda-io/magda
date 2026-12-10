@@ -79,6 +79,16 @@ export default function createApiRouter(options: ApiRouterOptions) {
         process.exit(1);
     });
 
+    // Every object download is access-checked, so its response (and any
+    // error) depends on who asks: only the requester's own browser may keep
+    // it, and must check with us before reusing it.
+    router.use((req, res, next) => {
+        if (req.method === "GET" || req.method === "HEAD") {
+            res.setHeader("Cache-Control", "private, no-cache");
+        }
+        next();
+    });
+
     // Liveness probe
     router.get("/status/live", function (_req, res) {
         res.status(200).send("OK");
@@ -99,8 +109,18 @@ export default function createApiRouter(options: ApiRouterOptions) {
     registerMultipartRoutes(router, options);
 
     // JSON files are interpreted as text
-    router.use(express.text({ type: ["text/*", "application/json"] }));
-    router.use(express.raw({ type: ["image/*", "application/octet-stream"] }));
+    router.use(
+        express.text({
+            type: ["text/*", "application/json"],
+            limit: options.uploadLimit
+        })
+    );
+    router.use(
+        express.raw({
+            type: ["image/*", "application/octet-stream"],
+            limit: options.uploadLimit
+        })
+    );
 
     /**
      * @apiGroup Storage
@@ -263,13 +283,16 @@ export default function createApiRouter(options: ApiRouterOptions) {
 
                 res.setHeader("Accept-Ranges", "bytes");
 
-                // copy through all headers except Content-Length (set per response type)
+                // copy through all headers except Content-Length (set per
+                // response type) and the Cache-Control stored with the
+                // object (the uploader's choice: set for all responses above)
                 if (typeof headers === "object") {
                     Object.keys(headers).forEach((headerName) => {
                         const value = headers[headerName];
                         if (
                             typeof value !== "undefined" &&
-                            headerName !== "Content-Length"
+                            headerName !== "Content-Length" &&
+                            headerName.toLowerCase() !== "cache-control"
                         ) {
                             res.setHeader(headerName, value as any);
                         }

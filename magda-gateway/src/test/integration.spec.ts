@@ -121,7 +121,7 @@ describe("Integration Tests", function (this) {
             fetchTenantsMinIntervalInMs: 60000,
             tenantUrl: tentantApiUrl,
             enableMultiTenants: false,
-            defaultCacheControl: "public, max-age=60",
+            defaultCacheControl: "private, max-age=60",
             openfaasGatewayUrl: undefined,
             authPluginConfigJson: [],
             registryQueryCacheStdTTL: 600,
