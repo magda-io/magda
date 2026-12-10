@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // Run INSIDE the finished image, without its bootstrap entrypoint or credentials:
 // docker run --rm --network none --entrypoint node \
-//   --mount type=bind,src="$PWD/magda-agent-runtime/test-image.mjs",dst=/tmp/test-image.mjs,readonly \
-//   IMAGE /tmp/test-image.mjs
+//   IMAGE /usr/local/lib/magda-agent/qualification/test-image.mjs
+// To test edited host copies, mount both this file and patch-dsh-embed.mjs
+// into the same directory; the verifier imports its exact patch normalizer.
 // Host-only regression checks for this test's fail-closed helpers:
 // node magda-agent-runtime/test-image.mjs --self-test
 import assert from "node:assert/strict";
@@ -24,6 +25,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { originalEmbedBytes } from "./patch-dsh-embed.mjs";
 
 // The Dockerfile's build arguments are the one place a release is pinned. The
 // image build passes them in; provenance must record exactly those values.
@@ -64,6 +66,7 @@ const OFFICE_KIT = Object.freeze({
 const OFFICE_KIT_REPOSITORY = "https://github.com/magda-io/dsh-libreoffice-kit";
 const MANAGED = [
     "@magda/dsh-client-managed-profile",
+    "@magda/dsh-client-embed",
     "@magda/dsh-workflow-capture-guidance",
     "@magda/dsh-catalogue-guidance",
     "@magda/dsh-agent-skill-tools"
@@ -91,9 +94,10 @@ async function check(name, body) {
     }
 }
 
-// Reverse ONLY the two explicitly permitted downstream edits when comparing the
-// upstream digest. Missing, repeated or still-unbranded expressions are failures.
+// Reverse only fingerprint-checked embed patches and the two directory branding
+// edits when comparing the release digest. Unexpected artifact drift still fails.
 function sourceBytes(name, relative, bytes) {
+    bytes = originalEmbedBytes(name, relative, bytes);
     const branded = name === WORKSPACE && RENAMES.get(relative);
     if (!branded) return bytes;
     const upstream = branded.replace("agent-harness", "deepseek-harness");

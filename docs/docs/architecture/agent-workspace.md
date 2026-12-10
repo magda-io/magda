@@ -3,9 +3,11 @@
 ## Status and scope
 
 Agent Workspace is an opt-in Magda capability that gives each authorized user a
-private, browser-based coding and data-analysis agent. The MVP embeds DeepSeek
+private, browser-based coding and data-analysis agent. The full surface embeds DeepSeek
 Harness (DSH) Web under **Settings → Agent Workspace**, bundles the `mgd` CLI,
-and connects the agent to Magda using the current user's authority.
+and connects the agent to Magda using the current user's authority. An independently
+opt-in **Chat to Magda** drawer can expose the same runtime on catalogue pages;
+the existing browser-local WebGPU chatbot remains the default chatbot implementation.
 
 The feature is disabled by default with `global.agentWorkspace.enabled=false`.
 Access requires the grantable `agentWorkspace/access` permission, which is
@@ -49,6 +51,45 @@ credentials remain in the Magda namespace.
   keys. These keys are private, hidden from public key lists, and immutable
   through public key-management routes.
 
+### Full Workspace and Chat to Magda surfaces
+
+`web-server.useAgentWorkspaceForChatbot` selects the agent-backed chatbot only when
+`enableChatbot` and `global.agentWorkspace.enabled` are also enabled. Inconsistent
+active combinations are rejected, not silently downgraded to browser-local inference.
+See the [chatbot deployment guide](<../agent-workspace-deployment/chat-to-magda.md>)
+for configuration, privacy, costs and rollback.
+
+The full Settings view and lightweight drawer share a lifecycle controller and the
+same existing Manager HTTP/WebSocket proxy, user identity and storage. Rendering a
+launcher performs no lifecycle request or provisioning. An intentional open checks
+status; explicit start/resume actions handle absent or suspended workspaces. Closing
+or handing off disconnects the frame without terminating the workspace; active tasks
+require confirmation, and disconnect must not be described as guaranteed cancellation.
+
+Magda owns the stable route-independent drawer, toolbar, lifecycle and fullscreen
+dimensions. DSH owns native conversation, tools, approvals and right-hand previews.
+Lite mode removes only the left navigation, including its collapsed rail. Its native
+session selection is isolated from ordinary Workspace restoration. A per-user/tab
+session identity drives fresh-chat, reopen and exact-session handoff through native
+session APIs, without blank-session reuse or another sandbox/PVC/key.
+
+A managed client extension uses a versioned same-origin bridge with exact source
+window, origin, nonce and message-schema checks. It exposes only session operations,
+turn-scoped page context and validated catalogue navigation intents, not credentials
+or arbitrary command execution. On each lite submission it requests the committed
+parent route snapshot and records bounded context as visible, untrusted user reference
+data. Ordinary Workspace accepts no live page context. Catalogue Markdown links are
+recognised before file classification: user activation navigates the parent SPA in
+lite mode, or opens a safely resolved separate tab in ordinary Workspace. Both sides
+validate read-only routes and q-only search queries; native file/external links and
+all existing authorization remain authoritative.
+
+The runtime applies five focused optional browser seams to its pinned DSH artifacts,
+with exact input hashes and single-match replacements that fail on release drift.
+The [integration contract](<../../../magda-agent-runtime/dsh-client-embed/README.md>)
+documents the supported APIs, protocol, artifact verification and qualification limits.
+Lite mode is presentation, never an authorization boundary.
+
 ## Lifecycle and resource identity
 
 A user UUID and stable installation ID map deterministically to the claim name
@@ -72,7 +113,7 @@ Provisioning performs these operations:
    returning `READY`.
 
 Idle `READY` workspaces are suspended even if an otherwise idle runtime WebSocket
-remains open. While the workspace iframe is visible, the Settings page continues
+remains open. While a full Workspace or chatbot iframe is visible, its shared controller continues
 polling lifecycle status so suspension replaces the stale iframe with the Resume
 UI. Resume reuses the PVC and Sandbox and renews the deadline. Reset, explicit deletion, and logout revoke the key,
 close sockets, delete the claim and storage, and remove all DSH sessions and

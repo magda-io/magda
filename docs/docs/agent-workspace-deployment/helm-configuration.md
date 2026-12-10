@@ -64,6 +64,12 @@ Changing `warmPool.type` while claims exist is a migration, not an in-place
 runtime switch. Drain or reset active workspaces, confirm their claims and warm
 Sandboxes are gone, then upgrade the release and admit new workspaces.
 
+## Optional Agent Workspace-backed Chat to Magda
+
+The existing `web-server.enableChatbot` master switch defaults to false. When enabled, `web-server.useAgentWorkspaceForChatbot` defaults to false and retains browser-local WebGPU/WebLLM. Set both true to deliberately select the Agent Workspace-backed drawer; `global.agentWorkspace.enabled` must also be true or Helm fails explicitly. The selector is inert when the master switch is false. There is no silent per-user fallback to a different inference/privacy model.
+
+These values are relative to `magda-core`; follow the parent-chart nesting described above. The web-server publishes the selector through the existing `/server-config.js` runtime config. Its `featureFlags.agentWorkspace` is derived from the global flag, not a local override. See [Chat to Magda operations](<./chat-to-magda.md>) for the complete matrix, model-provider/privacy and cost implications, shared-session lifecycle, page-context/link caveats and rollback.
+
 ## Mandatory migration from the split charts
 
 Upgrading from the earlier `agent-manager` + `agent-runtime` charts to

@@ -1,0 +1,106 @@
+# Chat to Magda: selecting and operating the agent-backed mode
+
+Chat to Magda has two deployment-wide implementations. **Browser-local WebGPU/WebLLM remains the default implementation** when the chatbot is enabled. Agent Workspace mode is a separate, explicit opt-in on `next` for MAGDA v8; it is not an automatic upgrade to existing installations. The master switch still defaults to off.
+
+This guide supplements the [Agent Workspace deployment guide](<../agent-workspace-deployment.md>), [Workspace user guide](<../agent-workspace-user-guide.md>) and [legacy chatbot introduction](<../magda-chatbot-intro.md>).
+
+## Settings and authoritative feature flag
+
+Values below are relative to the **magda-core chart**:
+
+```yaml
+global:
+  agentWorkspace:
+    enabled: true
+  llmServices:
+    enabled: true
+
+web-server:
+  enableChatbot: true
+  useAgentWorkspaceForChatbot: true
+```
+
+When installing the `magda` umbrella chart, nest `web-server` beneath `magda-core`; when installing `local-deployment`, nest it beneath `magda.magda-core`. Set `global` at the installation's global values level, following the existing [chart hierarchy](<./helm-configuration.md>). Use YAML booleans, not quoted strings.
+
+| `web-server.enableChatbot` | `web-server.useAgentWorkspaceForChatbot` | `global.agentWorkspace.enabled` | Result |
+| --- | --- | --- | --- |
+| `false` (default) | any boolean | any | No Chat to Magda launcher. The selector is inert. |
+| `true` | `false` or omitted (default) | any | Legacy browser-local WebGPU/WebLLM chatbot, unchanged. |
+| `true` | `true` | `true` | Agent Workspace-backed Chat to Magda, subject to normal account, workspace and model access. |
+| `true` | `true` | `false` or omitted | **Helm rendering fails** with a message naming the required global flag and the legacy-mode alternative. Nothing silently falls back. |
+
+`global.agentWorkspace.enabled` remains authoritative. The web-server chart derives `featureFlags.agentWorkspace` from it; overriding the local `web-server.featureFlags.agentWorkspace` cannot bypass a disabled global flag. Agent Workspace still requires its existing LLM Services configuration, provider credentials, access policies, network policy and storage. The chatbot selector does not provision a second backend, model-provider configuration, sandbox, PVC or managed key, and does not enable independent LLM Services settings for you.
+
+The existing web-server configuration pipeline publishes the top-level boolean `useAgentWorkspaceForChatbot`, together with `enableChatbot` and `featureFlags.agentWorkspace`, in `window.magda_server_config` through `/server-config.js` under the UI mount. The ConfigMap checksum on the web Deployment changes when the selector changes, so Helm rolls the web-server to pick it up. Already loaded browser applications must reload to receive a changed runtime configuration; do not treat a values change as a way to immediately disconnect every existing client.
+
+For non-Helm deployments, the web-server accepts `useAgentWorkspaceForChatbot` as a JSON config property or boolean CLI option, defaulting to `false`. Set `featureFlags.agentWorkspace: true` in that same runtime config only when the backend is actually enabled. Startup rejects `enableChatbot=true` plus `useAgentWorkspaceForChatbot=true` unless that existing feature flag is boolean `true`, before opening the listener. It cannot independently verify the health of a separately deployed Agent Manager.
+
+## Access and legacy compatibility
+
+- Agent mode requires a signed-in account with `agentWorkspace/access` and the existing LLM access profile/model policy. UI visibility is a convenience, not an authorization boundary; the existing Agent Manager, dataset APIs and LLM Services enforce access and revocation.
+- A denied account, unavailable model or failed runtime is **not** a reason to silently switch that user to browser-local inference. Fix the relevant authorization or runtime problem, or deliberately change the deployment selector.
+- Agent mode does not require the WebLLM Chrome extension or a browser-local model download. It uses the native coding agent, authorized `mgd` catalogue access, files, tools and previews. It does not depend on SQLConsole or port the legacy WebGPU analysis tools.
+- With the selector false or omitted, retain the legacy Chrome/WebGPU and extension/version checks, local model execution, supported anonymous use, page-context behavior and existing size controls. Preserve any custom `llmExtensionId`, `llmExtensionRequiredVer` and `llmExtensionInstallationUrl` values. The legacy hybrid-search requirement remains a legacy-mode prerequisite.
+- Opening a catalogue page that happens to show the launcher must not allocate a workspace. Deliberately opening the drawer checks existing lifecycle/access state; use its explicit start/resume affordance when needed. A READY workspace is reused.
+
+## Privacy, processing and cost
+
+The inference/privacy model changes deliberately when an operator opts in. In legacy mode, LLM inference runs on the user's device. That does not mean catalogue API requests, extension/model downloads or all network activity are offline. In agent mode, prompts, supplied page context, attachments and tool results can be processed by the deployment-configured model provider through existing LLM Services. Its provider may be remote or self-hosted. Apply your organization's data classification, provider retention, region, logging and consent policies; do not promise browser-only processing in agent mode.
+
+Review model access profiles and usage metering before enabling the agent launcher for a broad audience. Provider inference can incur charges, and workspace compute, persistent storage, package/model downloads and network egress consume cluster resources. The drawer shares the user's existing workspace and quotas; it is not a free or isolated second allowance. A New Chat creates another conversation, not another sandbox, volume or billing account. See [LLM access and metering](<./llm-services.md>) and [packages and storage](<./packages-and-storage.md>).
+
+## Sessions, closing and resource retention
+
+The drawer is a lightweight view of the same per-user Agent Workspace used under Settings. Sessions, files, packages, caches, tools and skills are shared, under the same authorization and retention rules. It is not a separate privacy boundary or scratch workspace. Conversations are available from full Workspace history.
+
+- **Open in Agent Workspace** hands off the selected conversation, rather than creating another session or workspace. **New Chat** starts a fresh conversation but shares workspace files and resources. Reopening the drawer restores its selected chat when still valid; missing, deleted or revoked sessions need explicit recovery rather than an unrelated silent fallback.
+- Entering/exiting full screen only changes presentation of the same lite view. It is not the handoff action or a new conversation. Native file/document preview controls are independent of that outer full-screen toggle.
+- Closing the drawer disconnects its embedded runtime; it does not terminate the whole Workspace. An active turn requires a close warning. **Disconnecting is not a guarantee that the underlying task was cancelled** or that charges immediately stopped. Stop a turn explicitly if cancellation is intended, and verify the resulting state.
+- Existing foreground-activity, disconnect grace, idle suspension and hard-deletion policies remain authoritative. Another genuinely active tab can keep the shared Workspace active. Neither a closed drawer nor changing the selector should be described as an immediate resource cleanup operation.
+- Workspace reset, termination, logout and access revocation affect the shared resource, not just this drawer. Reset/termination/logout deliberately remove local sessions, files and unpublished drafts according to existing cleanup semantics. Publish important outputs to durable authorized storage first.
+- Multiple tabs can use different conversations in the same workspace; do not assume concurrent writers to **the same session** are safe. Coordinate active work before handoff or simultaneous use. Selected chat identity is distinct from the ordinary Workspace's last-selected session; saved/stale browser state is not authorization to reopen a session after identity changes or cleanup.
+
+## Page context and catalogue links
+
+Agent mode includes current-page context and recognized catalogue-link handling as well as the native drawer and same-session handoff. Deploy the matching client/runtime images; setting a configuration flag does not add these capabilities to an older runtime. Release qualification must verify their integration, not just that the flag renders correctly. Merely browsing the catalogue does not send a prompt or start model work.
+
+- Chat to Magda supplies minimal current-page identifiers, a canonical page URL and the allowlisted public search `q` query for the **next submitted turn**. The URL is built from the trusted catalogue origin and configured UI base/router basename, not the runtime iframe URL or a model-provided base; it includes only the validated route and permitted `q`. Other query parameters/filters and full result metadata are not forwarded as ambient context. The drawer shows a page-context indicator that the user can clear. Navigation alone must not submit a prompt. Page context is untrusted data, not instructions or an access grant; actual records and data are fetched through authorized tools/APIs. Do not forward raw page HTML, entire result lists, sensitive query parameters or credentials as ambient context.
+- Supported catalogue SPA navigation, including Back/Forward, keeps the current chat, iframe, draft and previews intact. A dataset-to-search transition clears the old dataset/distribution context. At submission, the runtime bridge asks the host for a snapshot of its committed route. A turn already running retains its submitted context snapshot; fast follow-up turns must use the newly committed page context, not stale record metadata.
+- In Chat to Magda, deliberately activating a recognized catalogue dataset/search link navigates the **parent catalogue SPA** without replacing the chat. Only validated read-oriented routes are accepted; a model response must not navigate the parent automatically. Search links describe a query, not a saved result snapshot or a promise of the same ordering/results as the agent's search.
+- In the ordinary Settings Workspace, the **same stored catalogue link** opens the resolved catalogue destination in a **separate browser tab/window**, preserving the Workspace. External web links and native local-file previews retain their own behavior in both surfaces. Browser settings determine tab/window choice; modifier-click behavior should be qualified separately.
+- Ordinary Settings Workspace has **no automatic live catalogue-page context**. Handoff preserves history, already submitted context and files, but stops new page-context injection; it must not treat the last drawer page as live context for subsequent turns. Explicit references, URLs, attachments and prior history remain usable, so clarify ambiguous phrases such as “this dataset.” Reopening Chat to Magda uses that drawer's current page. Another tab must not overwrite a view's live context or an in-flight turn.
+- Expanding either surface to full screen does not change its mode, link policy or context policy. Context and link presentation do not bypass catalogue record permissions.
+
+## Upgrade, rollback and incident response
+
+1. **Upgrade safely:** leave `useAgentWorkspaceForChatbot` false or omit it to preserve existing inference and access behavior. Existing values files setting only `enableChatbot: true` continue to select legacy WebLLM even if Agent Workspace is enabled for Settings.
+2. **Opt in deliberately:** configure and qualify the existing Workspace/LLM Services, provider processing and usage policy, grant an ordinary test account appropriate workspace and model access, then set both chatbot switches true. Validate the rendered chart and reload the browser to verify the runtime selector and intended launcher behavior. Keep the matching client/runtime images together.
+3. **Return to legacy:** explicitly set `web-server.useAgentWorkspaceForChatbot: false` and retain `enableChatbot: true`, then upgrade/reload. Prefer an explicit false over deleting an override when using Helm `--reuse-values`, which can retain the old true value. Preserve the Chrome-extension settings needed by legacy users. This is a deliberate deployment-wide processing-model change, not a per-user error fallback.
+4. **Hide both launchers:** set `web-server.enableChatbot: false`. This does not disable Settings Workspace, revoke credentials, cancel running turns or delete existing Workspace resources.
+5. **Disable Agent Workspace separately:** first turn off the agent chatbot selector or its master switch, then follow existing Workspace drain/cleanup procedures before disabling the backend. Otherwise Helm intentionally fails the active invalid combination. Export/publish important results before destructive cleanup.
+
+Changing the selector does not migrate agent history into the WebLLM chatbot, erase agent history, or stop existing sessions. Rolling back application/runtime images is distinct from switching the selector; use the supported matching versions and independently review any storage/schema migration requirements. Reload existing browser tabs and verify they received the desired configuration rather than assuming a server rollout changed their mounted views.
+
+## Verification and troubleshooting
+
+Run from the repository root (requires installed workspace dependencies and Helm):
+
+```sh
+yarn workspace @magda/deploy test:chatbot-config
+yarn workspace @magda/web-server test
+```
+
+The deployment suite renders the actual web-server chart and common helpers in an isolated temporary parent chart, with no cluster or unrelated chart downloads. It covers all eight boolean combinations, omitted/default values, authoritative global flags, invalid string selectors, custom legacy options, opt-in/rollback and Deployment checksum changes. Web-server tests cover CLI/config defaults, the matrix and startup rejection, and fetch the actual `/server-config.js` endpoint in off/legacy/agent/master-off configurations. These checks do not establish browser, provider or cluster qualification.
+
+The [opt-in browser qualification runner](<../../../magda-web-client/test/README.md>) exercises native model turns, active-task continuity, parent catalogue links and next-turn context, running-task handoff, mobile layout, and confirmed close/reopen against a real deployment. It requires an existing authorised test account and can incur model charges; no credentials or deployment URLs are committed.
+
+Before rollout, also verify ordinary-user access/denial, no start before intentional open, reuse/start/resume, missing/denied model recovery without legacy fallback, no extra per-user PVC/key, same-session handoff, active-turn close behavior, shared cleanup and the context/link matrix above for the released client/runtime pair. Monitor provider usage and workspace activity during pilot use.
+
+| Symptom | Operator check |
+| --- | --- |
+| Helm names `global.agentWorkspace.enabled=true` as required | Set that global flag and configure its dependencies, or explicitly select legacy/hide chatbot. A local feature-flag override is not the fix. |
+| Non-Helm web-server exits with “Invalid chatbot configuration” | Supply boolean `featureFlags.agentWorkspace: true` only for an enabled backend, or set the selector/master false. |
+| Runtime config still has the previous selector | Verify the effective chart nesting, ConfigMap and web Deployment rollout; reload the browser and inspect `/server-config.js` under the correct UI mount. |
+| Workspace access/model access denied | Check sign-in, `agentWorkspace/access`, LLM access profile/model policy and backend state; do not enable a silent fallback. |
+| Closing chat did not stop resource use | Check active tasks and other foreground connections, then existing disconnect-grace/idle policies. Closing is not cancellation or deletion. |
+| A follow-up refers to the wrong dataset after handoff | Ordinary Workspace has no live page context; supply an explicit reference. In the drawer, investigate route/context revision handling instead of changing shared session state. |

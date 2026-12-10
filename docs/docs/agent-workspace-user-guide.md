@@ -19,6 +19,18 @@ To get more room, select **Full screen** in the Workspace toolbar. The Workspace
 
 The Workspace keeps local files and DSH session history across browser refresh, suspend/resume and Pod replacement as long as its PVC remains. **Reset, terminate and logout deliberately destroy** its local Workspace and unpublished drafts. Publish important data/outputs to a suitable durable MAGDA dataset first.
 
+## Chat to Magda and your shared Workspace
+
+Your deployment may opt in to Agent Workspace-backed **Chat to Magda** on catalogue pages. It is distinct from the default browser-local WebGPU/WebLLM chatbot: it needs your signed-in Workspace/model permissions and sends work to the deployment-configured model provider. It does not need the WebLLM Chrome extension. Ask your operator about approved data, provider processing and usage charges before submitting sensitive material.
+
+The drawer uses your **same Workspace, sessions, files, packages, tools and skills**, not a separate sandbox. **New Chat** creates a fresh conversation, not isolated storage. **Open in Agent Workspace** continues that same selected session in Settings. Full screen expands the same lite drawer; it is not the handoff action. Closing disconnects the drawer but does **not** guarantee cancellation of an active task or immediate release of resources. Reset/termination/logout apply to the shared Workspace and can destroy local work from either view. Do not assume simultaneous writers to the same session in multiple tabs are safe.
+
+With matching client/runtime versions, the drawer's next submitted turn receives minimal current catalogue-page identifiers and the public search `q` query, not full search results or arbitrary query parameters. Check the visible context indicator; you can clear page context before submitting. Navigating alone does not send a prompt. A recognized dataset/search link deliberately clicked in chat navigates the catalogue behind the drawer without discarding the conversation. Search links describe a query, not a fixed list or ordering of results. A running turn keeps its original context snapshot.
+
+The ordinary Settings Workspace has **no automatic live catalogue-page context**: the same saved catalogue link opens a separate browser tab/window, keeping your Workspace open. Handoff preserves history and files but stops new page-context injection, so give explicit IDs/URLs if “this dataset” is ambiguous. Reopening the drawer uses its current catalogue page; another tab should not change an in-flight turn's context. Full-screen toggles do not change either surface's link/context policy. Native local-file previews and external links keep their existing behavior.
+
+For settings, privacy/cost, retention and rollback details, see [Chat to Magda operations](<./agent-workspace-deployment/chat-to-magda.md>).
+
 ## Work with Word, PowerPoint and Excel files
 
 Attach a `.docx`, `.pptx` or `.xlsx` file with the composer's **+** button and ask about it, or ask the agent to create one. The agent uses the built-in Office skills (`office-docx`, `office-pptx`, `office-xlsx`); you don't need to mention them or install anything.

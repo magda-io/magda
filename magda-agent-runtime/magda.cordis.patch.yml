@@ -118,6 +118,8 @@
 - insert:
     - id: ui-managed-profile
       name: "@magda/dsh-client-managed-profile"
+    - id: ui-magda-embed
+      name: "@magda/dsh-client-embed"
     # MAGDA's workflow-capture suggestion guidance is a separately named prompt
     # section. Patching `system-prompt` would replace that row's whole config,
     # and each agent preset's persona row shadows its persona suffix anyway.

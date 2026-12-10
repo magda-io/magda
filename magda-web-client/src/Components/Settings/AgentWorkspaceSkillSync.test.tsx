@@ -11,6 +11,7 @@ jest.mock("react", () =>
     )
 );
 
+jest.mock("../../config", () => ({ config: { baseUrl: "http://localhost/" } }));
 jest.mock(
     "rsuite/Button",
     () => ({ children, loading, appearance, color, size, ...rest }: any) => (
@@ -65,6 +66,14 @@ import AgentWorkspacePage, {
     SKILL_SYNC_SUCCESS_DISPLAY_MS,
     SkillSyncStatusBanner
 } from "./AgentWorkspacePage";
+
+beforeAll(() => {
+    Object.defineProperty(window, "crypto", {
+        configurable: true,
+        value: require("crypto").webcrypto
+    });
+    (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+});
 
 const counts = (overrides: Record<string, number> = {}) => ({
     installed: 0,
@@ -185,9 +194,11 @@ describe("Open Workspace Retry / Re-check", () => {
 
     it("keeps DSH embedded and makes no request when the confirmation is cancelled", async () => {
         await render();
-        expect(container.querySelector("iframe")?.getAttribute("src")).toBe(
-            "/api/v0/agent/runtime/"
+        const runtimeUrl = new URL(
+            container.querySelector("iframe")!.getAttribute("src")!
         );
+        expect(runtimeUrl.pathname).toBe("/api/v0/agent/runtime/");
+        expect(runtimeUrl.searchParams.get("view")).toBe("workspace");
         await click("Retry / Re-check skill sync");
         const dialog = container.querySelector('[role="alertdialog"]');
         expect(dialog?.textContent).toContain("may be replaced or removed");

@@ -242,6 +242,10 @@ RUN set -eu; \
 # plugins; every DSH workspace package comes from the pinned release's archive.
 COPY --from=dsh-runtime /opt/dsh-release/node_modules/ /usr/local/lib/magda-agent/dsh/node_modules/
 COPY --from=dsh-runtime /opt/dsh-release/build-info/ /usr/local/share/magda-agent/
+# Focused, fingerprint-checked optional browser integration over the pinned fork.
+# No external checkout or runtime server API is changed; preserve the patch source.
+COPY --chmod=0644 component/patch-dsh-embed.mjs /usr/local/share/magda-agent/patch-dsh-embed.mjs
+RUN node /usr/local/share/magda-agent/patch-dsh-embed.mjs /usr/local/lib/magda-agent/dsh/node_modules
 COPY --chmod=0644 component/THIRD_PARTY_SOURCES.md /usr/local/share/magda-agent/THIRD_PARTY_SOURCES.md
 # Isolate DSH's locked external dependencies from MAGDA's separately built mgd
 # dependency tree. Preserve the existing global CLI path for managed plugins.
@@ -262,6 +266,8 @@ RUN set -eu; \
   sed -i "s/paths.join(directory, 'deepseek-harness', DEFAULT_WORKSPACE_DIRECTORY)/paths.join(directory, 'agent-harness', DEFAULT_WORKSPACE_DIRECTORY)/" "$typed"
 COPY component/dsh-client-managed-profile/ \
   /usr/local/lib/node_modules/@deepseek-ai/dsh/node_modules/@magda/dsh-client-managed-profile/
+COPY component/dsh-client-embed/ \
+  /usr/local/lib/node_modules/@deepseek-ai/dsh/node_modules/@magda/dsh-client-embed/
 COPY component/dsh-workflow-capture-guidance/ \
   /usr/local/lib/node_modules/@deepseek-ai/dsh/node_modules/@magda/dsh-workflow-capture-guidance/
 COPY component/dsh-catalogue-guidance/ \
@@ -351,6 +357,7 @@ WORKDIR /data/workspace
 # Execute detached packaging/native checks as the actual runtime user on every
 # target architecture, before an image can be published by CI.
 COPY --chmod=0644 component/test-image.mjs /usr/local/lib/magda-agent/qualification/test-image.mjs
+COPY --chmod=0644 component/patch-dsh-embed.mjs /usr/local/lib/magda-agent/qualification/patch-dsh-embed.mjs
 COPY --chmod=0644 component/test-image-web.mjs /usr/local/lib/magda-agent/qualification/test-image-web.mjs
 # DSH's Office skills must read, generate, check and render with the shipped
 # payload and LibreOffice Kit as the runtime user, without network access.

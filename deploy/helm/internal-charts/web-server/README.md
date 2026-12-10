@@ -47,14 +47,14 @@ Kubernetes: `>= 1.14.0-0`
 | discourseIntegrationDatasetPage | bool | `true` | Whether the discourse post integration should be turned on on dataset page. |
 | discourseIntegrationDistributionPage | bool | `true` | Whether the discourse post integration should be turned on on distribution page. |
 | discourseSiteUrl | string | `nil` | The discourse site url.  Set this value to turn on the discourse post integration on dataset & distribution pages. |
-| enableChatbot | bool | `false` | Whether or not enable chatbot feature. Please note: you also need to enable the hybrid search feature to use the chatbot feature. |
+| enableChatbot | bool | `false` | Master switch for Chat to Magda (both implementations). The legacy WebLLM mode also needs hybrid search. |
 | enableCrawlerViews | bool | `true` | Whether enable crawler html view for crawlers that has limited rendering capability.  When discourse intergration feature is turned on (i.e. `discourseSiteUrl` is set and either `discourseIntegrationDatasetPage` or `discourseIntegrationDistributionPage` is true),  this will be overwritten to true. |
 | enableMetadataExtraction | bool | `false` | Whether or not enable in-browser metadata auto-extraction pipelines. You might want to disable the feature to speed up large files upload. |
 | enableSQLConsole | bool | `true` | Whether or not to enable the SQL console feature. |
 | externalCssFiles | list | `[]` | a list of external css file urls to be loaded. Can be used to further customise UI styling. this config value should be type of `string[]`. |
 | externalUIComponents | list | `[]` | a list of external UI component JS bundle file urls.  Can be used to replace existing built-in React UI component for customisation. this config value should be type of `string[]` |
 | extraConfigData | object | `{}` | Extra config data for external plugins. Normally served as a way to config external UI plugin components at runtime. |
-| featureFlags.agentWorkspace | bool | `false` | expose the administrator-only integrated Agent Workspace settings page. |
+| featureFlags.agentWorkspace | bool | `false` | expose integrated Agent Workspace features subject to workspace permissions. Always set from global.agentWorkspace.enabled; the value here is ignored. |
 | featureFlags.cataloguing | bool | `true` | turn on / off metadata creation tool.  If this option is `false`, user won't be able to access the dataset add / edit UI  |
 | featureFlags.datasetApprovalWorkflowOn | bool | `false` | turn on / off dataset approval note step |
 | featureFlags.datasetLikeButton | bool | `false` | turn on / off like / Dislike button.  At this moment, `like / Dislike button` component is a place holder only for allowing plugin external UI plugin component. |
@@ -125,6 +125,7 @@ Kubernetes: `>= 1.14.0-0`
 | sqlConsoleMaxFileSize | int | `52428800` | The maximum file size that can be loaded into the SQL console. When the user tries to load a file that is larger than this size, the system will show an error message. The default value is 50MB. |
 | supportExternalTerriaMapV7 | bool | `false` | When set to true, the Map Preview area's open-map button will send data in v7 format to the external TerriaMap configured by `openInExternalTerriaMapTargetUrl`. Has no effect on the built-in full map view. |
 | uiBaseUrl | string | `nil` | Serve Magda UI at a non-root url path. e.g. `http://example.com/magda/`. Its value should have a leading slash, but no trailing slash. When not set, by default, the magda UI will be served at `/`. (e.g. `http://example.com/`)  When `global.externalUrl` is set to an URL with non-root path (e.g. http://example.com/magda-dir/),  unless `uiBaseUrl` has a non-empty value that is not `/`, the effective runtime value of `uiBaseUrl` will be overwritten to `/magda-dir`. You probably only want to manually set `uiBaseUrl` when you want to move magda UI to a non-root URL path but still leave all APIs at root path. |
+| useAgentWorkspaceForChatbot | bool | `false` | Opt in to Agent Workspace-backed Chat to Magda instead of browser-local WebLLM. Defaults to false to preserve legacy inference, Chrome/extension checks and anonymous access. When enableChatbot is true, requires global.agentWorkspace.enabled=true (otherwise Helm fails). Uses existing workspace/model permissions, provider processing and metered resources; no automatic legacy fallback. |
 | useLocalStyleSheet | bool | `false` |  |
 | useMagdaStorageByDefault | bool | `true` | Whether use Magda to store dataset data files by default When use Magda's metadata creation tool to create a dataset, user can choose to upload data files to Magda's storage (via storage API). Or managing the metadata only. When `featureFlags.useStorageApi` is set to `false`, this option has no effect. |
 | vocabularyApiEndpoints | list | `[]` |  |

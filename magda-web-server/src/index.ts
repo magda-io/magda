@@ -18,6 +18,7 @@ import moment from "moment-timezone";
 import addTrailingSlash from "magda-typescript-common/src/addTrailingSlash.js";
 import getAbsoluteUrl from "magda-typescript-common/src/getAbsoluteUrl.js";
 import addRobotsMeta from "./addRobotsMeta.js";
+import getChatbotConfig, { chatbotOptions } from "./chatbotConfig.js";
 
 const argv = yargs
     .config()
@@ -334,11 +335,7 @@ const argv = yargs
         default: false,
         type: "boolean"
     })
-    .option("enableChatbot", {
-        describe: "Whether or not enable chatbot feature.",
-        default: false,
-        type: "boolean"
-    })
+    .options(chatbotOptions)
     .option("llmExtensionId", {
         describe:
             "The extension ID of the web-llm service worker chrome extension plugin.",
@@ -414,6 +411,9 @@ const argv = yargs
         type: "string"
     }).argv;
 
+// Validate before listening or serving a client config. Never silently change inference mode.
+const chatbotConfig = getChatbotConfig(argv);
+
 // set default timezone
 moment.tz.setDefault(argv.defaultTimeZone);
 
@@ -462,6 +462,7 @@ const apiBaseUrl = addTrailingSlash(
 
 const webServerConfig = {
     ...argv,
+    ...chatbotConfig,
     image: argv.image,
     disableAuthenticationFeatures: argv.disableAuthenticationFeatures,
     baseUrl: baseUrl,

@@ -13,6 +13,7 @@ jest.mock("react", () =>
     )
 );
 
+jest.mock("../../config", () => ({ config: { baseUrl: "http://localhost/" } }));
 jest.mock("rsuite/Button", () => {
     const { createElement, forwardRef } = require("react");
     return forwardRef(
@@ -57,6 +58,14 @@ jest.mock("../../api-clients/AgentWorkspaceApis", () => ({
     startAgentWorkspace: jest.fn(),
     startAgentWorkspaceStatusPolling: jest.fn()
 }));
+
+beforeAll(() => {
+    Object.defineProperty(window, "crypto", {
+        configurable: true,
+        value: require("crypto").webcrypto
+    });
+    (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+});
 
 const failedSync = {
     status: "failed" as const,

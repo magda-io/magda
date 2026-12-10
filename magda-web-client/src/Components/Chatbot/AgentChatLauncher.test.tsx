@@ -1,0 +1,201 @@
+import React from "react";
+import { createRoot, Root } from "react-dom/client";
+import { act } from "react-dom/test-utils";
+import { Router } from "react-router-dom";
+import { createMemoryHistory } from "history";
+import { useSelector } from "react-redux";
+import { config } from "../../config";
+import AgentChatLauncher from "./AgentChatLauncher";
+
+jest.mock("react", () =>
+    jest.requireActual(
+        require.resolve("react", { paths: [require.resolve("react-dom")] })
+    )
+);
+jest.mock("react-redux", () => ({ useSelector: jest.fn() }));
+jest.mock("../../config", () => ({
+    config: {
+        enableChatbot: true,
+        useAgentWorkspaceForChatbot: true,
+        featureFlags: { agentWorkspace: true }
+    }
+}));
+jest.mock("../Settings/agentWorkspaceAccess", () => ({
+    canAccessAgentWorkspace: (user: any) =>
+        !!user?.id && user.workspaceAccess === true
+}));
+jest.mock("rsuite/ButtonToolbar", () => ({ children, ...props }: any) => (
+    <div {...props}>{children}</div>
+));
+jest.mock(
+    "rsuite/IconButton",
+    () => ({ children, icon, appearance, ...props }: any) => (
+        <button {...props}>{children}</button>
+    )
+);
+jest.mock("rsuite/Loader", () => ({ content }: any) => <div>{content}</div>);
+jest.mock("./AgentChatBox", () => ({
+    __esModule: true,
+    default: ({ userId, onClose }: any) => (
+        <section>
+            <iframe title="Test agent runtime" src={`about:blank#${userId}`} />
+            <button onClick={onClose}>Close agent drawer</button>
+        </section>
+    )
+}));
+
+describe("Agent Chat stable launcher ownership and access", () => {
+    let container: HTMLDivElement;
+    let root: Root;
+    let history: ReturnType<typeof createMemoryHistory>;
+    let state: any;
+    const render = () =>
+        act(() =>
+            root.render(
+                <Router history={history}>
+                    <AgentChatLauncher />
+                </Router>
+            )
+        );
+    const flush = () =>
+        act(async () => {
+            await Promise.resolve();
+            await Promise.resolve();
+        });
+    const click = (text: string) =>
+        act(() => {
+            Array.from(container.querySelectorAll("button"))
+                .find((button) => button.textContent === text)!
+                .dispatchEvent(new MouseEvent("click", { bubbles: true }));
+        });
+    const frame = () => container.querySelector("iframe");
+    beforeAll(() => {
+        (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+    });
+    beforeEach(() => {
+        jest.clearAllMocks();
+        sessionStorage.clear();
+        config.enableChatbot = true;
+        config.useAgentWorkspaceForChatbot = true;
+        config.featureFlags.agentWorkspace = true;
+        state = {
+            userManagement: {
+                user: { id: "user-a", workspaceAccess: true },
+                isSigningOut: false
+            }
+        };
+        (useSelector as jest.Mock).mockImplementation((selector) =>
+            selector(state)
+        );
+        history = createMemoryHistory({ initialEntries: ["/home"] });
+        container = document.createElement("div");
+        document.body.appendChild(container);
+        root = createRoot(container);
+    });
+    afterEach(() => {
+        act(() => root.unmount());
+        container.remove();
+    });
+
+    it("does not mount a runtime until intentional launcher activation", async () => {
+        render();
+        await flush();
+        expect(frame()).toBeNull();
+        act(() => history.push("/dataset/first"));
+        expect(frame()).toBeNull();
+        click("Chat to Magda");
+        await flush();
+        expect(frame()).not.toBeNull();
+    });
+
+    it("keeps the same open drawer through home/search/dataset/distribution and back-forward", async () => {
+        render();
+        click("Chat to Magda");
+        await flush();
+        const original = frame();
+        for (const path of [
+            "/search?q=water",
+            "/dataset/first",
+            "/dataset/second/distribution/file",
+            "/dataset/with%20space/distribution/file%20name",
+            "/organisations/org",
+            "/home"
+        ]) {
+            act(() => history.push(path));
+            expect(frame()).toBe(original);
+        }
+        act(() => history.goBack());
+        expect(frame()).toBe(original);
+        act(() => history.goForward());
+        expect(frame()).toBe(original);
+    });
+
+    it.each(["master", "selector", "workspace", "anonymous", "denied"])(
+        "does not offer agent chat when %s access is unavailable",
+        async (condition) => {
+            if (condition === "master") config.enableChatbot = false;
+            if (condition === "selector")
+                config.useAgentWorkspaceForChatbot = false;
+            if (condition === "workspace")
+                config.featureFlags.agentWorkspace = false;
+            if (condition === "anonymous")
+                state.userManagement.user = undefined;
+            if (condition === "denied")
+                state.userManagement.user.workspaceAccess = false;
+            render();
+            await flush();
+            expect(container.textContent).not.toContain("Chat to Magda");
+            expect(frame()).toBeNull();
+        }
+    );
+
+    it("immediately disconnects and clears selection on logout without reopening after sign-in", async () => {
+        sessionStorage.setItem("magda.agent-chat.session.user-a", "session-a");
+        render();
+        click("Chat to Magda");
+        await flush();
+        expect(frame()).not.toBeNull();
+        state.userManagement.isSigningOut = true;
+        render();
+        expect(frame()).toBeNull();
+        expect(
+            sessionStorage.getItem("magda.agent-chat.session.user-a")
+        ).toBeNull();
+        state.userManagement.isSigningOut = false;
+        render();
+        await flush();
+        expect(frame()).toBeNull();
+    });
+
+    it("disconnects on permission revocation, user change and unsupported routes", async () => {
+        render();
+        click("Chat to Magda");
+        await flush();
+        state.userManagement.user.workspaceAccess = false;
+        render();
+        expect(frame()).toBeNull();
+        state.userManagement.user = { id: "user-b", workspaceAccess: true };
+        render();
+        await flush();
+        expect(frame()).toBeNull();
+        click("Chat to Magda");
+        await flush();
+        expect(frame()).not.toBeNull();
+        act(() => history.push("/settings/agent-workspace"));
+        expect(frame()).toBeNull();
+        act(() => history.push("/home"));
+        await flush();
+        expect(frame()).toBeNull();
+    });
+
+    it("an explicitly closed drawer stays disconnected across catalogue navigation", async () => {
+        render();
+        click("Chat to Magda");
+        await flush();
+        click("Close agent drawer");
+        expect(frame()).toBeNull();
+        act(() => history.push("/dataset/first"));
+        await flush();
+        expect(frame()).toBeNull();
+    });
+});

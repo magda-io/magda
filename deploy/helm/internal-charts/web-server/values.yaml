@@ -86,7 +86,7 @@ featureFlags:
   # featureFlags.enableAutoMetadataFetchButton -- turn on / off the auto metadata fetch button.
   # Users are still able to add an "API / dataset URL" via "Manually enter metadata" button
   enableAutoMetadataFetchButton: true
-  # featureFlags.agentWorkspace -- expose the administrator-only integrated Agent Workspace settings page.
+  # featureFlags.agentWorkspace -- expose integrated Agent Workspace features subject to workspace permissions. Always set from global.agentWorkspace.enabled; the value here is ignored.
   agentWorkspace: false
   # featureFlags.llmServices -- show the Settings → LLM Services pages (access profiles).
   # Always set from `global.llmServices.enabled`; the value here is ignored.
@@ -264,9 +264,11 @@ sitemapCacheSeconds: 86400
 # -- Whether or not enable in-browser metadata auto-extraction pipelines. You might want to disable the feature to speed up large files upload.
 enableMetadataExtraction: false
 
-# -- Whether or not enable chatbot feature.
-# Please note: you also need to enable the hybrid search feature to use the chatbot feature.
+# -- Master switch for Chat to Magda (both implementations). The legacy WebLLM mode also needs hybrid search.
 enableChatbot: false
+
+# -- Opt in to Agent Workspace-backed Chat to Magda instead of browser-local WebLLM. Defaults to false to preserve legacy inference, Chrome/extension checks and anonymous access. When enableChatbot is true, requires global.agentWorkspace.enabled=true (otherwise Helm fails). Uses existing workspace/model permissions, provider processing and metered resources; no automatic legacy fallback.
+useAgentWorkspaceForChatbot: false
 
 # -- The extension ID of the web-llm service worker chrome extension plugin.
 # See here for more details: https://github.com/magda-io/magda-llm-service-worker-extension
