@@ -1,6 +1,6 @@
 dependencies:
 - name: magda-core
   repository: file://../magda-core
-  version: 7.1.0
-digest: sha256:43e44d8dd9f88f252f2143c8145f03eb033574d0288a6fcbb05f32fc1feb3411
-generated: "2026-10-28T04:50:38.316332364Z"
+  version: 8.0.0-alpha.4
+digest: sha256:dfd33f09f7fed263646e721493f1b8eb6b059eb825ab850f587b0fbddb54f581
+generated: "2026-12-10T07:04:45.351301633Z"

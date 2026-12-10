@@ -1,6 +1,6 @@
 # magda-local-deployment
 
-![Version: 7.1.0](https://img.shields.io/badge/Version-7.1.0-informational?style=flat-square)
+![Version: 8.0.0-alpha.4](https://img.shields.io/badge/Version-8.0.0--alpha.4-informational?style=flat-square)
 
 ## Requirements
 
@@ -8,7 +8,7 @@ Kubernetes: `>= 1.14.0-0`
 
 | Repository | Name | Version |
 |------------|------|---------|
-| file://../magda | magda | 7.1.0 |
+| file://../magda | magda | 8.0.0-alpha.4 |
 | oci://ghcr.io/magda-io/charts | magda-auth-arcgis | 3.0.1 |
 | oci://ghcr.io/magda-io/charts | magda-auth-facebook | 3.0.1 |
 | oci://ghcr.io/magda-io/charts | magda-auth-google | 4.0.1 |
