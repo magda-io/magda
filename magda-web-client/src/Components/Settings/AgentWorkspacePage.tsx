@@ -11,6 +11,13 @@ import Loader from "rsuite/Loader";
 import Message from "rsuite/Message";
 import Modal from "rsuite/Modal";
 import Panel from "rsuite/Panel";
+import {
+    MdDeleteForever,
+    MdFullscreen,
+    MdFullscreenExit,
+    MdRestartAlt,
+    MdSync
+} from "react-icons/md";
 import Breadcrumb from "./Breadcrumb";
 import SideNavigation from "./SideNavigation";
 import NoModelAccessNotice from "./NoModelAccessNotice";
@@ -441,7 +448,8 @@ export const AgentWorkspaceReady: FunctionComponent<{
                             </span>
                         ) : (
                             <Button
-                                appearance="subtle"
+                                appearance="ghost"
+                                startIcon={<MdSync />}
                                 className="agent-workspace-skill-chip"
                                 aria-expanded={showBanner}
                                 aria-controls="agent-workspace-skill-sync"
@@ -623,6 +631,8 @@ const AgentWorkspacePage: FunctionComponent = () => {
     const fullScreenButton = (
         <Button
             ref={fullScreenButtonRef}
+            appearance="ghost"
+            startIcon={fullScreen ? <MdFullscreenExit /> : <MdFullscreen />}
             aria-pressed={fullScreen}
             onClick={() => setFullScreenChosen(!fullScreen)}
         >
@@ -634,6 +644,7 @@ const AgentWorkspacePage: FunctionComponent = () => {
         <Button
             appearance="ghost"
             color="red"
+            startIcon={<MdDeleteForever />}
             disabled={!!action}
             onClick={() => setTerminateOpen(true)}
         >
@@ -645,6 +656,7 @@ const AgentWorkspacePage: FunctionComponent = () => {
         <Button
             appearance="ghost"
             color="red"
+            startIcon={<MdRestartAlt />}
             disabled={!!action}
             onClick={() => setResetOpen(true)}
         >

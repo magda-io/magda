@@ -13,7 +13,21 @@ jest.mock("react", () =>
     )
 );
 
-jest.mock("rsuite/Button", () => "button");
+jest.mock("rsuite/Button", () => {
+    const { createElement, forwardRef } = require("react");
+    return forwardRef(
+        (
+            { startIcon, appearance, color, loading, children, ...rest }: any,
+            ref: any
+        ) =>
+            createElement(
+                "button",
+                { ...rest, ref, "data-appearance": appearance },
+                startIcon,
+                children
+            )
+    );
+});
 jest.mock("rsuite/ButtonToolbar", () => "div");
 jest.mock("rsuite/Loader", () => "div");
 jest.mock("rsuite/Message", () => "div");
@@ -163,6 +177,40 @@ describe("AgentWorkspacePage full screen", () => {
         click("Full screen");
         click("Exit full screen");
         expect(lifecycleCalls()).toEqual(before);
+    });
+
+    it("gives every toolbar button a border and an icon", async () => {
+        mocked.getAgentWorkspaceStatus.mockResolvedValue({
+            state: "READY",
+            skillSync: { ...failedSync, status: "success" }
+        } as any);
+        act(() => {
+            document.dispatchEvent(new Event("visibilitychange"));
+        });
+        await flush();
+        const buttons = Array.from(
+            container.querySelectorAll(".agent-workspace-toolbar button")
+        );
+        expect(buttons.map((b) => b.textContent)).toEqual([
+            "Skills: up to date",
+            "Full screen",
+            "Terminate Workspace",
+            "Start New Workspace"
+        ]);
+        buttons.forEach((b) => {
+            expect(b.getAttribute("data-appearance")).toBe("ghost");
+            expect(b.querySelector("svg")).not.toBeNull();
+        });
+    });
+
+    it("shows a different icon for Exit full screen", () => {
+        const icon = () =>
+            container
+                .querySelector(".agent-workspace-toolbar button[aria-pressed]")!
+                .querySelector("svg")!.outerHTML;
+        const before = icon();
+        click("Full screen");
+        expect(icon()).not.toBe(before);
     });
 
     it("places the button before Terminate Workspace", () => {

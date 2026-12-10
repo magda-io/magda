@@ -145,12 +145,13 @@
 
 .agent-workspace-skill-chip {
     align-self: center;
-    font-size: 13px;
-    color: #555f73;
 }
 
+// The status shown while it can't be toggled (a sync needs attention)
 span.agent-workspace-skill-chip {
     padding: 0 8px;
+    font-size: 13px;
+    color: #555f73;
 }
 
 .agent-workspace-skill-sync {
