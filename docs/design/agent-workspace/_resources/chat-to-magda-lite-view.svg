@@ -1,19 +1,36 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="580" viewBox="0 0 1040 580" role="img" aria-labelledby="t d">
-<title id="t">Narrow DSH view versus proposed lite view</title><desc id="d">The current narrow layout keeps a 56 pixel left icon rail. Proposed lite view has a zero-width left sidebar and retains the conversation and composer.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="1558" height="580" viewBox="0 0 1558 580" role="img" aria-labelledby="t d">
+<title id="t">Narrow DSH view, proposed lite conversation and native preview</title><desc id="d">The current narrow layout keeps a 56 pixel left icon rail. Proposed lite view has a zero-width left sidebar and retains the conversation, composer and native right-hand preview, which can occupy the narrow frame.</desc>
 <style>text{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;fill:#252b35}.heading{font-size:24px;font-weight:650}.muted{font-size:18px;fill:#667085}.blue{fill:#3478cd}</style>
-<rect width="1040" height="580" rx="12" fill="#f5f6f8"/>
+<rect width="1558" height="580" rx="12" fill="#f5f6f8"/>
 <text x="22" y="36" class="heading">Existing narrow DSH view</text><text x="22" y="65" class="muted">56px collapsed navigation rail</text>
 <rect x="22" y="85" width="478" height="471" rx="8" fill="#fff" stroke="#cfd4dc" stroke-width="2"/>
 <rect x="23" y="86" width="55" height="469" fill="#f1f3f6"/><path d="M78 86V555" stroke="#dce0e5"/><rect x="35" y="104" width="30" height="30" rx="6" fill="#30384d"/><text x="50" y="126" font-size="20" fill="white" style="fill:#fff" text-anchor="middle">M</text><circle cx="50" cy="166" r="13" fill="none" stroke="#555" stroke-width="2"/><path d="M43 166h14m-7-7v14" stroke="#555" stroke-width="2"/><circle cx="47" cy="214" r="11" fill="none" stroke="#555" stroke-width="2"/><path d="m55 222 8 8" stroke="#555" stroke-width="2"/>
-<text x="98" y="122" font-size="22" font-weight="600">Find agricultural datasets</text><text x="98" y="162" font-size="18" class="blue">Chat</text><text x="154" y="162" class="muted">Trajectory</text><path d="M98 173h40" stroke="#3478cd" stroke-width="3"/><path d="M78 177h422" stroke="#ddd"/>
+<text x="98" y="122" font-size="22" font-weight="600">Find agricultural datasets</text><g><title>Open right preview sidebar</title><rect x="466" y="105" width="19" height="18" rx="2" fill="none" stroke="#667085" stroke-width="1.5"/><path d="M478 105v18" stroke="#667085" stroke-width="1.5"/></g><text x="98" y="162" font-size="18" class="blue">Chat</text><text x="154" y="162" class="muted">Trajectory</text><path d="M98 173h40" stroke="#3478cd" stroke-width="3"/><path d="M78 177h422" stroke="#ddd"/>
 <text x="98" y="223" class="muted">›_ Search Magda catalogue</text><text x="98" y="259" class="muted">›_ Analyse dataset metadata</text><text x="98" y="304" font-size="20">I found three relevant datasets.</text>
 <rect x="98" y="330" width="382" height="77" rx="10" fill="#f7f8fa" stroke="#e1e5e9"/><text x="113" y="362" font-size="19" font-weight="600">▤ agriculture-datasets.csv</text><text x="113" y="389" class="muted">Relevant datasets and links</text>
 <rect x="94" y="444" width="390" height="95" rx="18" fill="white" stroke="#d8dce3"/><text x="108" y="475" class="muted">Message or run a task...</text><text x="112" y="520" font-size="24">+</text><circle cx="457" cy="512" r="16" fill="#4379dd"/><path d="M457 521v-18m-8 8 8-8 8 8" fill="none" stroke="#fff" stroke-width="2.5"/>
 <text x="540" y="36" class="heading">Proposed lite view</text><text x="540" y="65" class="muted">0px left sidebar</text>
 <rect x="540" y="85" width="478" height="471" rx="8" fill="#fff" stroke="#cfd4dc" stroke-width="2"/>
 
-<text x="560" y="122" font-size="22" font-weight="600">Find agricultural datasets</text><text x="560" y="162" font-size="18" class="blue">Chat</text><text x="616" y="162" class="muted">Trajectory</text><path d="M560 173h40" stroke="#3478cd" stroke-width="3"/><path d="M540 177h478" stroke="#ddd"/>
+<text x="560" y="122" font-size="22" font-weight="600">Find agricultural datasets</text><g><title>Open native DSH right preview sidebar</title><rect x="984" y="105" width="19" height="18" rx="2" fill="none" stroke="#667085" stroke-width="1.5"/><path d="M996 105v18" stroke="#667085" stroke-width="1.5"/></g><text x="560" y="162" font-size="18" class="blue">Chat</text><text x="616" y="162" class="muted">Trajectory</text><path d="M560 173h40" stroke="#3478cd" stroke-width="3"/><path d="M540 177h478" stroke="#ddd"/>
 <text x="560" y="223" class="muted">›_ Search Magda catalogue</text><text x="560" y="259" class="muted">›_ Analyse dataset metadata</text><text x="560" y="304" font-size="20">I found three relevant datasets.</text>
 <rect x="560" y="330" width="438" height="77" rx="10" fill="#f7f8fa" stroke="#e1e5e9"/><text x="575" y="362" font-size="19" font-weight="600">▤ agriculture-datasets.csv</text><text x="575" y="389" class="muted">Relevant datasets and links</text>
 <rect x="556" y="444" width="446" height="95" rx="18" fill="white" stroke="#d8dce3"/><text x="570" y="475" class="muted">Message or run a task...</text><text x="574" y="520" font-size="24">+</text><circle cx="975" cy="512" r="16" fill="#4379dd"/><path d="M975 521v-18m-8 8 8-8 8 8" fill="none" stroke="#fff" stroke-width="2.5"/>
+<text x="1058" y="36" class="heading">Native preview in lite view</text><text x="1058" y="65" class="muted">Right panel can fill the narrow frame</text>
+<rect x="1058" y="85" width="478" height="471" rx="8" fill="#fff" stroke="#cfd4dc" stroke-width="2"/>
+<rect x="1072" y="98" width="238" height="34" rx="5" fill="#eef1f5"/>
+<text x="1083" y="120" font-size="16">▤ regional-summary.png</text>
+<text x="1288" y="120" font-size="19" fill="#667085">×</text>
+<g><title>Native preview fullscreen</title><path d="M1456 111v-8h8m8 8v-8h-8m-8 8v8h8m8-8v8h-8" fill="none" stroke="#667085" stroke-width="1.5"/></g>
+<g><title>Collapse right sidebar to return to chat</title><rect x="1497" y="104" width="20" height="18" rx="2" fill="none" stroke="#667085" stroke-width="1.5"/><path d="M1509 104v18" stroke="#667085" stroke-width="1.5"/></g>
+<path d="M1058 145h478" stroke="#ddd"/><text x="1080" y="168" font-size="15" class="muted">outputs / regional-summary.png</text>
+<rect x="1078" y="199" width="438" height="320" rx="12" fill="#f2f6f9"/>
+<text x="1099" y="233" font-size="22" font-weight="600">Regional dataset summary</text>
+<text x="1099" y="258" font-size="15" class="muted">Illustrative data — not catalogue evidence</text>
+<rect x="1095" y="277" width="404" height="215" rx="9" fill="#fff"/>
+<path d="M1130 317H1475" stroke="#e2e7eb"/><path d="M1130 351H1475" stroke="#e2e7eb"/><path d="M1130 385H1475" stroke="#e2e7eb"/><path d="M1130 419H1475" stroke="#e2e7eb"/><path d="M1130 453H1475" stroke="#e2e7eb"/>
+<rect x="1142" y="371" width="34" height="82" rx="3" fill="#5886c8"/><rect x="1197" y="329" width="34" height="124" rx="3" fill="#91b6df"/><rect x="1252" y="348" width="34" height="105" rx="3" fill="#5886c8"/><rect x="1307" y="307" width="34" height="146" rx="3" fill="#91b6df"/><rect x="1362" y="337" width="34" height="116" rx="3" fill="#5886c8"/><rect x="1417" y="318" width="34" height="135" rx="3" fill="#91b6df"/>
+<path d="M1130 302V453H1475" fill="none" stroke="#a0a9b5"/>
+<text x="1300" y="480" text-anchor="middle" font-size="15" class="muted">Regional comparison</text>
+<text x="1297" y="540" text-anchor="middle" font-size="16" class="muted">Native DSH file preview</text>
 </svg>
