@@ -12,6 +12,7 @@ import {
     startAgentWorkspace
 } from "../../api-clients/AgentWorkspaceApis";
 import useAgentWorkspace from "../Settings/useAgentWorkspace";
+import type { WorkspaceOpeningPreparation } from "../Settings/agentWorkspaceOpeningPreparation";
 import {
     STATE_DETAILS,
     SkillSyncStatusBanner
@@ -27,16 +28,22 @@ import "./AgentChatBox.scss";
 interface Props {
     userId: string;
     onClose: () => void;
+    openingPreparation: WorkspaceOpeningPreparation;
 }
-export default function AgentChatBox({ userId, onClose }: Props) {
-    const workspace = useAgentWorkspace();
+export default function AgentChatBox({
+    userId,
+    onClose,
+    openingPreparation
+}: Props) {
+    const workspace = useAgentWorkspace(openingPreparation);
     const {
         status,
         loading,
         action,
         requestError,
         refresh,
-        runAction
+        runAction,
+        invalidate
     } = workspace;
     const history = useHistory();
     const location = useLocation();
@@ -94,10 +101,14 @@ export default function AgentChatBox({ userId, onClose }: Props) {
     }, [running]);
     const perform = (operation: "close" | "handoff" | "new") => {
         setConfirmation(undefined);
-        if (operation === "close") onClose();
+        if (operation === "close") {
+            invalidate();
+            onClose();
+        }
         if (operation === "handoff" && sessionId) {
             // The drawer disconnects before the destination iframe mounts.
             handingOff.current = true;
+            invalidate();
             onClose();
             history.push(
                 `/settings/agent-workspace?sessionId=${encodeURIComponent(
@@ -247,8 +258,23 @@ export default function AgentChatBox({ userId, onClose }: Props) {
                             className="magda-agent-chat-lifecycle"
                             aria-live="polite"
                         >
-                            {loading ? (
-                                <Loader content="Checking Agent Workspace…" />
+                            {loading ||
+                            action ||
+                            [
+                                "ALLOCATING",
+                                "BOOTSTRAPPING",
+                                "RESUMING",
+                                "SUSPENDING",
+                                "DELETING"
+                            ].includes(status?.state || "") ? (
+                                <Loader
+                                    content={
+                                        action === "resume" ||
+                                        status?.state === "RESUMING"
+                                            ? "Resuming your conversation…"
+                                            : "Preparing your assistant…"
+                                    }
+                                />
                             ) : null}
                             <h3>
                                 {!status
@@ -266,9 +292,17 @@ export default function AgentChatBox({ userId, onClose }: Props) {
                                         ? STATE_DETAILS[
                                               status?.state as keyof typeof STATE_DETAILS
                                           ]?.description
-                                        : "Chat uses your one private Agent Workspace, its sessions, files and configured server-side model. Provider inference charges may apply. Workspace files are temporary; logout destroys the workspace.")}
+                                        : "Prepare the shared workspace to continue this conversation.")}
                             </p>
-                            {status?.state === "ABSENT" ? (
+                            <p>
+                                Chat uses your one private Agent Workspace, its
+                                sessions, files and configured server-side
+                                model. Workspace resources and provider
+                                inference charges may apply. Opening does not
+                                send a prompt. Workspace files are temporary;
+                                logout destroys the workspace.
+                            </p>
+                            {!action && status?.state === "ABSENT" ? (
                                 <Button
                                     appearance="primary"
                                     loading={action === "start"}
@@ -280,7 +314,7 @@ export default function AgentChatBox({ userId, onClose }: Props) {
                                     Start Agent Workspace
                                 </Button>
                             ) : null}
-                            {status?.state === "SUSPENDED" ? (
+                            {!action && status?.state === "SUSPENDED" ? (
                                 <Button
                                     appearance="primary"
                                     loading={action === "resume"}
@@ -296,7 +330,9 @@ export default function AgentChatBox({ userId, onClose }: Props) {
                                 </Button>
                             ) : null}
                             {!loading &&
-                            (!status ||
+                            !action &&
+                            (requestError ||
+                                !status ||
                                 ["FAILED", "DEGRADED"].includes(
                                     status.state
                                 )) ? (

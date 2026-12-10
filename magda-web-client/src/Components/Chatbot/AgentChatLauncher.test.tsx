@@ -34,14 +34,21 @@ jest.mock(
     )
 );
 jest.mock("rsuite/Loader", () => ({ content }: any) => <div>{content}</div>);
+const mockOpenings = new Set<any>();
 jest.mock("./AgentChatBox", () => ({
     __esModule: true,
-    default: ({ userId, onClose }: any) => (
-        <section>
-            <iframe title="Test agent runtime" src={`about:blank#${userId}`} />
-            <button onClick={onClose}>Close agent drawer</button>
-        </section>
-    )
+    default: ({ userId, onClose, openingPreparation }: any) => {
+        mockOpenings.add(openingPreparation);
+        return (
+            <section>
+                <iframe
+                    title="Test agent runtime"
+                    src={`about:blank#${userId}`}
+                />
+                <button onClick={onClose}>Close agent drawer</button>
+            </section>
+        );
+    }
 }));
 
 describe("Agent Chat stable launcher ownership and access", () => {
@@ -74,6 +81,7 @@ describe("Agent Chat stable launcher ownership and access", () => {
     });
     beforeEach(() => {
         jest.clearAllMocks();
+        mockOpenings.clear();
         sessionStorage.clear();
         config.enableChatbot = true;
         config.useAgentWorkspaceForChatbot = true;
@@ -107,6 +115,58 @@ describe("Agent Chat stable launcher ownership and access", () => {
         await flush();
         expect(frame()).not.toBeNull();
     });
+
+    it("creates one intent per actual closed-to-open click, never while already open", async () => {
+        render();
+        expect(mockOpenings.size).toBe(0);
+        click("Chat to Magda");
+        click("Chat to Magda");
+        await flush();
+        expect(mockOpenings.size).toBe(1);
+        const first = Array.from(mockOpenings)[0];
+        first.acceptStatus("READY");
+        render();
+        click("Chat to Magda");
+        act(() => history.push("/dataset/second"));
+        act(() => document.dispatchEvent(new Event("visibilitychange")));
+        await flush();
+        expect(mockOpenings.size).toBe(1);
+        click("Close agent drawer");
+        expect(first.pending).toBe(false);
+        click("Chat to Magda");
+        await flush();
+        expect(mockOpenings.size).toBe(2);
+        expect(Array.from(mockOpenings)[1].pending).toBe(true);
+    });
+
+    it.each(["revocation", "logout", "identity", "navigation", "unmount"])(
+        "invalidates an unused opening on %s without transferring it to another surface",
+        async (reason) => {
+            render();
+            click("Chat to Magda");
+            await flush();
+            const original = Array.from(mockOpenings)[0];
+            expect(original.pending).toBe(true);
+            if (reason === "revocation")
+                state.userManagement.user.workspaceAccess = false;
+            if (reason === "logout") state.userManagement.isSigningOut = true;
+            if (reason === "identity")
+                state.userManagement.user = {
+                    id: "user-b",
+                    workspaceAccess: true
+                };
+            if (reason === "navigation")
+                act(() => history.push("/settings/agent-workspace"));
+            if (reason === "unmount") {
+                act(() => root.unmount());
+                root = createRoot(container);
+            } else render();
+            await flush();
+            expect(original.pending).toBe(false);
+            expect(frame()).toBeNull();
+            expect(mockOpenings.size).toBe(1);
+        }
+    );
 
     it("keeps the same open drawer through home/search/dataset/distribution and back-forward", async () => {
         render();

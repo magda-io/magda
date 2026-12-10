@@ -36,8 +36,16 @@ function check(name, condition, detail) {
     page.setDefaultTimeout(45000);
     const writes = [];
     const failures = [];
+    const observedStates = [];
+    const isStatusResponse = (r) =>
+        r.request().method() === "GET" &&
+        new URL(r.url()).pathname.endsWith("/api/v0/agent/session");
     page.on("pageerror", (e) => failures.push(String(e).slice(0, 2000)));
     page.on("response", (r) => {
+        if (isStatusResponse(r) && r.ok())
+            r.json()
+                .then((body) => observedStates.push(body.state))
+                .catch(() => {});
         if (r.status() >= 400)
             failures.push(`${r.status()} ${new URL(r.url()).pathname}`);
     });
@@ -95,12 +103,50 @@ function check(name, condition, detail) {
         await page
             .getByRole("button", { name: "Chat to Magda", exact: true })
             .click();
-        const resume = page.getByRole("button", {
-            name: /^(Resume|Start) Agent Workspace$/
-        });
-        await Promise.race([resume.waitFor(), editor().waitFor()]);
-        if (await resume.isVisible().catch(() => false)) await resume.click();
-        await editor().waitFor();
+        // No second Start/Resume click: only the launcher creates preparation intent.
+        await editor().waitFor({ timeout: 120000 });
+        const initialState = observedStates[0];
+        assert.ok(
+            [
+                "READY",
+                "ABSENT",
+                "SUSPENDED",
+                "SUSPENDING",
+                "ALLOCATING",
+                "BOOTSTRAPPING",
+                "RESUMING"
+            ].includes(initialState),
+            `Unexpected initial preparation state: ${initialState}`
+        );
+        const expectedOpeningWrites = [
+            "ABSENT",
+            "SUSPENDED",
+            "SUSPENDING"
+        ].includes(initialState)
+            ? 1
+            : 0;
+        check(
+            "deliberate opening prepares once without another lifecycle click",
+            // A concurrent client may move initial SUSPENDING directly into
+            // provisioning/READY before we confirm SUSPENDED; then observe only.
+            initialState === "SUSPENDING"
+                ? writes.length <= 1
+                : writes.length === expectedOpeningWrites,
+            `initial=${initialState}, writes=${writes.length}`
+        );
+        if (initialState === "ABSENT")
+            check(
+                "initial absent workspace starts once",
+                /POST .*\/agent\/session$/.test(writes[0] || "")
+            );
+        if (
+            initialState === "SUSPENDED" ||
+            (initialState === "SUSPENDING" && writes.length === 1)
+        )
+            check(
+                "initial suspended workspace resumes once",
+                /POST .*\/agent\/session\/resume$/.test(writes[0] || "")
+            );
         await page
             .getByRole("button", {
                 name: "Open in Agent Workspace",
@@ -433,10 +479,81 @@ function check(name, condition, detail) {
                     .getByRole("button", { name: "Chat to Magda", exact: true })
                     .evaluate((el) => el === document.activeElement))
         );
+        if (process.env.MAGDA_E2E_IDLE_SUSPEND_TIMEOUT_MS) {
+            const suspendTimeout = Number(
+                process.env.MAGDA_E2E_IDLE_SUSPEND_TIMEOUT_MS
+            );
+            assert.ok(
+                Number.isSafeInteger(suspendTimeout) &&
+                    suspendTimeout > 0 &&
+                    suspendTimeout <= 3600000,
+                "Supply an explicit bounded idle-suspension timeout"
+            );
+            await page
+                .getByRole("button", { name: "Chat to Magda", exact: true })
+                .click();
+            await editor().waitFor({ timeout: 120000 });
+            const writesBeforeSuspension = writes.length;
+            // Exercise the real deployment's idle policy without resets, deletes,
+            // fabricated status, extra prompts, or altered backend timeouts.
+            const resumeLater = page.getByRole("button", {
+                name: "Resume Agent Workspace",
+                exact: true
+            });
+            await resumeLater.waitFor({ timeout: suspendTimeout });
+            check(
+                "later real idle suspension disconnects runtime and waits for explicit resume",
+                (await page.locator("iframe").count()) === 0 &&
+                    writes.length === writesBeforeSuspension
+            );
+            const refreshed = page.waitForResponse(isStatusResponse);
+            await page.evaluate(() =>
+                document.dispatchEvent(new Event("visibilitychange"))
+            );
+            assert.equal((await (await refreshed).json()).state, "SUSPENDED");
+            await page.setViewportSize({ width: 800, height: 700 });
+            await page
+                .getByRole("button", { name: "Chat to Magda", exact: true })
+                .evaluate((el) => el.click());
+            await page.setViewportSize({ width: 1440, height: 900 });
+            check(
+                "visibility resize and repeated launcher activation do not renew preparation",
+                writes.length === writesBeforeSuspension &&
+                    (await resumeLater.isVisible())
+            );
+            await resumeLater.click();
+            await editor().waitFor({ timeout: 120000 });
+            await frame()
+                .getByRole("link", {
+                    name: "Qualification dataset",
+                    exact: true
+                })
+                .waitFor();
+            check(
+                "explicit later resume writes once and restores the same conversation",
+                writes.length === writesBeforeSuspension + 1 &&
+                    /POST .*\/agent\/session\/resume$/.test(
+                        writes[writes.length - 1]
+                    ) &&
+                    (await page.evaluate(
+                        (expected) =>
+                            Object.entries(sessionStorage).some(
+                                ([key, value]) =>
+                                    key.startsWith(
+                                        "magda.agent-chat.session."
+                                    ) && value === expected
+                            ),
+                        session
+                    ))
+            );
+            await page
+                .locator('.magda-agent-chat-drawer button[aria-label="Close"]')
+                .click();
+        }
         fs.writeFileSync(
             path.join(output, "results.json"),
             JSON.stringify(
-                { checks, lifecycleWrites: writes, failures },
+                { checks, lifecycleWrites: writes, observedStates, failures },
                 null,
                 2
             )

@@ -1,6 +1,6 @@
 # Agent-backed Chat to Magda browser qualification
 
-Run `agent-chat.e2e.cjs` against a real opt-in deployment with the matching web
+Run [agent-chat.e2e.cjs](<./agent-chat.e2e.cjs>) against a real opt-in deployment with the matching web
 client, web server and Agent Workspace runtime. This is an **explicit, opt-in**
 integration test, not part of ordinary Jest. It uses an existing authorised test
 account and the deployment's configured model; model turns can incur charges.
@@ -29,6 +29,24 @@ readable dataset in the existing search results for `water`. The optional
 when Playwright and its default Chromium are installed normally. The script
 trusts the supplied test site's TLS certificate, permitting a self-signed local
 minikube deployment. Never use this setting for arbitrary production sites.
+
+The launcher alone must make no lifecycle write. On deliberate drawer opening,
+the runner expects automatic one-shot Start/Resume according to the first confirmed
+status (READY and existing provisioning require no write); it never clicks an
+initial Start/Resume button to make a failing implementation pass. Opening itself
+must not submit a prompt or initiate inference.
+
+For a disposable or non-destructively resumable test workspace, set
+`MAGDA_E2E_IDLE_SUSPEND_TIMEOUT_MS` to an explicit bounded wait longer than the
+**existing deployment's** inactivity/reconciliation interval, for example `300000`
+on a test deployment already configured to suspend after two minutes. The optional
+phase leaves the prepared drawer idle until real suspension, checks no automatic
+wake-up after polling/visibility/resize/repeated launcher activation, then explicitly
+clicks Resume and verifies one write and the same conversation. It does not alter
+backend timeouts or simulate status. On deployments with long idle policies, omit
+this phase or intentionally allow a correspondingly longer wait (maximum one hour).
+Do not shorten production inactivity policy or reset an existing user's files just
+to run it. Destructive lifecycle checks require a disposable test workspace.
 
 The script exercises real native prompt submission, Markdown catalogue links,
 active-turn iframe/draft continuity across repeated outer fullscreen toggles,

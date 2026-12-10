@@ -61,10 +61,40 @@ for configuration, privacy, costs and rollback.
 
 The full Settings view and lightweight drawer share a lifecycle controller and the
 same existing Manager HTTP/WebSocket proxy, user identity and storage. Rendering a
-launcher performs no lifecycle request or provisioning. An intentional open checks
-status; explicit start/resume actions handle absent or suspended workspaces. Closing
-or handing off disconnects the frame without terminating the workspace; active tasks
-require confirmation, and disconnect must not be described as guaranteed cancellation.
+launcher performs no lifecycle request, provisioning or inference. Only a deliberate
+eligible closed-to-open launcher click creates the chatbot's one-time opening intent;
+ordinary Settings retains its manual Start/Resume controls and the shared controller's
+default manual behavior. Opening itself never submits a prompt or initiates inference.
+
+Using current confirmed authorised status, initial `ABSENT` starts once and initial
+`SUSPENDED` resumes once, consuming the intent **before** dispatch. Initial `READY`
+reuses the workspace with zero lifecycle writes and consumes the intent. Observing an
+existing `ALLOCATING`, `BOOTSTRAPPING` or `RESUMING` operation also consumes it without
+a duplicate write. Only initial `SUSPENDING` may retain the same valid intent while
+waiting for that specific transition to reach confirmed `SUSPENDED`, then resume once.
+Show accessible preparation progress and existing warnings, not a redundant initial
+Start/Resume click; retain shared-workspace, server-side processing/cost and destructive
+logout guidance during first use/progress.
+
+`DELETING`/destructive transitions, `FAILED`, `DEGRADED`, status-request or mutation
+errors, denied/revoked access, identity change and logout invalidate pending preparation.
+Close, unmount, handoff and unsupported navigation do likewise. Request-generation,
+lifetime and single-flight guards must reject stale responses and duplicate writes;
+the Manager remains authoritative for concurrent operations and per-user resources.
+An invalidated intent must never recreate a workspace when deletion later reaches
+`ABSENT`. Closing during an already-dispatched mutation does not promise its cancellation,
+justify a destructive compensating request or permit a closed drawer to reconnect.
+
+This is preparation, not keepalive: later `SUSPENDED`/`ABSENT` requires explicit
+Resume/Start. Renders/effect replay, polling, visibility, supported navigation, resizing,
+fullscreen and iframe reconnect cannot create opening intents or automatic retries.
+A genuine close followed by a new launcher click creates a fresh intent. User-activated
+recovery after an uncertain result reconciles status before one new attempt, rather
+than blindly repeating a POST. No DSH, backend inactivity/foreground/disconnect-grace,
+authorization, model-policy, resource-allocation or Helm changes are needed for this
+chat-specific policy. Closing or handing off disconnects the frame without terminating
+the workspace; active tasks require confirmation, and disconnect must not be described
+as guaranteed cancellation.
 
 Magda owns the stable route-independent drawer, toolbar, lifecycle and fullscreen
 dimensions. DSH owns native conversation, tools, approvals and right-hand previews.

@@ -187,6 +187,39 @@ continues to use the **direct magda-core** values shape and is not a
    next requests use it. The unclaimed warm Sandbox must have been replaced
    as soon as the SandboxTemplate changed.
 
+## Chat to Magda opening-intent checks
+
+For deployments selecting agent-backed Chat to Magda, qualify the matching web client
+and runtime using the [browser runner instructions](<../../../magda-web-client/test/README.md>)
+and the [one-time opening policy](<../agent-workspace-deployment/chat-to-magda.md#one-time-opening-preparation-not-automatic-keepalive>).
+Use an authorised disposable test account/workspace for destructive cases, or controlled
+lifecycle responses for unsafe/error races; never reset an existing user's analysis files
+merely to create a test state. Record lifecycle status and mutation counts separately,
+plus the claim/PVC/key identity, session identity and inference activity.
+
+| Scenario | Expected result |
+| --- | --- |
+| Visit a supported catalogue page; display but do not activate the launcher | No workspace status/provisioning request, start/resume mutation or model inference. |
+| Open with initial `READY` | Reuse immediately, consume opening intent and restore the dedicated chat; zero lifecycle writes and no extra claim/PVC/key. |
+| Open with initial `ABSENT` or `SUSPENDED` | Start/resume exactly once from the launcher click, without a second Start/Resume click; show accessible progress, lifecycle details, close control and model/skill-sync notices. Opening alone must not submit a prompt or start inference. |
+| Open while already `ALLOCATING`, `BOOTSTRAPPING` or `RESUMING` | Consume the opening intent and observe progress; do not duplicate the existing operation. A later suspension/absence cannot reuse that intent. |
+| Open with initial `SUSPENDING` | Wait for confirmed `SUSPENDED`, then resume exactly once only while that same opening intent remains valid. If it becomes deleting, failed, denied or otherwise unsafe, invalidate it instead. |
+| Open during `DELETING`, then observe `ABSENT` | No automatic recreation; the old opening intent is invalidated. Offer explicit Start only when authorised and allowed. |
+| Initial status request or start/resume mutation fails; observe `FAILED`, `DEGRADED`, denied/revoked access or logout | Show meaningful error/access/recovery state and clear pending preparation. No automatic retry, resume/recreation loop or fallback inference mode. A user-activated recovery reconciles uncertain status before requesting one new attempt. |
+| After initial preparation, idle-suspend the workspace while the drawer remains open, including hidden-tab return | Explain suspension and show **Resume Agent Workspace**. Polling/visibility must not wake it; explicit Resume restores the remembered chat when still valid. Later `ABSENT` likewise requires explicit Start. |
+| Repeat launcher clicks while open, rerender/replay effects, poll, navigate supported pages, resize, toggle fullscreen or reconnect the iframe | None creates a new opening intent or lifecycle mutation. The current iframe/session remains stable where applicable. |
+| Close/unmount, hand off, navigate to an unsupported route, change identity, revoke access or begin destructive cleanup while status is pending | Invalidate preparation; late responses cannot dispatch a new write or reconnect the closed drawer. Closing after a mutation was already dispatched need not cancel it and must not send destructive compensation. |
+| Genuinely close, then click the eligible launcher again | Create a fresh opening intent; automatically prepare once if needed and reopen the selected conversation when it still exists. Stale/removed sessions use explicit recovery, never an unrelated silent fallback. |
+| Open ordinary Settings Workspace or select legacy WebGPU mode | Settings keeps its manual Start/Resume behavior (including step 3 above). Legacy browser requirements, local inference and existing controls stay unchanged. |
+
+Also check that progress/first-use guidance still explains the shared private workspace,
+configured server-side model, applicable resource/usage costs and destructive logout.
+No keepalive/inactivity, foreground activity, disconnect-grace, authorization, model-policy,
+resource-allocation, DSH or Helm change is part of this opening refinement. Continue the
+existing active-task continuity, preview, close/reopen, same-session handoff, context and
+catalogue-link qualification; the new automatic initial preparation is not proof of those
+properties or permission to retry later lifecycle transitions automatically.
+
 ## On-demand Python dependency checks
 
 Run this qualification in an actual claimed Agent Sandbox with the chart defaults

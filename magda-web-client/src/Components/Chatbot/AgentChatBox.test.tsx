@@ -4,6 +4,10 @@ import { act } from "react-dom/test-utils";
 import { Router } from "react-router-dom";
 import { createMemoryHistory } from "history";
 import AgentChatBox from "./AgentChatBox";
+import {
+    createWorkspaceOpeningPreparation,
+    WorkspaceOpeningPreparation
+} from "../Settings/agentWorkspaceOpeningPreparation";
 import * as apis from "../../api-clients/AgentWorkspaceApis";
 
 jest.mock("react", () =>
@@ -71,6 +75,7 @@ describe("Agent Chat drawer lifecycle and continuity", () => {
     let root: Root;
     let history: ReturnType<typeof createMemoryHistory>;
     let onClose: jest.Mock;
+    let openingPreparation: WorkspaceOpeningPreparation;
     const flush = () =>
         act(async () => {
             await Promise.resolve();
@@ -80,7 +85,11 @@ describe("Agent Chat drawer lifecycle and continuity", () => {
         act(() =>
             root.render(
                 <Router history={history}>
-                    <AgentChatBox userId="user-a" onClose={onClose} />
+                    <AgentChatBox
+                        userId="user-a"
+                        onClose={onClose}
+                        openingPreparation={openingPreparation}
+                    />
                 </Router>
             )
         );
@@ -133,12 +142,15 @@ describe("Agent Chat drawer lifecycle and continuity", () => {
         jest.clearAllMocks();
         sessionStorage.clear();
         mocked.getAgentWorkspaceStatus.mockResolvedValue({ state: "READY" });
+        mocked.startAgentWorkspace.mockResolvedValue({ state: "ALLOCATING" });
+        mocked.resumeAgentWorkspace.mockResolvedValue({ state: "READY" });
         mocked.isAgentWorkspacePollingState.mockImplementation((state) =>
             ["READY", "ALLOCATING", "RESUMING"].includes(state || "")
         );
         mocked.startAgentWorkspaceStatusPolling.mockReturnValue(jest.fn());
         history = createMemoryHistory({ initialEntries: ["/dataset/first"] });
         onClose = jest.fn();
+        openingPreparation = createWorkspaceOpeningPreparation();
         container = document.createElement("div");
         document.body.appendChild(container);
         root = createRoot(container);
@@ -149,7 +161,7 @@ describe("Agent Chat drawer lifecycle and continuity", () => {
         jest.restoreAllMocks();
     });
 
-    it("does not start an absent workspace until deliberate start, deduplicates clicks and survives visibility changes", async () => {
+    it("automatically starts once on deliberate opening without another button and survives rerenders/visibility", async () => {
         mocked.getAgentWorkspaceStatus.mockResolvedValue({ state: "ABSENT" });
         let complete!: (status: apis.AgentWorkspaceStatus) => void;
         mocked.startAgentWorkspace.mockImplementation(
@@ -160,14 +172,12 @@ describe("Agent Chat drawer lifecycle and continuity", () => {
         );
         render();
         await flush();
-        expect(mocked.startAgentWorkspace).not.toHaveBeenCalled();
         expect(frame()).toBeNull();
-        const start = button("Start Agent Workspace");
-        act(() => {
-            start.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-            start.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-            document.dispatchEvent(new Event("visibilitychange"));
-        });
+        expect(button("Start Agent Workspace")).toBeUndefined();
+        expect(container.textContent).toContain("Preparing your assistant");
+        expect(container.textContent).toContain("provider inference charges");
+        render();
+        act(() => document.dispatchEvent(new Event("visibilitychange")));
         expect(mocked.startAgentWorkspace).toHaveBeenCalledTimes(1);
         expect(mocked.getAgentWorkspaceStatus).toHaveBeenCalledTimes(1);
         await act(async () => {
@@ -181,18 +191,74 @@ describe("Agent Chat drawer lifecycle and continuity", () => {
         expect(container.textContent).toContain("Allocating");
     });
 
-    it("requires explicit resume and then mounts the existing runtime", async () => {
+    it("automatically resumes on initial opening and mounts the remembered conversation without inference", async () => {
+        sessionStorage.setItem(
+            "magda.agent-chat.session.user-a",
+            "chat-remembered"
+        );
         mocked.getAgentWorkspaceStatus.mockResolvedValue({
             state: "SUSPENDED"
         });
         mocked.resumeAgentWorkspace.mockResolvedValue({ state: "READY" });
         render();
         await flush();
-        expect(mocked.resumeAgentWorkspace).not.toHaveBeenCalled();
-        expect(frame()).toBeNull();
-        click("Resume Agent Workspace");
+        expect(mocked.resumeAgentWorkspace).toHaveBeenCalledTimes(1);
+        expect(button("Resume Agent Workspace")).toBeUndefined();
+        const post = handshake();
+        expect(post).toHaveBeenCalledWith(
+            expect.objectContaining({
+                type: "init",
+                sessionId: "chat-remembered"
+            }),
+            window.location.origin
+        );
+        expect(
+            post.mock.calls.some(([message]) => message.type === "prompt")
+        ).toBe(false);
+    });
+
+    it("does not recreate a workspace that becomes absent after opening preparation", async () => {
+        render();
+        await flush();
+        mocked.getAgentWorkspaceStatus.mockResolvedValue({ state: "ABSENT" });
+        const poll = mocked.startAgentWorkspaceStatusPolling.mock.calls.slice(
+            -1
+        )[0][0];
+        await act(async () => poll());
+        expect(mocked.startAgentWorkspace).not.toHaveBeenCalled();
+        expect(button("Start Agent Workspace")).toBeDefined();
+        render();
+        act(() => history.push("/dataset/second"));
+        await flush();
+        expect(mocked.startAgentWorkspace).not.toHaveBeenCalled();
+        click("Start Agent Workspace");
+        await flush();
+        expect(mocked.startAgentWorkspace).toHaveBeenCalledTimes(1);
+    });
+
+    it("requires a status check and explicit recovery after an unknown resume outcome", async () => {
+        mocked.getAgentWorkspaceStatus.mockResolvedValue({
+            state: "SUSPENDED"
+        });
+        mocked.resumeAgentWorkspace.mockRejectedValueOnce(
+            new Error("Resume response lost")
+        );
+        render();
         await flush();
         expect(mocked.resumeAgentWorkspace).toHaveBeenCalledTimes(1);
+        expect(container.textContent).toContain("Resume response lost");
+        expect(button("Resume Agent Workspace")).toBeUndefined();
+        expect(button("Check status / Retry")).toBeDefined();
+        render();
+        await flush();
+        expect(mocked.resumeAgentWorkspace).toHaveBeenCalledTimes(1);
+        click("Check status / Retry");
+        await flush();
+        expect(mocked.getAgentWorkspaceStatus).toHaveBeenCalledTimes(2);
+        expect(mocked.resumeAgentWorkspace).toHaveBeenCalledTimes(1);
+        click("Resume Agent Workspace");
+        await flush();
+        expect(mocked.resumeAgentWorkspace).toHaveBeenCalledTimes(2);
         expect(frame()).not.toBeNull();
     });
 
