@@ -165,7 +165,7 @@ The existing [ChatBox.tsx](../../../magda-web-client/src/Components/Chatbot/Chat
 | Organisation page | What datasets are available? | Organisation ID |
 | Other pages | General data question | Minimal relevant context, or none |
 
-Preserve the conversation where practical as users navigate and update the context for the next turn, without modifying the meaning of a turn already running. Take a context snapshot on submission; avoid stale Redux dataset/distribution data or navigation races. Make the referenced context visible and clearable where practical. Opening a drawer or navigating must not submit a prompt or start model work automatically. Optional shortcuts such as **Ask about this dataset** or **Analyse this file** can prefill drafts rather than submit them.
+Preserve the open drawer, same iframe DOM node and source, live connection, selected session, history, unsent draft and native preview state across supported catalogue SPA navigation (a requirement, not merely best effort). Update the context for the next turn, without modifying the meaning of a turn already running. Take a context snapshot on submission; avoid stale Redux dataset/distribution data or navigation races. Make the referenced context visible and clearable where practical. Opening a drawer or navigating must not submit a prompt or start model work automatically. Optional shortcuts such as **Ask about this dataset** or **Analyse this file** can prefill drafts rather than submit them.
 
 A small validated same-origin bridge between the parent and managed DSH plugin is one possible implementation. Stage 1 may use the ready/session operations; Stage 2 adds page context. An illustrative command shape:
 
@@ -185,7 +185,43 @@ type AgentEmbedCommand =
 
 If using `postMessage`, define a versioned protocol, readiness handshake, acknowledgements and explicit allowed operations; validate exact origin, expected source window, schema, IDs, same-site URLs and bounded context size. Do not transfer credentials, arbitrary commands, raw HTML, whole dataset contents or sensitive query parameters. Treat context as untrusted data, not system instructions; let users understand what will be sent to the configured model. Resolve actual dataset/distribution content through authorised APIs and tools. The existing [catalogue guidance plugin](../../../magda-agent-runtime/dsh-catalogue-guidance/lib/index.js) already tells the agent to use `mgd` for catalogue searches and to confirm catalogue modifications; preserve normal permissions and approvals.
 
-Inspect DSH's supported prompt-context/draft extension points before choosing between structured context, attachments and draft initialisation. Compare existing WebGPU search and tabular analysis (including SQL and chart workflows); document differences and consider linking to existing SQLConsole instead of rebuilding each legacy tool.
+Inspect DSH's supported prompt-context/draft extension points before choosing between structured context, attachments and draft initialisation.
+
+### 6A. Agent-generated catalogue links and parent-page navigation
+
+The assistant should be able to present clickable links to real catalogue records returned by authorised `mgd` searches, for example:
+
+```markdown
+I found three potentially relevant datasets:
+- [Coastal water quality monitoring](/dataset/<encoded-dataset-id>)
+- [Marine environmental observations](/dataset/<encoded-dataset-id>)
+- [Regional water temperature records](/dataset/<encoded-dataset-id>)
+```
+
+The IDs above are placeholders; use actual returned record IDs, URL-encode path segments, and never invent records. Magda's [Routes.tsx](../../../magda-web-client/src/Routes.tsx) defines `/dataset/:datasetId` and `/dataset/:datasetId/distribution/:distributionId`. Treat these as app-relative catalogue routes (account for the deployment's router basename/public base). Teach the embedded agent to use this link convention in the existing catalogue guidance or a scoped embed-specific guidance/skill extension, with a stable prompt prefix where practical. The guidance should explain that clicking a link navigates the parent catalogue and that current-page context is updated for the next turn. Guidance alone does not implement navigation.
+
+**User flow:** The user asks for relevant datasets, the agent lists several links, the user clicks one, and the Magda catalogue behind/beside the drawer navigates to the record while the chat remains open. After navigation, a follow-up such as “Tell me more about this dataset” refers to the newly selected page, not the original search or a previous candidate. The agent retrieves data through `mgd` under the existing user's permissions. The user can repeat this flow, including using browser Back/Forward; navigating alone must not send a prompt.
+
+**Important finding in the pinned DSH implementation:** [Markdown rendering](https://github.com/magda-io/dsh-fork/blob/a32caf75031439f3a4804abbc321686ab602449f/packages/client/ui-primitives/src/markdown/render.tsx) rejects relative URLs in the external-link sanitizer and first calls [parseFileLink](https://github.com/magda-io/dsh-fork/blob/a32caf75031439f3a4804abbc321686ab602449f/packages/client/ui-primitives/src/markdown/file-link.ts) for settled Markdown; a path such as `/dataset/abc` can therefore become a local file-preview link. [MarkdownDelegate](https://github.com/magda-io/dsh-fork/blob/a32caf75031439f3a4804abbc321686ab602449f/packages/client/ui-primitives/src/markdown/MarkdownDelegate.tsx) already supports consumer-owned absolute HTTP(S) link opening, but that callback alone cannot handle this relative-link case. Recheck the active DSH pin during implementation.
+
+Prefer a focused, optional owner-provided catalogue-link resolver/activation delegate, registered only in the embedded Magda view, before local-file classification and external URL sanitisation. Resolve only recognised app-relative catalogue routes; do not globally enable arbitrary relative links or change normal DSH file or external-link behaviour. An explicit alternative catalogue-link representation could be chosen if needed to avoid ambiguity with legitimate local file paths, but prefer ordinary Markdown links as proposed above. Preserve existing file-preview and external-link behaviour, including modifier-click semantics where appropriate. Use native accessible links, not fragile DOM interception. Qualify settled/streaming Markdown and cached render behaviour.
+
+On deliberate link activation the embedded client sends a narrow navigation intent to the parent (illustrative protocol, not an existing API):
+
+```ts
+type AgentEmbedEvent =
+    | { type: "navigate-catalogue"; path: string; sessionId: string };
+```
+
+The parent validates the current iframe window, exact origin, message schema, session identity and canonical destination. Accept only explicitly allowlisted read-oriented catalogue routes (dataset details, and optionally distribution details/search/organisation as separately qualified); reject absolute and protocol-relative URLs, malformed or ambiguous encodings, traversal, control characters, reserved mutation/admin/API routes (including dataset add/list/edit), and unexpected parameters. Do not let a model or tool output automatically navigate the parent. Only user activation triggers a navigation request; no arbitrary URL forwarding, HTML injection or authorization bypass. The parent's router remains responsible for navigation and record access. Handle invalid, missing and denied records without retaining a stale dataset context or silently opening a different session.
+
+Use the parent React Router history (e.g. `history.push`) for same-tab SPA navigation, never `window.top.location` or iframe navigation/reload. [ChatBoxRoutes.tsx](../../../magda-web-client/src/Components/Chatbot/ChatBoxRoutes.tsx) currently renders the launcher through a route Switch; the legacy [ChatBox.tsx](../../../magda-web-client/src/Components/Chatbot/ChatBox.tsx) observes location/history and Redux record data. For the agent drawer, use a stable host above changing page branches (or equivalent stable ownership) and route eligibility separately from component identity. Stage 1 should establish this stable host and qualify catalogue route changes even before the Stage 2 link bridge. Do not key the drawer/iframe on location, dataset ID, or query. Route navigation must not close the drawer, reinitialise the session, reconnect the iframe, or interrupt a running turn. If the drawer is fullscreen it stays expanded; the catalogue underneath navigates and the updated context is available immediately for the next turn. Exiting fullscreen reveals the selected page. Do not keep the runtime silently connected when navigating to a route where the launcher is not supported; follow the existing close/handoff policy.
+
+Derive context from the committed parent location (IDs available immediately from route parameters), not the clicked link or stale Redux record. Clear previous record/distribution context on route change; add asynchronously loaded metadata only if it matches the current route and context revision. Send explicit context updates including clear/no-context, version them and acknowledge the current revision before submission or attach an atomic context snapshot to the next turn. Ensure a fast follow-up after clicking a link, successive clicks, Back/Forward and failed navigation cannot use the old record. The latest page context governs deictic references such as “this dataset”, while an explicit user reference to a different dataset or existing file takes precedence. Do not erase conversation history or retroactively alter running-turn context.
+
+### 6B. Native coding-agent analysis rather than legacy tool parity
+
+The existing WebGPU chatbot's search and tabular-analysis tools are constrained by the capability of locally running browser models. Agent Workspace is intended to provide a more capable coding agent with authenticated `mgd` catalogue access, data downloads, Python/R or other available runtimes, SQL-capable libraries where useful, chart generation, file outputs and native DSH previews. It should use these capabilities directly, not port the legacy WebGPU tools for parity. No SQLConsole integration, changes, redirects or links are required for this proposal. Leave both the existing WebGPU chatbot and SQLConsole untouched; the new agent's analysis should be independent of them.
 
 
 ## 7. Workspace lifecycle management
@@ -224,7 +260,7 @@ Opening the launcher may implicitly start/resume if needed, with clear progress 
 | Close drawer while agent is running | Warn and offer to continue viewing or close; explicit stop may be offered if supported |
 | Reopen drawer | Reopen the previous chat session |
 | New chat | Start a fresh session |
-| Navigate to another dataset | Preserve conversation if practical; update context in Stage 2 |
+| Navigate to another supported catalogue page (including clicking an agent link in Stage 2) | Keep drawer, iframe, live session and preview intact; update current page context in Stage 2 |
 | Close browser tab | Existing disconnection and inactivity rules apply |
 | Sign out | Existing destructive workspace cleanup applies |
 
@@ -242,7 +278,7 @@ Both views are same-origin, so shared persisted selection could cause interferen
 
 ### 8C. Avoid iframe remounting during full-screen toggle or resize
 
-The current ChatBox uses separate `Small` and `Medium` responsive drawer component trees. For an agent iframe, crossing a responsive breakpoint must not remount or reparent the runtime. Use one stable drawer/iframe and change only its dimensions. Preserve iframe identity, source, ongoing WebSocket connection, current session, composer draft and previews when entering/exiting full screen and while resizing. Keep the same lite mode even when expanded. Use a keyboard-accessible toggle with a clear Full screen/Exit full screen accessible name and tooltip; restore focus and background scroll behaviour. Keep the close control available and avoid conflicting with native DSH preview shortcuts. No separate route or browser Fullscreen API is required. Consider route-level persistence for catalogue navigation where practical. The continuity principle is now implemented for the full Settings workspace in [PR #4057](https://github.com/magda-io/magda/pull/4057) (merged into `next`, resolving #4050). Reuse its proven patterns rather than introducing an unrelated fullscreen mechanism.
+The current ChatBox uses separate `Small` and `Medium` responsive drawer component trees. For an agent iframe, crossing a responsive breakpoint must not remount or reparent the runtime. Use one stable drawer/iframe and change only its dimensions. Preserve iframe identity, source, ongoing WebSocket connection, current session, composer draft and previews when entering/exiting full screen and while resizing. Keep the same lite mode even when expanded. Use a keyboard-accessible toggle with a clear Full screen/Exit full screen accessible name and tooltip; restore focus and background scroll behaviour. Keep the close control available and avoid conflicting with native DSH preview shortcuts. No separate route or browser Fullscreen API is required. Use stable route-level ownership so supported catalogue SPA navigation preserves the mounted drawer and iframe; Stage 2 adds the catalogue-link activation bridge and context updates described in section 6. The continuity principle is now implemented for the full Settings workspace in [PR #4057](https://github.com/magda-io/magda/pull/4057) (merged into `next`, resolving #4050). Reuse its proven patterns rather than introducing an unrelated fullscreen mechanism.
 
 #### Leverage the implemented full-screen workspace (#4057)
 
@@ -301,6 +337,7 @@ Acceptance criteria:
 - [ ] Zero-width left navigation at every width, including full screen; native DSH conversation, right preview open/collapse/fullscreen, tab switching, tools/approvals, attachments and previews functional, including narrow preview-only mode.
 - [ ] Same iframe and source across full-screen toggles, browser resize and breakpoints; active turn, connection, draft, session and preview state preserved. Keyboard/focus, scrolling and responsive controls work.
 - [ ] Adapt #4057's real-browser regression: repeated expansion during an active agent turn with an unsent draft, no iframe navigation or toggle-triggered lifecycle requests, correct icon/state and recovery on leaving READY, usable native preview and composer at 1024×640 and narrow widths, usable nested dialogs and correct focus/scroll restoration. Verify no conflict with RSuite Drawer modal management; preserve legacy WebGPU and full Settings workspace behaviour.
+- [ ] Supported catalogue SPA navigation (search to dataset, dataset to dataset, distribution and Back/Forward) keeps the same open drawer/iframe, session, draft, preview and connection, including during active work. No link bridge or page context required until Stage 2.
 - [ ] New chat/reopen work with full history, concurrent views and stale IDs; no selection interference or accidental blank reuse.
 - [ ] Open in Agent Workspace selects the existing session and files/history; no extra sandbox/session, duplicate prompt or indefinite hidden activity. Verify running-turn handoff, overlapping writers, stale IDs and revoked access.
 - [ ] Close and unmount disconnect as intended; active-turn warning, foreground renewal, disconnect grace, suspend/reset/terminate/revocation/logout behaviour verified.
@@ -313,6 +350,10 @@ Depends on Stage 1. Add accurate current-page context and optional draft-prefill
 Acceptance criteria:
 
 - [ ] Context is correct for dataset, distribution, organisation and search pages; absent/minimal elsewhere, with stale/racing context handled.
+- [ ] Agent guidance produces clickable app-relative links using actual authorised catalogue IDs; a user click navigates the parent SPA without closing, reloading or reconnecting the existing drawer/iframe. Test multiple candidates, dataset/distribution links, full-screen lite mode and normal native file/external links.
+- [ ] Clicking a dataset link followed immediately by “Tell me more about this dataset” uses the new route context; test rapid navigation, Back/Forward, failed/denied records, delayed metadata and unchanged in-flight turn context.
+- [ ] Navigation intent is restricted to validated user-activated catalogue destinations; malformed, cross-origin, traversal, reserved API/admin/mutation routes and unsolicited navigation requests are rejected; existing permission checks remain authoritative.
+- [ ] Use the native coding-agent analysis and file preview capabilities; no dependency on or changes to SQLConsole or parity port of legacy WebGPU tools.
 - [ ] Follow-up turns use the correct context snapshot; no automatic execution or unsafe disclosure; users can understand the referenced context.
 - [ ] Agent resolves data through authorised APIs/tools; normal approvals remain and unauthorised data access is denied.
 - [ ] Stage 1 same-session handoff remains correct when page context is present, without duplicate prompts or stale context.
