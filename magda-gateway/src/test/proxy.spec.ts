@@ -191,6 +191,27 @@ describe("proxying", () => {
                 );
             });
 
+            it("should not let caches keep an error response that sets no cache control header", async () => {
+                nock(value).get("/").reply(403, "Forbidden");
+
+                const res = await supertest(app).get(key);
+                expect(res.status).to.equal(403);
+                expect(res.header["cache-control"]).to.equal(
+                    "private, no-store"
+                );
+            });
+
+            it("should keep the cache control header of an error response that sets one", async () => {
+                nock(value).get("/").reply(404, "Not found", {
+                    "cache-control": "public, max-age=300"
+                });
+
+                const res = await supertest(app).get(key);
+                expect(res.header["cache-control"]).to.equal(
+                    "public, max-age=300"
+                );
+            });
+
             it("should not override cache control header that's set by the proxied service", async () => {
                 nock(value).get("/").reply(200, "", {
                     "cache-control": "Non-default cache control"
@@ -210,6 +231,19 @@ describe("proxying", () => {
                 });
 
                 nock(value).get("/").reply(200);
+
+                const res = await supertest(app).get(key);
+                expect(res.header["cache-control"]).to.be.undefined;
+            });
+
+            it("should not set a cache-control header on an error response if no default is set", async () => {
+                app = express();
+                app = buildApp(app, {
+                    ...defaultAppOptions,
+                    defaultCacheControl: undefined
+                });
+
+                nock(value).get("/").reply(500);
 
                 const res = await supertest(app).get(key);
                 expect(res.header["cache-control"]).to.be.undefined;

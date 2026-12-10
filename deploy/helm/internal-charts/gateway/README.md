@@ -30,7 +30,7 @@ Kubernetes: `>= 1.14.0-0`
 | cors.exposedHeaders[3] | string | `"Content-Length"` |  |
 | cors.exposedHeaders[4] | string | `"x-magda-event-id"` |  |
 | csp | object | `{}` | Since Magda v5, the content security policy config section here is deprecated. You should set `content security policy` config via the `contentSecurityPolicy` key of the `helmet` config section. This config section is still supported for backwards compatibility reasons and will be removed in future. The config supplied here will override the config supplied via `helmet.contentSecurityPolicy.directives`. |
-| defaultCacheControl | string | `"public, max-age=60"` | If a response that goes through the gateway doesn't set Cache-Control, it'll be set to this value. Set to null to disable. |
+| defaultCacheControl | string | `"private, max-age=60"` | If a successful `GET` response that goes through the gateway doesn't set Cache-Control, it'll be set to this value; an error response gets `private, no-store` instead. Set to null to disable. The default lets the user's browser reuse a response for 60 seconds; the web client sends `Cache-Control: no-cache` when it needs a fresh one. Keep it `private`: most API responses depend on the signed-in user, and `public` only adds that shared caches (a CDN or caching proxy) may store a response and serve it to other users. |
 | defaultImage.pullPolicy | string | `"IfNotPresent"` |  |
 | defaultImage.pullSecrets | bool | `false` |  |
 | defaultImage.repository | string | `"ghcr.io/magda-io"` |  |

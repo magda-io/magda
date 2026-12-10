@@ -143,14 +143,21 @@
     gap: 8px;
 }
 
-.agent-workspace-skill-chip {
-    align-self: center;
-    font-size: 13px;
-    color: #555f73;
+// Material icons have built-in padding: at the text size they look small.
+.agent-workspace-page .rs-btn-start-icon svg {
+    width: 1.25em;
+    height: 1.25em;
 }
 
+.agent-workspace-skill-chip {
+    align-self: center;
+}
+
+// The status shown while it can't be toggled (a sync needs attention)
 span.agent-workspace-skill-chip {
     padding: 0 8px;
+    font-size: 13px;
+    color: #555f73;
 }
 
 .agent-workspace-skill-sync {
@@ -236,4 +243,45 @@ span.agent-workspace-skill-chip {
     .agent-workspace-toolbar-actions {
         justify-content: flex-start;
     }
+}
+
+// Full screen (#4050): the page's <main> covers the viewport (below RSuite's
+// modals, z-index 1050) while staying in place in the DOM, so the runtime
+// iframe is never moved or reloaded.
+.agent-workspace-page--full-screen {
+    > .side-navigation,
+    > .main-content-container > .breadcrumb {
+        display: none;
+    }
+
+    > .main-content-container {
+        position: fixed;
+        inset: 0;
+        z-index: 1000;
+        height: auto;
+        padding: 8px;
+        overflow-y: auto;
+        background: #fff;
+    }
+
+    .agent-workspace-request-error,
+    .agent-workspace-no-model-access {
+        margin: 0 0 8px;
+    }
+
+    .agent-workspace-ready {
+        flex: 1 0 auto;
+        min-height: 0;
+    }
+
+    // Short screens: keep enough of DSH visible to use; <main> scrolls when
+    // the notices and toolbar need more room.
+    .agent-workspace-runtime {
+        min-height: 320px;
+    }
+}
+
+html.agent-workspace-scroll-locked,
+html.agent-workspace-scroll-locked body {
+    overflow: hidden;
 }

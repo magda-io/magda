@@ -13,6 +13,7 @@ import Placeholder from "rsuite/Placeholder";
 import Input, { InputProps } from "rsuite/Input";
 import { useAsync, useAsyncCallback } from "react-async-hook";
 import "./OrgUnitFormPopUp.scss";
+import errorMessageOf from "../../helpers/errorMessageOf";
 import Form from "rsuite/Form";
 import Notification from "rsuite/Notification";
 import { toaster } from "rsuite";
@@ -142,7 +143,7 @@ const OrgUnitFormPopUp: ForwardRefRenderFunction<RefType, PropsType> = (
                     isCreateForm
                         ? "Create a New Org Unit Node"
                         : "Update the Org Unit"
-                }: ${e}`}</Notification>,
+                }: ${errorMessageOf(e)}`}</Notification>,
                 {
                     placement: "topEnd"
                 }
