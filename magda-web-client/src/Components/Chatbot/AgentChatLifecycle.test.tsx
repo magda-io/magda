@@ -111,9 +111,11 @@ describe("Chatbot lifecycle presentation (no lifecycle policy or requests)", () 
             expect(info.textContent).toContain("Signing out removes");
             expect(info.textContent).toContain("conversations and local files");
             expect(info.textContent).toContain(
-                "Export, download or publish important results to durable storage"
+                "Temporary workspace: Signing out removes your workspace, including its conversations and local files. Ask the agent to save important results as datasets in Magda before signing out."
             );
             for (const technicalCopy of [
+                "Export, download",
+                "download important results",
                 "configured server-side model",
                 "provider inference charges",
                 "does not send a prompt",

@@ -835,12 +835,12 @@ test(
                 /Context-aware assistance:.*Shared workspace:.*Automatic pause and resume:.*Temporary workspace:/
             );
             assert.match(
-                textOf(disclosure[0]),
-                /durable storage.*Saving another file inside this temporary workspace does not preserve it/
+                textOf(disclosure[0]).replace(/\s+/g, " ").trim(),
+                /Temporary workspace: Signing out removes your workspace, including its conversations and local files\. Ask the agent to save important results as datasets in Magda before signing out\./
             );
             assert.doesNotMatch(
                 textOf(disclosure[0]),
-                /server-side|provider|charges|unrelated|transmi/
+                /server-side|provider|charges|unrelated|transmi|Export or download|download important results/
             );
             const fullHero = HeroShell({
                 t: (key) => key,

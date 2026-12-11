@@ -78,9 +78,12 @@ managed-key names were user-scoped but not installation-scoped. The new Manager
 intentionally does not adopt those resources, and Helm replaces the old
 unhashed Template/WarmPool. Before upgrading:
 
-1. Ask every user to publish durable results, then reset or log out through the
-   old Manager. Do not manually delete a claim first: reset/logout revokes the
-   legacy `magda-agent-workspace` managed key before deleting its claim and PVC.
+1. Ask every user to have the agent save important results as datasets in Magda,
+   using existing authorised catalogue creation/publication and file-upload operations
+   with confirmation and appropriate access settings (not necessarily public sharing),
+   then reset or log out through the old Manager. Do not manually delete a claim
+   first: reset/logout revokes the legacy `magda-agent-workspace` managed key before
+   deleting its claim and PVC.
 2. Confirm no claimed legacy workspaces remain. Unclaimed old warm Sandboxes may
    remain until Helm removes the old pool during the upgrade:
 

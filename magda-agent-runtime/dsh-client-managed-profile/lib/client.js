@@ -229,7 +229,7 @@
                                                       children:
                                                           "Temporary workspace: "
                                                   }),
-                                                  "Signing out removes your workspace, including its conversations and local files. Export or download important results, or publish them to durable storage, before signing out. Saving another file inside this temporary workspace does not preserve it."
+                                                  "Signing out removes your workspace, including its conversations and local files. Ask the agent to save important results as datasets in Magda before signing out."
                                               ]
                                           })
                                       ]

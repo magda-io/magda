@@ -290,9 +290,9 @@ function check(name, condition, detail) {
                 "Temporary workspace",
                 "Signing out removes",
                 "conversations and local files",
-                "durable storage"
+                "Ask the agent to save important results as datasets in Magda before signing out."
             ].every((text) => featureCopy.includes(text)) &&
-                !/configured server-side|provider inference|each submitted|unrelated|does not send a prompt/.test(
+                !/configured server-side|provider inference|each submitted|unrelated|does not send a prompt|Export or download|download important results/.test(
                     featureCopy
                 )
         );

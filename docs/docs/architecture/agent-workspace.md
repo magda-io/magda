@@ -128,9 +128,14 @@ and a Magda-blue indeterminate RSuite Loader only for genuine activity, or a pau
 icon for recovery. Resume explains restoration of saved conversations/files; suspension
 and deletion are accurately described, without fabricated progress or ETAs. Secondary
 About Magda Agent Workspace information Messages use the same concise feature/lifecycle
-ideas, including removal of local conversations/files on sign-out. Saving important
-results means export/download outside the temporary workspace or publication to durable
-storage, not another local workspace file. Sanitized error/warning Messages retain
+ideas, including removal of local conversations/files on sign-out: “Signing out removes
+your workspace, including its conversations and local files. Ask the agent to save
+important results as datasets in Magda before signing out.” Preservation uses existing
+authorised catalogue creation/publication and file-upload operations, with user confirmation
+and appropriate access settings; it need not make a dataset public. Another local workspace
+file is not durable preservation. General workspace-file downloads are not implemented yet
+([#4062](https://github.com/magda-io/magda/issues/4062)); this wording introduces no new UI,
+workflow or export endpoint. Sanitized error/warning Messages retain
 actionable backend/model/skill diagnostics and deployment-required warnings. Short/narrow
 screens keep recovery and close accessible. A transient status error with a usable READY
 iframe stays an inline warning rather than causing a presentation-only disconnect. This

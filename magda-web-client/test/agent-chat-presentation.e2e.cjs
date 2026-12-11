@@ -263,7 +263,12 @@ function check(name, condition, detail) {
                 infoText.includes("pauses after inactivity") &&
                 infoText.includes("Signing out removes") &&
                 infoText.includes("conversations and local files") &&
-                infoText.includes("durable storage") &&
+                infoText.includes(
+                    "Ask the agent to save important results as datasets in Magda before signing out."
+                ) &&
+                !/export.{0,20}download|download important results/i.test(
+                    infoText
+                ) &&
                 !/server-side|provider inference|each submitted|unrelated|does not send a prompt/.test(
                     infoText
                 ) &&

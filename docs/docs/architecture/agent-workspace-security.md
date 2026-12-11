@@ -53,10 +53,14 @@ submitted history/files without injecting future live context. Legacy WebGPU pro
 and its existing features are unchanged. Existing model access, provider retention,
 region/logging/consent policy, provider inference charges, workspace resource costs and
 destructive workspace logout still apply. Signing out removes local conversations and
-files; important results must first be exported/downloaded outside the temporary
-workspace or published to durable storage. A local workspace copy is not durable
-protection, and workspace cleanup is not a promise of erasure from provider/platform
-retention or from already exported/published copies.
+files. Before cleanup, users should ask the agent to save important results as datasets
+in Magda through existing authorised catalogue creation/publication and file-upload
+operations, with confirmation and appropriate access settings; saving a dataset need
+not make it public. A local workspace copy is not durable protection. General
+workspace-file downloads are not implemented yet ([#4062](https://github.com/magda-io/magda/issues/4062));
+this wording adds no export endpoint or authorisation bypass. Workspace cleanup is
+not a promise of erasure from provider/platform retention, preserved catalogue datasets
+or already shared/downloaded catalogue copies.
 
 ## Kubernetes and storage isolation
 

@@ -65,6 +65,13 @@ fullscreen changes without a new iframe or image source. It checks native blank 
 Workspace branding, and that active conversations keep native title/tabs. The lite
 welcome subtitle is **Powered by Magda Agent Workspace**. All four feature/lifecycle
 explanations are inside **About Magda Agent Workspace**, collapsed by default.
+The temporary-workspace copy asks the agent to save important results as Magda
+datasets before signing out, not to download generated workspace files (general
+workspace-file download is not yet implemented; [#4062](https://github.com/magda-io/magda/issues/4062)).
+These presentation assertions do not create datasets; real catalogue mutations
+still require existing permissions, publication rules, access settings and user
+confirmation. Saving a dataset does not imply public access. Existing catalogue
+dataset/distribution downloads are unaffected.
 Mouse and Enter/Space expansion/collapse, keyboard scrolling of expanded help,
 390px/320px/short-view reflow, usable native composer and unchanged iframe/no-prompt
 behavior are checked before any model turn. Detailed processing/cost/context-transmission

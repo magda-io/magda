@@ -209,8 +209,8 @@ export default function AgentChatLifecycle(props: Props) {
                 <p>
                     <strong>Temporary workspace:</strong> Signing out removes
                     your workspace, including its conversations and local files.
-                    Export, download or publish important results to durable
-                    storage before signing out.
+                    Ask the agent to save important results as datasets in Magda
+                    before signing out.
                 </p>
             </Message>
         </div>

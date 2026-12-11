@@ -1396,13 +1396,14 @@ assert.match(
     heroText(helpContent),
     /Signing out removes your workspace, including its conversations and local files\./
 );
-assert.match(
-    heroText(helpContent),
-    /Export or download important results, or publish them to durable storage, before signing out\./
+assert.equal(
+    heroText(helpContent.props.children[3]).replace(/\s+/g, " ").trim(),
+    "Temporary workspace: Signing out removes your workspace, including its conversations and local files. Ask the agent to save important results as datasets in Magda before signing out."
 );
-assert.match(
+assert.doesNotMatch(
     heroText(helpContent),
-    /Saving another file inside this temporary workspace does not preserve it\./
+    /Export or download|download important results/,
+    "General workspace-file download is not implemented; recommend authorised Magda datasets instead"
 );
 assert.doesNotMatch(
     heroText(liteHelp),
