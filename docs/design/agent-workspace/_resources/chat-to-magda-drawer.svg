@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1440" height="840" viewBox="0 0 1440 840" role="img" aria-labelledby="title desc">
 <title id="title">Proposed Chat to Magda drawer powered by Agent Workspace</title>
-<desc id="desc">A dimmed catalogue search page behind a right-hand single-session agent conversation, with three toolbar actions: Open in Agent Workspace, New Chat and an icon-only Full screen toggle, plus native DSH right preview control, file result and composer. Illustrative design, not an implemented screenshot.</desc>
+<desc id="desc">A dimmed catalogue search page behind a right-hand single-session agent conversation, with a compact title-free header, no context banner, and three toolbar actions: Open in Agent Workspace, New Chat and an icon-only Full screen toggle, plus native DSH right preview control, file result and composer. Illustrative design, not an implemented screenshot.</desc>
 <defs><clipPath id="drawer"><rect x="616" y="0" width="824" height="840"/></clipPath><filter id="shadow"><feDropShadow dx="-5" dy="0" stdDeviation="9" flood-opacity=".15"/></filter></defs>
 <style>text{font-family:system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;fill:#20242b} .small{font-size:20px;fill:#667085}.nav{font-size:22px;fill:#51275e}.body{font-size:24px}.heading{font-size:28px;font-weight:600}.line{stroke:#e1e4e9;stroke-width:2}.blue{fill:#3478cd}.white{fill:white}</style>
 <rect width="1440" height="840" fill="#fff"/>
@@ -15,14 +15,13 @@
 <rect width="1440" height="840" fill="#000" opacity=".28"/>
 <rect x="616" width="824" height="840" fill="white" filter="url(#shadow)"/>
 <g clip-path="url(#drawer)">
-<path d="m644 27 21 21m0-21-21 21" stroke="#333" stroke-width="2.4"/>
-<text x="686" y="49" class="heading">Chat to Magda</text>
-<rect x="912" y="17" width="285" height="48" rx="8" stroke="#d8dce3" stroke-width="2" fill="#fff"/>
-<path d="M930 34h9v-8m-9 8 14-14m-1 18v11h-17V32" transform="translate(0 8)" fill="none" stroke="#3478cd" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-<text x="954" y="47" font-size="18" class="blue">Open in Agent Workspace</text>
-<rect x="1207" y="17" width="135" height="48" rx="8" stroke="#d8dce3" stroke-width="2" fill="#fff"/>
-<text x="1274" y="47" font-size="19" text-anchor="middle">+ New Chat</text>
-<g><title>Full screen</title><rect x="1352" y="17" width="56" height="48" rx="8" stroke="#d8dce3" stroke-width="2" fill="#fff"/><path d="M1369 36v-7h7m8 0h7v7m0 10v7h-7m-8 0h-7v-7" fill="none" stroke="#404b5a" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+<rect x="644" y="17" width="285" height="48" rx="8" stroke="#3478cd" stroke-width="2" fill="#fff"/>
+<path d="M662 35h12v-8m-12 8 14-14m0 16v10h-18V33" transform="translate(0 4)" fill="none" stroke="#3478cd" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="686" y="47" font-size="18" class="blue">Open in Agent Workspace</text>
+<rect x="939" y="17" width="135" height="48" rx="8" stroke="#3478cd" stroke-width="2" fill="#fff"/>
+<text x="1006" y="47" font-size="19" text-anchor="middle" class="blue">+ New Chat</text>
+<g><title>Full screen</title><rect x="1084" y="17" width="56" height="48" rx="8" stroke="#3478cd" stroke-width="2" fill="#fff"/><path d="M1101 36v-7h7m8 0h7v7m0 10v7h-7m-8 0h-7v-7" fill="none" stroke="#3478cd" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g><title>Close Chat to Magda</title><path d="m1384 30 21 21m0-21-21 21" stroke="#333" stroke-width="2.4"/></g>
 <path d="M616 82H1440" class="line"/>
 <g transform="translate(0 -67)">
 <text x="648" y="189" class="heading">Find agricultural datasets</text><text x="1327" y="189" font-size="25" fill="#667085">⋯</text><g><title>Open native DSH right preview sidebar</title><rect x="1370" y="166" width="26" height="24" rx="3" fill="none" stroke="#667085" stroke-width="2"/><path d="M1386 166v24" stroke="#667085" stroke-width="2"/></g>
