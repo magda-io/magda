@@ -1,0 +1,87 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="860" viewBox="0 0 1440 860" role="img" aria-labelledby="title desc">
+  <title id="title">Proposed Agent Workspace file download actions</title>
+  <desc id="desc">A file tree with download icons and a context menu, a chat deliverable card, a CSV preview with a download button, and a show hidden files preference. An illustrative mock-up, not an implemented screen.</desc>
+  <defs>
+    <style>
+      text{font-family:Arial,Helvetica,sans-serif;fill:#24292f;font-size:17px}
+      .small{font-size:14px;fill:#57606a}.tiny{font-size:13px;fill:#57606a}
+      .heading{font-size:22px;font-weight:600}.label{font-size:16px;font-weight:600}
+      .section{font-size:13px;fill:#57606a;font-weight:600;letter-spacing:1px}
+      .line{stroke:#d8dee4;stroke-width:1}.panel{fill:#fff;stroke:#d0d7de;stroke-width:1.3}
+      .blue{fill:#0969da}.muted{fill:#57606a}
+    </style>
+    <g id="folder" fill="none" stroke="#707780" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2 7V4a2 2 0 0 1 2-2h6l3 3h9a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2Z"/><path d="M2 9h22"/></g>
+    <g id="file" stroke="#fff" stroke-width="1.2" stroke-linejoin="round"><path fill="currentColor" stroke="none" d="M4 1h12l6 6v15H4a2 2 0 0 1-2-2V3a2 2 0 0 1 2-2Z"/><path fill="none" d="M16 1v7h6M7 12h10M7 16h10"/></g>
+    <g id="sheet"><path fill="#259c64" d="M4 1h12l6 6v15H4a2 2 0 0 1-2-2V3a2 2 0 0 1 2-2Z"/><path fill="none" stroke="white" stroke-width="1.1" d="M16 1v7h6M6 10h12v9H6zM12 10v9M6 14.5h12"/></g>
+    <g id="download" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v13m-5-5 5 5 5-5M4 16v5h16v-5"/></g>
+    <g id="down" fill="none" stroke="#727983" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m2 5 5 5 5-5"/></g>
+    <g id="dots" fill="#57606a"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></g>
+    <g id="eye" fill="none" stroke="#57606a" stroke-width="1.6"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></g>
+    <g id="copy" fill="none" stroke="#57606a" stroke-width="1.6"><rect x="7" y="7" width="14" height="14" rx="2"/><path d="M17 4V3H3v14h1"/></g>
+  </defs>
+  <rect width="1440" height="860" fill="#f6f8fa"/>
+  <text x="38" y="43" class="heading">Agent Workspace — proposed file downloads</text>
+  <text x="38" y="69" class="small">Illustrative design · original file bytes · user-initiated downloads · no catalogue publication required</text>
+  <!-- Left: workspace files -->
+  <rect class="panel" x="38" y="94" width="778" height="640" rx="12"/>
+  <rect x="39" y="95" width="776" height="57" rx="11" fill="#f6f8fa"/>
+  <path class="line" d="M38 152h778M38 201h778"/>
+  <use href="#folder" x="58" y="111"/><text x="95" y="130" class="label">Files</text>
+  <text x="756" y="130" class="muted">+</text><text x="790" y="130" class="muted">×</text>
+  <text x="58" y="182" class="small">/data/workspace/agent-harness/default-workspace</text>
+  <text x="780" y="181" class="muted">↻</text>
+  <use href="#folder" x="68" y="216"/><text x="104" y="235" class="muted">.cache</text>
+<use href="#folder" x="68" y="255"/><text x="104" y="274" class="muted">.python</text>
+<use href="#folder" x="68" y="294"/><text x="104" y="313" class="muted">.R</text>
+<use href="#folder" x="68" y="333"/><text x="104" y="352" class="muted">.tmp</text>
+<use href="#folder" x="68" y="372"/><text x="104" y="391" class="muted">.venvs</text>
+  <use href="#down" x="51" y="420"/><use href="#folder" x="68" y="411"/><text x="104" y="430">data</text>
+  <use href="#down" x="80" y="458"/><use href="#folder" x="97" y="449"/><text x="133" y="468">coastal-water-quality</text>
+  <use href="#sheet" x="131" y="488"/><text x="165" y="507">synthetic-coastal-water-quality.csv</text>
+  <use href="#download" x="763" y="488" style="color:#57606a"/>
+  <use href="#down" x="51" y="536"/><use href="#folder" x="68" y="527"/><text x="104" y="546">outputs</text>
+  <use href="#file" x="98" y="566" style="color:#8250df"/><text x="133" y="585">water-quality-chart.png</text><use href="#download" x="763" y="566" style="color:#57606a"/>
+  <rect x="54" y="599" width="746" height="40" rx="6" fill="#eaf2fd"/>
+  <use href="#file" x="98" y="607" style="color:#cf4c4c"/><text x="133" y="626">analysis-report.pdf</text>
+  <rect x="719" y="603" width="36" height="31" rx="5" fill="#dbeafe"/>
+  <use href="#download" x="725" y="606" style="color:#0969da"/><use href="#dots" x="769" y="607"/>
+  <text x="66" y="698" class="tiny">Preview by clicking the name; download using the separate action.</text>
+  <!-- Context menu -->
+  <rect x="541" y="641" width="258" height="135" rx="9" fill="#d0d7de" opacity=".55"/>
+  <rect x="537" y="637" width="258" height="135" rx="9" class="panel"/>
+  <use href="#eye" x="551" y="648"/><text x="586" y="666">Open preview</text>
+  <rect x="545" y="682" width="242" height="37" rx="5" fill="#eaf2fd"/>
+  <use href="#download" x="551" y="689" style="color:#0969da"/><text x="586" y="708" class="blue">Download file</text>
+  <use href="#copy" x="551" y="730"/><text x="586" y="749">Copy file path</text>
+  <!-- right: chat -->
+  <rect x="844" y="94" width="558" height="240" rx="12" class="panel"/>
+  <text x="866" y="124" class="section">AGENT CHAT RESPONSE</text>
+  <text x="866" y="162">Your analysis is complete. I've generated</text>
+  <text x="866" y="185">the following report.</text>
+  <rect x="866" y="207" width="514" height="91" rx="8" class="panel"/>
+  <rect x="883" y="225" width="46" height="50" rx="7" fill="#fce8e8"/>
+  <use href="#file" transform="translate(895 237) scale(1.15)" style="color:#cf4c4c"/>
+  <text x="945" y="244" class="label">analysis-report.pdf</text><text x="945" y="268" class="small">PDF document · Open preview</text>
+  <rect x="1326" y="230" width="38" height="38" rx="6" fill="#eaf2fd"/><use href="#download" x="1333" y="237" style="color:#0969da"/>
+  <!-- right: preview -->
+  <rect x="844" y="354" width="558" height="258" rx="12" class="panel"/>
+  <text x="866" y="385" class="section">FILE PREVIEW</text>
+  <use href="#sheet" x="866" y="401"/><text x="901" y="419" class="label">results.csv</text>
+  <rect x="1326" y="393" width="38" height="38" rx="6" fill="#eaf2fd"/><use href="#download" x="1333" y="400" style="color:#0969da"/>
+  <rect x="866" y="447" width="514" height="139" rx="5" fill="#fff" stroke="#d8dee4"/>
+  <rect x="867" y="448" width="512" height="34" fill="#f6f8fa"/>
+  <path class="line" d="M866 482h514M866 517h514M866 551h514M1037 447v139M1208 447v139"/>
+  <text x="880" y="470" class="label">Site</text><text x="1052" y="470" class="label">pH</text><text x="1223" y="470" class="label">Temp.</text>
+  <text x="880" y="505">A01</text><text x="1051" y="505">7.8</text><text x="1222" y="505">22.4</text>
+<text x="880" y="539">A02</text><text x="1051" y="539">7.6</text><text x="1222" y="539">21.8</text>
+<text x="880" y="573">A03</text><text x="1051" y="573">8.1</text><text x="1222" y="573">23.1</text>
+  <!-- right: hidden -->
+  <rect x="844" y="632" width="558" height="142" rx="12" class="panel"/>
+  <text x="866" y="662" class="section">OPTIONAL WORKSPACE PREFERENCE</text>
+  <rect x="866" y="680" width="21" height="21" rx="4" fill="#fff" stroke="#8c959f" stroke-width="1.5"/>
+  <text x="899" y="696" class="label">Show hidden files</text>
+  <text x="866" y="727" class="small">Off by default: data and outputs are prominent.</text>
+  <text x="866" y="748" class="small">Enable to inspect runtime and project dotfiles.</text>
+  <path class="line" d="M38 809h1364"/>
+  <text x="38" y="836" class="small">Design concept only. Context menu and controls are illustrative; the exact layout may follow DSH conventions.</text>
+</svg>
