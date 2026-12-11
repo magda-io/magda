@@ -196,7 +196,8 @@ describe("Agent Chat drawer lifecycle and continuity", () => {
         expect(frame()).toBeNull();
         expect(button("Start Agent Workspace")).toBeUndefined();
         expect(container.textContent).toContain("Preparing your assistant");
-        expect(container.textContent).toContain("provider inference charges");
+        expect(container.textContent).toContain("About Magda Agent Workspace");
+        expect(container.textContent).toContain("pauses after inactivity");
         render();
         act(() => document.dispatchEvent(new Event("visibilitychange")));
         expect(mocked.startAgentWorkspace).toHaveBeenCalledTimes(1);
@@ -224,7 +225,7 @@ describe("Agent Chat drawer lifecycle and continuity", () => {
         render();
         await flush();
         expect(mocked.resumeAgentWorkspace).toHaveBeenCalledTimes(1);
-        expect(button("Resume Agent Workspace")).toBeUndefined();
+        expect(button("Resume conversation")).toBeUndefined();
         const post = handshake();
         expect(post).toHaveBeenCalledWith(
             expect.objectContaining({
@@ -268,7 +269,7 @@ describe("Agent Chat drawer lifecycle and continuity", () => {
         await flush();
         expect(mocked.resumeAgentWorkspace).toHaveBeenCalledTimes(1);
         expect(container.textContent).toContain("Resume response lost");
-        expect(button("Resume Agent Workspace")).toBeUndefined();
+        expect(button("Resume conversation")).toBeUndefined();
         expect(button("Check status / Retry")).toBeDefined();
         render();
         await flush();
@@ -277,7 +278,7 @@ describe("Agent Chat drawer lifecycle and continuity", () => {
         await flush();
         expect(mocked.getAgentWorkspaceStatus).toHaveBeenCalledTimes(2);
         expect(mocked.resumeAgentWorkspace).toHaveBeenCalledTimes(1);
-        click("Resume Agent Workspace");
+        click("Resume conversation");
         await flush();
         expect(mocked.resumeAgentWorkspace).toHaveBeenCalledTimes(2);
         expect(frame()).not.toBeNull();
@@ -458,7 +459,7 @@ describe("Agent Chat drawer lifecycle and continuity", () => {
         });
         expect(frame()).toBeNull();
         mocked.resumeAgentWorkspace.mockResolvedValue({ state: "READY" });
-        click("Resume Agent Workspace");
+        click("Resume conversation");
         await flush();
         const post = handshake();
         expect(post).toHaveBeenLastCalledWith(

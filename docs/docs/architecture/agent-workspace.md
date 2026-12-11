@@ -73,8 +73,11 @@ existing `ALLOCATING`, `BOOTSTRAPPING` or `RESUMING` operation also consumes it 
 a duplicate write. Only initial `SUSPENDING` may retain the same valid intent while
 waiting for that specific transition to reach confirmed `SUSPENDED`, then resume once.
 Show accessible preparation progress and existing warnings, not a redundant initial
-Start/Resume click; retain shared-workspace, server-side processing/cost and destructive
-logout guidance during first use/progress.
+Start/Resume click. Everyday help introduces context-aware assistance, the shared
+workspace, automatic idle pause and explicit later resumption, and temporary
+retention/sign-out cleanup. Keep detailed
+model processing and provider/resource costs in user/operator/security documentation,
+not repetitive welcome/loading warnings; these facts and policies remain unchanged.
 
 `DELETING`/destructive transitions, `FAILED`, `DEGRADED`, status-request or mutation
 errors, denied/revoked access, identity change and logout invalidate pending preparation.
@@ -86,7 +89,8 @@ An invalidated intent must never recreate a workspace when deletion later reache
 justify a destructive compensating request or permit a closed drawer to reconnect.
 
 This is preparation, not keepalive: later `SUSPENDED`/`ABSENT` requires explicit
-Resume/Start. Renders/effect replay, polling, visibility, supported navigation, resizing,
+Resume/Start (the lite resume button is labelled Resume conversation). Renders/effect
+replay, polling, visibility, supported navigation, resizing,
 fullscreen and iframe reconnect cannot create opening intents or automatic retries.
 A genuine close followed by a new launcher click creates a fresh intent. User-activated
 recovery after an uncertain result reconciles status before one new attempt, rather
@@ -106,8 +110,13 @@ launcher-focus return. Presentation changes do not remount/reparent the runtime.
 DSH owns native conversation, composer, mode selection, tools, approvals and right-hand
 previews. Lite mode removes only the left navigation, including its collapsed rail.
 Its native blank-session hero uses the existing Magda M mark, Chat to Magda heading
-and Powered by Agent Workspace subtitle, with concise welcome/help context disclosure.
-Active conversations retain native session titles and Chat/Trajectory. Branding is
+and Powered by Magda Agent Workspace subtitle. All explanatory copy is inside the
+keyboard-accessible About Magda Agent Workspace disclosure, collapsed by default:
+context-aware assistance, shared workspace, automatic idle pause with explicit later
+resumption, and temporary workspace retention/sign-out cleanup. There is no always-visible context sentence,
+cost warning or technical preamble outside it. Expanded help reflows/scrolls while
+keeping the native composer reachable. Active conversations retain native session
+titles and Chat/Trajectory. Branding is
 scoped to the trusted lite mode, not session state or viewport width; ordinary
 Workspace keeps its Agent Workspace welcome and navigation. Native session selection
 is isolated from ordinary Workspace restoration. A per-user/tab session identity
@@ -115,21 +124,25 @@ drives fresh-chat, reopen and exact-session handoff through native session APIs,
 without blank-session reuse or another sandbox/PVC/key.
 
 The chatbot lifecycle body has one centered, accessible state-specific primary heading
-and an indeterminate RSuite Loader only for genuine transitions, or a pause/error icon
-for recovery. Suspension and deletion are accurately described, without fabricated
-progress or ETAs. Secondary information Messages retain shared-workspace, provider/cost,
-temporary-file and destructive-logout disclosures; sanitized error/warning Messages
-retain actionable backend/model/skill diagnostics. Short/narrow screens keep recovery
-and close accessible. A transient status error with a usable READY iframe stays an
-inline warning rather than causing a presentation-only disconnect. This hierarchy
-changes neither the opening intent nor mutations, polling, retries or activity policy.
+and a Magda-blue indeterminate RSuite Loader only for genuine activity, or a pause/error
+icon for recovery. Resume explains restoration of saved conversations/files; suspension
+and deletion are accurately described, without fabricated progress or ETAs. Secondary
+About Magda Agent Workspace information Messages use the same concise feature/lifecycle
+ideas, including removal of local conversations/files on sign-out. Saving important
+results means export/download outside the temporary workspace or publication to durable
+storage, not another local workspace file. Sanitized error/warning Messages retain
+actionable backend/model/skill diagnostics and deployment-required warnings. Short/narrow
+screens keep recovery and close accessible. A transient status error with a usable READY
+iframe stays an inline warning rather than causing a presentation-only disconnect. This
+hierarchy changes neither the opening intent nor mutations, polling, retries or activity
+policy; ordinary Workspace controls, branding and navigation are unchanged.
 
 A managed client extension uses a versioned same-origin bridge with exact source
 window, origin, nonce, session and message-schema checks. It exposes only session
 operations, turn-scoped page context and validated catalogue navigation intents,
 not credentials or arbitrary command execution. Each lite submission requests an
 atomic snapshot of the committed parent route. The bounded snapshot is untrusted
-ambient reference data: validated identifiers, canonical URL and allowlisted public
+ambient reference data: validated identifiers, canonical URL and allowlisted
 search q, not raw page/record bodies, whole datasets, credentials or unrelated private
 parameters. A page with no applicable context yields none; old dataset/distribution
 context is not retained as live context. In-flight snapshots are immutable.
@@ -137,8 +150,13 @@ context is not retained as live context. In-flight snapshots are immutable.
 Applicable context may accompany each submitted turn to the configured server-side
 model even if it is irrelevant and ignored. Relevance is not a non-transmission
 boundary. The initial release has no manual context opt-out, permanent context strip,
-indicator or toggle; welcome/help and user/operator/privacy guidance supply disclosure.
-Use context only to resolve relevant deictic references via authorized tools, naturally
+indicator or toggle. Optional collapsed welcome help describes the capability; precise
+processing/cost details remain in user/operator/privacy documentation, not a permanently
+displayed welcome/loading disclosure. The configured model may be remote or self-hosted;
+processing is not promised to stay inside Magda, provider/resource charges may apply,
+and even allowlisted search terms can be sensitive. Existing retention, logging and
+sign-out cleanup policies remain authoritative. Use context only to resolve relevant
+deictic references via authorized tools, naturally
 identify the record/file/query used, and clarify ambiguity rather than guess. Explicit
 instructions, named datasets, referenced files and URLs take precedence; unrelated
 questions such as explaining random forest remain independent. Opening/navigation

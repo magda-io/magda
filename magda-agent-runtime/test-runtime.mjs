@@ -1330,29 +1330,109 @@ assert.match(
     liteTitle.props.className,
     /native-title-group magda-dsh-hero-title/
 );
-assert.equal(heroText(liteTitle), "Chat to Magda Powered by Agent Workspace");
+assert.equal(
+    heroText(liteTitle),
+    "Chat to Magda Powered by Magda Agent Workspace"
+);
 assert.equal(liteTitle.props.children[0].props.role, "heading");
 assert.equal(liteTitle.props.children[0].props["aria-level"], 1);
 assert.equal(heroText(heroBrandMark()), "M");
 const liteHelp = heroHelp();
-assert.match(
-    heroText(liteHelp),
-    /context may accompany each submitted message.*configured server-side model, even when unrelated/
-);
-assert.match(
-    heroText(liteHelp),
-    /private shared workspace, sessions and files/
-);
-assert.match(heroText(liteHelp), /inference may incur charges/);
-assert.match(
-    heroText(liteHelp),
-    /Opening or navigating does not send a prompt/
-);
-assert.match(heroText(liteHelp), /Files are temporary; logout destroys/);
 assert.equal(
-    liteHelp.props.children[1].type,
+    liteHelp.props.children.type,
     "details",
-    "Workspace help uses native keyboard-accessible disclosure"
+    "Every explanatory paragraph belongs inside one native disclosure"
+);
+const disclosure = liteHelp.props.children;
+assert.equal(
+    disclosure.props.open,
+    undefined,
+    "Native details starts collapsed without a JS state or lifecycle listener"
+);
+assert.equal(disclosure.props.children.length, 2);
+assert.equal(disclosure.props.children[0].type, "summary");
+assert.equal(
+    heroText(disclosure.props.children[0]),
+    "About Magda Agent Workspace"
+);
+const helpContent = disclosure.props.children[1];
+assert.equal(helpContent.type, "div");
+assert.equal(helpContent.props.className, "magda-dsh-hero-help-content");
+assert.equal(helpContent.props.role, "region");
+assert.equal(helpContent.props["aria-label"], "Magda Agent Workspace features");
+assert.equal(
+    helpContent.props.tabIndex,
+    0,
+    "Expanded bounded help remains independently keyboard-scrollable"
+);
+assert.deepEqual(
+    Array.from(helpContent.props.children, (item) => item.type),
+    ["p", "p", "p", "p"]
+);
+assert.deepEqual(
+    Array.from(helpContent.props.children, (item) =>
+        heroText(item.props.children[0])
+    ),
+    [
+        "Context-aware assistance: ",
+        "Shared workspace: ",
+        "Automatic pause and resume: ",
+        "Temporary workspace: "
+    ]
+);
+assert.match(
+    heroText(helpContent),
+    /Chat to Magda is aware of the catalogue page you're viewing, allowing it to provide more relevant answers\./
+);
+assert.match(
+    heroText(helpContent),
+    /Continue your conversations and access your files in Magda Agent Workspace\./
+);
+assert.match(
+    heroText(helpContent),
+    /Your workspace pauses after inactivity\. Resume to continue your saved conversations and work\./
+);
+assert.match(
+    heroText(helpContent),
+    /Signing out removes your workspace, including its conversations and local files\./
+);
+assert.match(
+    heroText(helpContent),
+    /Export or download important results, or publish them to durable storage, before signing out\./
+);
+assert.match(
+    heroText(helpContent),
+    /Saving another file inside this temporary workspace does not preserve it\./
+);
+assert.doesNotMatch(
+    heroText(liteHelp),
+    /server-side|provider|charges|transmi|unrelated|Opening or navigating/,
+    "Technical processing/cost details belong in documentation, not repetitive introductory UI copy"
+);
+assert.match(
+    managedClient,
+    /max-block-size: min\(224px, max\(48px, calc\(100dvh - 320px\)\)\)/,
+    "Expanded help is bounded using the actual native iframe viewport, not a new HeroShell patch"
+);
+assert.match(
+    managedClient,
+    /\.magda-dsh-hero-help-content \{[\s\S]*?overflow-y: auto;[\s\S]*?overscroll-behavior: contain;/
+);
+assert.match(managedClient, /\.magda-dsh-hero-help-content:focus-visible \{/);
+assert.match(
+    managedClient,
+    /@media \(max-width: 360px\) \{\s*\.magda-dsh-hero-subtitle \{\s*font-size: 12px;\s*line-height: 18px;/,
+    "Narrow lite subtitle keeps the native M/title row compact without changing the native hero or composer"
+);
+assert.match(
+    managedClient,
+    /@media \(max-height: 480px\) \{[\s\S]*?\[data-conversation-scroll\]:has\(\.magda-dsh-hero-help\) \{\s*justify-content: safe center;/,
+    "Short lite welcome uses safe centering in the existing native scroll area, not an unscrollable negative overflow or a new composer container"
+);
+assert.doesNotMatch(
+    managedClient,
+    /onToggle|addEventListener/,
+    "Native details requires no new lifecycle, context or input listener"
 );
 for (const [search, embedded] of [
     ["?view=workspace&bridge=abcdefghijklmnop", true],

@@ -9,6 +9,10 @@ const source = await readFile(
     new URL("dsh-client-embed/lib/client.js", import.meta.url),
     "utf8"
 );
+const managedProfileSource = await readFile(
+    new URL("dsh-client-managed-profile/lib/client.js", import.meta.url),
+    "utf8"
+);
 const nonce = "0123456789abcdef0123456789abcdef";
 const channel = "magda-agent-workspace";
 const origin = "https://catalogue.test";
@@ -756,25 +760,101 @@ test(
                 css.titleGroup,
                 "Managed titles retain native title-group styling"
             );
+            // Compose the real managed-profile slot owners into the exact native
+            // HeroShell, rather than substitute a title/help placeholder string.
+            const managedSlots = (mode) => {
+                let module;
+                const owners = new Map();
+                const managedWindow = {
+                    parent: {},
+                    location: { search: `?view=${mode}&bridge=${nonce}` },
+                    __ModuleLoader__: {
+                        load(value) {
+                            module = value;
+                        }
+                    }
+                };
+                vm.runInNewContext(managedProfileSource, {
+                    window: managedWindow,
+                    URLSearchParams
+                });
+                const plugin = module.factory((id) => {
+                    assert.equal(id, "react/jsx-runtime");
+                    return { jsx, jsxs: jsx };
+                });
+                plugin.apply({
+                    effect() {},
+                    inject() {},
+                    slots: {
+                        inject(_name, register) {
+                            register();
+                        },
+                        register(options, component) {
+                            owners.set(options.name, component);
+                        }
+                    }
+                });
+                return (name, props, options) =>
+                    owners.get(name)?.(props) ?? options?.fallback ?? null;
+            };
             const ownedHero = HeroShell({
                 t: (key) => key,
-                renderSlot(name, _props, options) {
-                    return (
-                        {
-                            "conversation.hero.brand.mark": "M",
-                            "conversation.hero.brand.title":
-                                "Chat to Magda Powered by Agent Workspace",
-                            "conversation.hero.description":
-                                "blank-only-transparency"
-                        }[name] ??
-                        options?.fallback ??
-                        null
-                    );
-                }
+                renderSlot: managedSlots("chat")
             });
             assert.match(
                 textOf(ownedHero),
-                /M.*Chat to Magda Powered by Agent Workspace.*blank-only-transparency/
+                /M.*Chat to Magda Powered by Magda Agent Workspace.*About Magda Agent Workspace/
+            );
+            const descendants = (tree) =>
+                tree == null || typeof tree !== "object"
+                    ? []
+                    : Array.isArray(tree)
+                    ? tree.flatMap(descendants)
+                    : [tree, ...descendants(tree.props?.children)];
+            const disclosure = descendants(ownedHero).filter(
+                (node) => node.type === "details"
+            );
+            assert.equal(disclosure.length, 1);
+            assert.equal(
+                disclosure[0].props.open,
+                undefined,
+                "Native welcome help defaults closed"
+            );
+            assert.equal(disclosure[0].props.children[0].type, "summary");
+            const explanatoryParagraphs = descendants(ownedHero).filter(
+                (node) => node.type === "p"
+            );
+            assert.equal(explanatoryParagraphs.length, 4);
+            assert.deepEqual(
+                explanatoryParagraphs,
+                descendants(disclosure[0]).filter((node) => node.type === "p"),
+                "All explanatory copy is inside the collapsed native details"
+            );
+            assert.match(
+                textOf(disclosure[0]),
+                /Context-aware assistance:.*Shared workspace:.*Automatic pause and resume:.*Temporary workspace:/
+            );
+            assert.match(
+                textOf(disclosure[0]),
+                /durable storage.*Saving another file inside this temporary workspace does not preserve it/
+            );
+            assert.doesNotMatch(
+                textOf(disclosure[0]),
+                /server-side|provider|charges|unrelated|transmi/
+            );
+            const fullHero = HeroShell({
+                t: (key) => key,
+                renderSlot: managedSlots("workspace")
+            });
+            assert.match(textOf(fullHero), /M.*Agent Workspace/);
+            assert.doesNotMatch(
+                textOf(fullHero),
+                /Chat to Magda|Powered by Magda|About Magda|Context-aware assistance/
+            );
+            assert.equal(
+                descendants(fullHero).filter((node) => node.type === "details")
+                    .length,
+                0
             );
             assert.doesNotMatch(
                 textOf(ownedHero),

@@ -71,7 +71,7 @@ function presentation({ status, loading, action, requestError }: Props) {
     if (action === "resume" || state === "RESUMING")
         return {
             heading: "Resuming your conversation…",
-            description: "Your saved workspace state is being restored.",
+            description: "Restoring your saved conversations and files.",
             busy: true
         };
     if (
@@ -158,7 +158,7 @@ export default function AgentChatLifecycle(props: Props) {
                         ) : null}
                         {!requestError && status?.state === "SUSPENDED" ? (
                             <Button appearance="primary" onClick={onResume}>
-                                Resume Agent Workspace
+                                Resume conversation
                             </Button>
                         ) : null}
                         {requestError ||
@@ -194,18 +194,23 @@ export default function AgentChatLifecycle(props: Props) {
                 className="magda-agent-chat-workspace-information"
                 role="note"
             >
-                <strong>About your Agent Workspace</strong>
+                <strong>About Magda Agent Workspace</strong>
                 <p>
-                    Chat uses your private Agent Workspace, its sessions, files
-                    and configured server-side model. Workspace resources and
-                    provider inference charges may apply. Opening the chatbot
-                    does not send a prompt. Workspace files are temporary;
-                    logout destroys the workspace.
+                    Chat to Magda is aware of the catalogue page you're viewing,
+                    allowing it to provide more relevant answers. Continue your
+                    conversations and access your files in Magda Agent
+                    Workspace.
                 </p>
                 <p>
-                    Minimal current-page context may accompany each submitted
-                    message to the configured model, even when it is unrelated
-                    to your question.
+                    <strong>Automatic pause and resume:</strong> Your workspace
+                    pauses after inactivity. Resume to continue your saved
+                    conversations and work.
+                </p>
+                <p>
+                    <strong>Temporary workspace:</strong> Signing out removes
+                    your workspace, including its conversations and local files.
+                    Export, download or publish important results to durable
+                    storage before signing out.
                 </p>
             </Message>
         </div>

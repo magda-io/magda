@@ -211,6 +211,36 @@ function check(name, condition, detail) {
                 : (await symbols.locator(".rs-loader").count()) === 0 &&
                       (await symbols.locator("svg").count()) === 1
         );
+        if (busy) {
+            const accent = await symbols
+                .locator(".rs-loader-spin")
+                .evaluate((el) => ({
+                    rotor: getComputedStyle(el, "::after").borderTopColor,
+                    theme: getComputedStyle(el)
+                        .getPropertyValue("--rs-text-link")
+                        .trim()
+                }));
+            check(
+                `${active.name}: native RSuite spinner uses a blue theme accent`,
+                /^rgb\(/.test(accent.rotor) &&
+                    (() => {
+                        const channels = accent.rotor
+                            .match(/[\d.]+/g)
+                            .map(Number);
+                        return (
+                            channels[2] > channels[0] &&
+                            channels[2] > channels[1]
+                        );
+                    })(),
+                JSON.stringify(accent)
+            );
+            if (text === "Resuming your conversation…")
+                check(
+                    `${active.name}: concise saved-conversation restoration wording`,
+                    (await status.locator("p").innerText()) ===
+                        "Restoring your saved conversations and files."
+                );
+        }
         check(
             `${active.name}: single accessible live status`,
             (await status.getAttribute("role")) === "status" &&
@@ -223,12 +253,20 @@ function check(name, condition, detail) {
         await info.waitFor();
         const infoText = await info.innerText();
         check(
-            `${active.name}: secondary RSuite information retains processing cost files logout disclosure`,
-            infoText.includes("About your Agent Workspace") &&
-                infoText.includes("provider inference charges") &&
-                infoText.includes("logout destroys") &&
-                infoText.includes("each submitted") &&
-                infoText.includes("unrelated") &&
+            `${active.name}: secondary RSuite information explains useful features pause and durable retention`,
+            infoText.includes("About Magda Agent Workspace") &&
+                infoText.includes("catalogue page you're viewing") &&
+                infoText.includes(
+                    "Continue your conversations and access your files"
+                ) &&
+                infoText.includes("Automatic pause and resume") &&
+                infoText.includes("pauses after inactivity") &&
+                infoText.includes("Signing out removes") &&
+                infoText.includes("conversations and local files") &&
+                infoText.includes("durable storage") &&
+                !/server-side|provider inference|each submitted|unrelated|does not send a prompt/.test(
+                    infoText
+                ) &&
                 (await info.locator(".rs-message-icon").count()) === 1
         );
         check(
@@ -526,7 +564,7 @@ function check(name, condition, detail) {
         await refresh();
         await inspectStatus("Your assistant is paused", false);
         const resumeLater = dialog().getByRole("button", {
-            name: "Resume Agent Workspace",
+            name: "Resume conversation",
             exact: true
         });
         await resumeLater.waitFor();
@@ -709,7 +747,7 @@ function check(name, condition, detail) {
         active.get = state("RESUMING");
         await dialog()
             .getByRole("button", {
-                name: "Resume Agent Workspace",
+                name: "Resume conversation",
                 exact: true
             })
             .click();

@@ -101,18 +101,44 @@ describe("Chatbot lifecycle presentation (no lifecycle policy or requests)", () 
                 ".magda-agent-chat-workspace-information"
             )!;
             expect(info.getAttribute("data-type")).toBe("info");
-            expect(info.textContent).toContain("provider inference charges");
-            expect(info.textContent).toContain("logout destroys the workspace");
-            expect(info.textContent).toContain("each submitted message");
-            expect(info.textContent).toContain("even when it is unrelated");
+            expect(info.textContent).toContain("About Magda Agent Workspace");
+            expect(info.textContent).toContain("catalogue page you're viewing");
+            expect(info.textContent).toContain(
+                "Continue your conversations and access your files"
+            );
+            expect(info.textContent).toContain("Automatic pause and resume:");
+            expect(info.textContent).toContain("pauses after inactivity");
+            expect(info.textContent).toContain("Signing out removes");
+            expect(info.textContent).toContain("conversations and local files");
+            expect(info.textContent).toContain(
+                "Export, download or publish important results to durable storage"
+            );
+            for (const technicalCopy of [
+                "configured server-side model",
+                "provider inference charges",
+                "does not send a prompt",
+                "each submitted message",
+                "unrelated"
+            ])
+                expect(info.textContent).not.toContain(technicalCopy);
             expect(props.onStart).not.toHaveBeenCalled();
             expect(props.onResume).not.toHaveBeenCalled();
             expect(props.onRefresh).not.toHaveBeenCalled();
         }
     );
 
+    it("uses the agreed resume description without changing its progress or actions", () => {
+        props.status = { state: "RESUMING" };
+        render();
+        expect(container.querySelector('[role="status"] p')?.textContent).toBe(
+            "Restoring your saved conversations and files."
+        );
+        expect(container.querySelectorAll("button")).toHaveLength(0);
+        expect(container.querySelector("[data-spinner]")).not.toBeNull();
+    });
+
     it.each([
-        ["SUSPENDED", "Resume Agent Workspace", "onResume"],
+        ["SUSPENDED", "Resume conversation", "onResume"],
         ["ABSENT", "Start Agent Workspace", "onStart"],
         ["FAILED", "Check status / Retry", "onRefresh"],
         ["DEGRADED", "Check status / Retry", "onRefresh"]
@@ -177,7 +203,7 @@ describe("Chatbot lifecycle presentation (no lifecycle policy or requests)", () 
         expect(container.querySelector("button")?.textContent).toBe(
             "Check status / Retry"
         );
-        expect(container.textContent).not.toContain("Resume Agent Workspace");
+        expect(container.textContent).not.toContain("Resume conversation");
         render();
         expect(props.onRefresh).not.toHaveBeenCalled();
     });

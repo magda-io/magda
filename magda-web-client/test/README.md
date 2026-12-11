@@ -62,13 +62,21 @@ activation of a saved link in ordinary Workspace, compact accessible desktop/mob
 controls (including 320px wrapping), and active close/reopen with explicit disconnect
 and idle-close focus restoration. A native PNG preview stays open across outer
 fullscreen changes without a new iframe or image source. It checks native blank lite branding and blank full
-Workspace branding, and that active conversations keep native title/tabs. Representative
+Workspace branding, and that active conversations keep native title/tabs. The lite
+welcome subtitle is **Powered by Magda Agent Workspace**. All four feature/lifecycle
+explanations are inside **About Magda Agent Workspace**, collapsed by default.
+Mouse and Enter/Space expansion/collapse, keyboard scrolling of expanded help,
+390px/320px/short-view reflow, usable native composer and unchanged iframe/no-prompt
+behavior are checked before any model turn. Detailed processing/cost/context-transmission
+facts remain in the user/deployment/privacy documentation; removing repetitive UI
+copy is not a change to actual processing or a transmission opt-out. Representative
 model turns cover deictic dataset reference, an unrelated random-forest question with
 no tools, an explicit different dataset, and an explicitly uploaded CSV. Ignored ambient
 context is still admitted in the native turn; this is not a transmission opt-out.
 
-The output includes loading (when an opening lifecycle panel is shown), welcome,
-active-conversation, mobile and handoff screenshots, a bounded results report and
+The output includes loading (when an opening lifecycle panel is shown), default
+collapsed welcome, expanded About help, expanded mobile help, active-conversation,
+mobile and handoff screenshots, a bounded results report and
 private representative-turn evidence. Keep them out of source control. A READY initial
 workspace can skip the loading screen; use a naturally suspended test workspace or
 controlled non-mutating presentation fixture to capture it, not destructive cleanup.
@@ -84,8 +92,10 @@ same environment variables for separate **controlled API-fixture** qualification
 It uses the real deployed React/RSuite UI, but intercepts every lifecycle request,
 never forwards a mutation, never returns READY, blocks runtime access and submits
 no prompts. It covers checking/start/resume/bootstrap, suspension/deletion, paused
-and absent explicit recovery, errors and uncertain outcomes, secondary diagnostics,
-compact dialog naming/controls, Tab boundaries, close/focus return and short/narrow
+and absent explicit recovery (**Resume conversation** invokes the existing resume
+operation), errors and uncertain outcomes, secondary diagnostics, feature-oriented
+workspace guidance, the native RSuite spinner's blue theme accent, compact dialog
+naming/controls, Tab boundaries, close/focus return and short/narrow
 scrollable layouts. Its screenshots and counted requests are presentation evidence,
 not proof of real provisioning, backend idle policy or inference behavior. Keep its
 output directory separate from the real native runner's evidence.

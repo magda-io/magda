@@ -52,16 +52,46 @@
             line-height: 20px;
         }
 
+        @media (max-width: 360px) {
+            .magda-dsh-hero-subtitle {
+                font-size: 12px;
+                line-height: 18px;
+            }
+        }
+
         .magda-dsh-hero-help {
             color: var(--dsw-alias-label-secondary);
-            font-size: 12px;
+            font-size: 13px;
             font-weight: 400;
-            line-height: 18px;
+            line-height: 1.5;
             text-align: center;
         }
-        .magda-dsh-hero-help p { margin: 0 0 6px; }
         .magda-dsh-hero-help summary { cursor: pointer; }
-        .magda-dsh-hero-help details p { margin-top: 6px; }
+        .magda-dsh-hero-help-content {
+            box-sizing: border-box;
+            max-block-size: min(224px, max(48px, calc(100dvh - 320px)));
+            margin-block-start: 8px;
+            padding: 0 8px;
+            overflow-y: auto;
+            overscroll-behavior: contain;
+            scrollbar-gutter: stable;
+            overflow-wrap: anywhere;
+            text-align: left;
+        }
+        .magda-dsh-hero-help-content:focus-visible {
+            outline: 2px solid var(--dsw-alias-state-business-primary, #1372b9);
+            outline-offset: 2px;
+        }
+        .magda-dsh-hero-help-content p { margin: 0 0 8px; }
+        .magda-dsh-hero-help-content p:last-child { margin-bottom: 0; }
+
+        @media (max-height: 480px) {
+            /* The native scroll area centers blank content. Safe alignment keeps
+               overflowing welcome/help/composer content reachable from its top. */
+            [data-conversation-scroll]:has(.magda-dsh-hero-help) {
+                justify-content: safe center;
+            }
+        }
 
         .magda-dsh-brand-name {
             overflow: hidden;
@@ -142,7 +172,7 @@
                               }),
                               jsx("span", {
                                   className: "magda-dsh-hero-subtitle",
-                                  children: "Powered by Agent Workspace"
+                                  children: "Powered by Magda Agent Workspace"
                               })
                           ]
                       })
@@ -152,25 +182,60 @@
                       });
             const AgentWorkspaceHeroHelp = () =>
                 isLiteEmbed()
-                    ? jsxs("div", {
+                    ? jsx("div", {
                           className: "magda-dsh-hero-help",
-                          children: [
-                              jsx("p", {
-                                  children:
-                                      "Minimal current-page context may accompany each submitted message to your configured server-side model, even when unrelated to your question."
-                              }),
-                              jsxs("details", {
-                                  children: [
-                                      jsx("summary", {
-                                          children: "About your Agent Workspace"
-                                      }),
-                                      jsx("p", {
-                                          children:
-                                              "Chat uses your private shared workspace, sessions and files. Workspace resources and server-side model inference may incur charges. Opening or navigating does not send a prompt. Files are temporary; logout destroys the workspace."
-                                      })
-                                  ]
-                              })
-                          ]
+                          children: jsxs("details", {
+                              children: [
+                                  jsx("summary", {
+                                      children: "About Magda Agent Workspace"
+                                  }),
+                                  jsxs("div", {
+                                      className: "magda-dsh-hero-help-content",
+                                      role: "region",
+                                      "aria-label":
+                                          "Magda Agent Workspace features",
+                                      tabIndex: 0,
+                                      children: [
+                                          jsxs("p", {
+                                              children: [
+                                                  jsx("strong", {
+                                                      children:
+                                                          "Context-aware assistance: "
+                                                  }),
+                                                  "Chat to Magda is aware of the catalogue page you're viewing, allowing it to provide more relevant answers."
+                                              ]
+                                          }),
+                                          jsxs("p", {
+                                              children: [
+                                                  jsx("strong", {
+                                                      children:
+                                                          "Shared workspace: "
+                                                  }),
+                                                  "Continue your conversations and access your files in Magda Agent Workspace."
+                                              ]
+                                          }),
+                                          jsxs("p", {
+                                              children: [
+                                                  jsx("strong", {
+                                                      children:
+                                                          "Automatic pause and resume: "
+                                                  }),
+                                                  "Your workspace pauses after inactivity. Resume to continue your saved conversations and work."
+                                              ]
+                                          }),
+                                          jsxs("p", {
+                                              children: [
+                                                  jsx("strong", {
+                                                      children:
+                                                          "Temporary workspace: "
+                                                  }),
+                                                  "Signing out removes your workspace, including its conversations and local files. Export or download important results, or publish them to durable storage, before signing out. Saving another file inside this temporary workspace does not preserve it."
+                                              ]
+                                          })
+                                      ]
+                                  })
+                              ]
+                          })
                       })
                     : null;
             const AgentWorkspaceBrandName = () =>

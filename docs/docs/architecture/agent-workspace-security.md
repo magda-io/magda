@@ -29,12 +29,17 @@ See [Workspace architecture](./agent-workspace.md), [Agent Skills authorization]
 ## Agent-backed chatbot context and processing privacy
 
 Opt-in Agent Workspace-backed Chat to Magda uses the configured server-side model,
-not browser-local WebLLM inference. On a supported page, minimal validated identifiers,
-a canonical catalogue URL and allowlisted public search terms may automatically accompany
+not browser-local WebLLM inference. The model provider may be remote or self-hosted;
+processing is not guaranteed to remain inside Magda. On a supported page, minimal validated identifiers,
+a canonical catalogue URL and allowlisted search q may automatically accompany
 **each submitted turn**, even when the model ignores them as irrelevant. Relevance
 guidance is not a guarantee of non-transmission. The initial release has no manual
-context opt-out; welcome/help and the [operator privacy guidance](<../agent-workspace-deployment/chat-to-magda.md#privacy-processing-and-cost>)
-explain this instead of a permanent context banner. A deployment with a separate
+context opt-out. The collapsed-by-default About Magda Agent Workspace welcome help
+introduces context awareness as a feature; precise processing/cost explanations belong
+in the user guide and [operator privacy guidance](<../agent-workspace-deployment/chat-to-magda.md#privacy-processing-and-cost>),
+not a permanently visible welcome/loading warning or context banner. The supported
+search parameter can contain sensitive user-entered terms; allowlisting/bounding
+it does not classify its content as non-sensitive. A deployment with a separate
 requirement to prevent transmission must assess and implement that requirement explicitly.
 
 The context bridge validates exact origin/source, session, schema and bounded payloads;
@@ -46,7 +51,12 @@ or navigating alone never submits a prompt or invokes the model. Ordinary Settin
 Workspace never receives or accepts this live page-context bridge; handoff preserves
 submitted history/files without injecting future live context. Legacy WebGPU processing
 and its existing features are unchanged. Existing model access, provider retention,
-region/logging/consent policy, resource costs and destructive workspace logout still apply.
+region/logging/consent policy, provider inference charges, workspace resource costs and
+destructive workspace logout still apply. Signing out removes local conversations and
+files; important results must first be exported/downloaded outside the temporary
+workspace or published to durable storage. A local workspace copy is not durable
+protection, and workspace cleanup is not a promise of erasure from provider/platform
+retention or from already exported/published copies.
 
 ## Kubernetes and storage isolation
 

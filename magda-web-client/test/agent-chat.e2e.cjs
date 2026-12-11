@@ -237,19 +237,209 @@ function check(name, condition, detail) {
             .getByRole("heading", { name: "Chat to Magda", exact: true })
             .waitFor();
         await frame()
-            .getByText("Powered by Agent Workspace", { exact: true })
+            .getByText("Powered by Magda Agent Workspace", { exact: true })
             .waitFor();
+        const welcomeHelp = frame().locator(".magda-dsh-hero-help");
+        const about = welcomeHelp.locator("details");
+        const summary = about.locator("summary");
+        const helpContent = about.locator(".magda-dsh-hero-help-content");
+        await summary.waitFor();
+        assert.equal(
+            (await summary.innerText()).trim(),
+            "About Magda Agent Workspace"
+        );
         check(
-            "native blank lite welcome has chatbot branding and accurate per-message disclosure",
-            (await frame().locator("body").innerText()).includes(
-                "even when unrelated to your question"
-            )
+            "native blank lite welcome uses the full introductory product name and collapsed About help",
+            (await about.evaluate((el) => !el.open)) &&
+                (await welcomeHelp.innerText()).trim() ===
+                    "About Magda Agent Workspace"
+        );
+        check(
+            "all welcome explanations are inside the optional native disclosure",
+            (await welcomeHelp.evaluate(
+                (el) =>
+                    el.children.length === 1 &&
+                    el.firstElementChild.tagName === "DETAILS"
+            )) && (await helpContent.count()) === 1
+        );
+        const welcomeWrites = writes.length;
+        const welcomeNode = await page
+            .locator('iframe[title="Chat to Magda"]')
+            .elementHandle();
+        await page.evaluate(() => {
+            window.__welcomeDocument = document.querySelector(
+                'iframe[title="Chat to Magda"]'
+            ).contentDocument;
+        });
+        await screenshot("welcome.png");
+        await summary.click();
+        check(
+            "mouse opens the native About disclosure",
+            await about.evaluate((el) => el.open)
+        );
+        const featureCopy = await helpContent.innerText();
+        check(
+            "expanded help explains the four features and durable sign-out retention without repetitive technical copy",
+            [
+                "Context-aware assistance",
+                "catalogue page you're viewing",
+                "Shared workspace",
+                "Continue your conversations",
+                "Automatic pause and resume",
+                "pauses after inactivity",
+                "Temporary workspace",
+                "Signing out removes",
+                "conversations and local files",
+                "durable storage"
+            ].every((text) => featureCopy.includes(text)) &&
+                !/configured server-side|provider inference|each submitted|unrelated|does not send a prompt/.test(
+                    featureCopy
+                )
+        );
+        await screenshot("welcome-expanded.png");
+        await summary.click();
+        check(
+            "mouse closes About without replacing the welcome or composer",
+            (await about.evaluate((el) => !el.open)) &&
+                (await editor().isVisible())
+        );
+        await summary.focus();
+        await summary.press("Enter");
+        check(
+            "Enter expands the native keyboard-accessible About disclosure",
+            await about.evaluate((el) => el.open)
+        );
+        await summary.press("Space");
+        check(
+            "Space collapses the native About disclosure",
+            await about.evaluate((el) => !el.open)
+        );
+        for (const viewport of [
+            { width: 390, height: 600 },
+            { width: 320, height: 420 },
+            { width: 680, height: 500 }
+        ]) {
+            await page.setViewportSize(viewport);
+            await summary.focus();
+            await summary.press("Enter");
+            const layout = await helpContent.evaluate((el) => ({
+                horizontalOverflow: el.scrollWidth > el.clientWidth + 1,
+                scrollable: el.scrollHeight > el.clientHeight + 1,
+                height: el.getBoundingClientRect().height,
+                tabIndex: el.tabIndex,
+                region: el.getAttribute("role")
+            }));
+            check(
+                `expanded About reflows and remains keyboard-scrollable at ${viewport.width}x${viewport.height}`,
+                !layout.horizontalOverflow &&
+                    layout.height > 0 &&
+                    layout.tabIndex === 0 &&
+                    layout.region === "region",
+                JSON.stringify(layout)
+            );
+            await helpContent.focus();
+            if (layout.scrollable) {
+                await helpContent.press("End");
+                await page.waitForFunction(() => {
+                    const el = document
+                        .querySelector('iframe[title="Chat to Magda"]')
+                        .contentDocument.querySelector(
+                            ".magda-dsh-hero-help-content"
+                        );
+                    // Native End uses smooth scrolling; require its final
+                    // position rather than sampling the first animation frame.
+                    return (
+                        el.scrollTop + el.clientHeight >= el.scrollHeight - 2
+                    );
+                });
+                check(
+                    `keyboard can reach the retention guidance at ${viewport.width}x${viewport.height}`,
+                    await helpContent.evaluate(
+                        (el) =>
+                            el.scrollTop + el.clientHeight >=
+                            el.scrollHeight - 2
+                    )
+                );
+            }
+            await editor().scrollIntoViewIfNeeded();
+            await editor().fill("UNSENT_WELCOME_HELP_LAYOUT_CHECK");
+            const composer = await editor().boundingBox();
+            check(
+                `expanded help leaves the native composer usable at ${viewport.width}x${viewport.height}`,
+                composer &&
+                    composer.x >= 0 &&
+                    composer.x + composer.width <= viewport.width + 1 &&
+                    composer.y >= 0 &&
+                    composer.y + composer.height <= viewport.height + 1
+            );
+            const nativeSend = frame().getByRole("button", {
+                name: "Send message",
+                exact: true
+            });
+            await nativeSend.scrollIntoViewIfNeeded();
+            const sendButton = await nativeSend.boundingBox();
+            const body = await page
+                .locator(".magda-agent-chat-drawer .rs-drawer-body")
+                .boundingBox();
+            check(
+                `wrapped toolbar leaves a viewport-bounded scrollable body at ${viewport.width}x${viewport.height}`,
+                body &&
+                    body.y >= 0 &&
+                    body.y + body.height <= viewport.height + 1,
+                JSON.stringify(body)
+            );
+            check(
+                `expanded help keeps the native Send control reachable at ${viewport.width}x${viewport.height}`,
+                sendButton &&
+                    sendButton.x >= 0 &&
+                    sendButton.x + sendButton.width <= viewport.width + 1 &&
+                    sendButton.y >= 0 &&
+                    sendButton.y + sendButton.height <= viewport.height + 1,
+                JSON.stringify({ sendButton, viewport })
+            );
+            await editor().fill("");
+            if (viewport.width === 320)
+                await screenshot("welcome-expanded-mobile.png");
+            const nativeWelcomeHeading = frame().getByRole("heading", {
+                name: "Chat to Magda",
+                exact: true
+            });
+            await nativeWelcomeHeading.scrollIntoViewIfNeeded();
+            const headingRect = await nativeWelcomeHeading.boundingBox();
+            const headerRect = await page
+                .locator(".magda-agent-chat-drawer .rs-drawer-header")
+                .boundingBox();
+            check(
+                `native welcome heading remains reachable above expanded help at ${viewport.width}x${viewport.height}`,
+                headingRect &&
+                    headerRect &&
+                    headingRect.y >= headerRect.y + headerRect.height - 1 &&
+                    headingRect.y + headingRect.height <= viewport.height + 1,
+                JSON.stringify({ headingRect, headerRect })
+            );
+            await summary.focus();
+            await summary.press("Space");
+            check(
+                `help can be collapsed by keyboard after scrolling at ${viewport.width}x${viewport.height}`,
+                await about.evaluate((el) => !el.open)
+            );
+        }
+        await page.setViewportSize({ width: 1440, height: 900 });
+        check(
+            "About mouse keyboard resize and draft interactions preserve the same iframe document and send no prompt or lifecycle mutation",
+            (await welcomeNode.evaluate(
+                (el) =>
+                    el.isConnected &&
+                    el.contentDocument === window.__welcomeDocument
+            )) &&
+                writes.length === welcomeWrites &&
+                (await frame().locator("[data-chat-turn]").count()) === 0
         );
         check(
             "no permanent context strip placeholder or manual clear action",
             await noContextUi()
         );
-        await screenshot("welcome.png");
+        await screenshot("welcome-keyboard-collapsed.png");
         const desktopHeader = await page.evaluate(() => {
             const header = document.querySelector(
                 ".magda-agent-chat-drawer .rs-drawer-header"
@@ -667,7 +857,9 @@ function check(name, condition, detail) {
             "ordinary Workspace retains its native Agent Workspace welcome without chatbot branding or live-context help",
             (await fullHeroTitle.isVisible()) &&
                 (await full
-                    .getByText("Powered by Agent Workspace", { exact: true })
+                    .getByText("Powered by Magda Agent Workspace", {
+                        exact: true
+                    })
                     .count()) === 0 &&
                 (await full.locator(".magda-dsh-hero-help").count()) === 0
         );
@@ -829,7 +1021,7 @@ function check(name, condition, detail) {
             // Exercise the real deployment's idle policy without resets, deletes,
             // fabricated status, extra prompts, or altered backend timeouts.
             const resumeLater = page.getByRole("button", {
-                name: "Resume Agent Workspace",
+                name: "Resume conversation",
                 exact: true
             });
             await resumeLater.waitFor({ timeout: suspendTimeout });
