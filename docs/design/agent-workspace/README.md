@@ -4,7 +4,7 @@ The implemented Agent Workspace contracts live under [architecture](../../docs/a
 
 This directory is **only for open proposals**. User-facing rules for when an agent should ask permission belong in the bundled [`mgd` core skill](../../../packages/mgd/skills/SKILL.md). The already-implemented DSH Agent Skill publication/delete/force-sync approval behaviour belongs in [the Skill architecture](../../docs/architecture/agent-skills.md#one-approval-for-publishing) and [ADR 0008](../../docs/adrs/0008-model-mediated-agent-skill-publication-approval.md). No generic non-bypassable mutation approval design is committed here. A design written here does not claim the feature has been implemented, security-qualified or released. Accepted decisions should be captured in [ADRs](../../docs/adrs/); once implemented, reconcile the maintained architecture and tests, then remove or archive the superseded proposal.
 
-- [Workspace file downloads](./workspace-file-downloads.md) — proposed individual downloads, chat and preview actions, large-file streaming and hidden-files preference.
+- [Catalogue-native preservation of Agent Workspace outputs](./workspace-file-downloads.md) — epic #4062: proactive dataset saving, Save to Magda actions, direct file export, multi-output grouping and catalogue-native local workflows through mgd; retains the detailed download/streaming proposal.
 - [Observability and audit](./observability.md) — deferred design, not an implemented service-level contract.
 - [GKE security qualification](https://github.com/magda-io/magda/issues/3848) — tracked in public engineering work and the [focused provider E2E](../../docs/e2e-test-cases/agent-workspace-gke-security.md), not a separate duplicative proposal document.
 
