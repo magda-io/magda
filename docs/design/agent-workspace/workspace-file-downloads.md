@@ -1,17 +1,30 @@
-# Agent Workspace: download generated and other workspace files
+# Catalogue-native preservation of Agent Workspace outputs
 
 - **Status:** open proposal for MAGDA v8; not implemented or security-qualified.
-- **Scope:** DSH web client and workspace file service, with Magda runtime integration.
+- **Scope:** catalogue-first preservation, agent guidance, DSH file actions, secure local file export, multi-output dataset creation and catalogue-native local development through `mgd`.
+- **Tracking:** [Epic #4062](https://github.com/magda-io/magda/issues/4062), roadmap children #4063–#4067. The temporary-workspace wording refinement in #4055/#4060 is independent.
 - **Related:** [Workspace architecture](../../docs/architecture/agent-workspace.md), [security and trust boundaries](../../docs/architecture/agent-workspace-security.md), [deployment](../../docs/agent-workspace-deployment.md) and [Workspace E2E tests](../../docs/e2e-test-cases/agent-workspace.md).
 - **Source baseline:** Magda `next` at `06732d5500db62fc21d160bb40943c6c3c7208b0`; DSH runtime tag `magda/0.2.1-alpha.1/1.0.5`, commit `a32caf75031439f3a4804abbc321686ab602449f`. The proposal is based on source inspection, not a deployed prototype.
 
 ## 1. Motivation and scope
 
+**Product principle: Agent Workspace is for working with data. Magda datasets are for preserving, managing, sharing and reusing data. File downloads are for interoperability.**
+
+Rather than a general-purpose coding agent with catalogue access as an extra tool, Magda can offer a catalogue-native research and analysis environment. The user discovers authorised datasets, works with them in the private temporary workspace or a local development environment, then saves meaningful reviewed outputs back into the catalogue as durable data assets. Files remain necessary for scientific software, but local file copies need not be the primary system for managing data assets. The catalogue is the authoritative reference for preserved outputs, with access, metadata, provenance and distributions governed by existing Magda policy.
+
+![Catalogue-native workflow: discover and analyse data, preserve related outputs in Magda, reuse via Agent Workspace or local mgd; local file export remains available](./_resources/catalogue-native-workflow.svg)
+
+The original download requirement is retained as a complementary capability, not a competing destination. A user may need a chart for a slide, a report for external delivery, an export to another system or a personal one-off deliverable. Do not make download deliberately difficult, require catalogue publication, invoke a model or create a catalogue record merely to retrieve a file. Conversely, place the catalogue-native option at the point where users otherwise look for a download button, and explain its practical benefits.
+
+The small #4060 copy refinement teaches users: **“Ask the agent to save important results as datasets in Magda before signing out.”** No new Save UI or download implementation is required to merge that PR.
+
+### 1.1 Existing download motivation (retained)
+
 Users can ask the agent to produce reports, charts, spreadsheets, scripts, data exports and other artifacts in their private Workspace. The DSH Workspace Files sidebar lets them browse and preview files, but it has no explicit per-file download action. A user should not have to publish a dataset to Magda, ask the LLM to encode a file, copy its contents manually or use an external transfer service to retrieve their work.
 
 This is a fundamental v8 usability requirement, particularly for scientific and data-analysis workloads. Downloads save an existing file to the user's device; publication to the catalogue remains a separate, explicitly authorised operation. Downloads do not create catalogue records, change visibility, mutate source files or incur LLM calls. They are available for user-uploaded files as well as agent-generated files, including binary formats without a preview renderer.
 
-**Goals**
+**Download goals (retained)**
 
 - Download an individual regular file directly from the Workspace Files tree.
 - Make the same action available from file previews and agent chat deliverables so users do not need to navigate the tree to retrieve a result.
@@ -20,13 +33,25 @@ This is a fundamental v8 usability requirement, particularly for scientific and 
 - Preserve the existing Workspace identity, access control, storage and sandbox boundaries.
 - Keep the implementation reusable in DSH rather than coupling generic UI behaviour to Magda.
 
-**Non-goals for the first increment:** publishing or sharing data, downloading other users' files, arbitrary server filesystem exports, permanent public links, external object storage, directory archives and batch downloads. These last two are candidates for later work. A local download is not a new data-access grant or a way to circumvent deployment data-export policy.
+**Non-goals for the download increment alone:** publishing or sharing data (tracked separately under the epic), downloading other users' files, arbitrary server filesystem exports, permanent public links, external object storage, directory archives and batch downloads. These last two are candidates for later work. A local download is not a new data-access grant or a way to circumvent deployment data-export policy.
 
 ## 2. Proposed user experience
 
+### 2A. Catalogue-first actions
+
+![File tree and native preview mock-up: Save to Magda is the primary preservation action, with secondary download and existing native actions](./_resources/catalogue-save-actions.svg)
+
+*Proposed combined experience, not an implemented screenshot. The Magda-specific action and generic Download are independently deliverable. Keep unavailable actions out of the UI until their implementations are qualified.*
+
+**Save to Magda** is the preferred label (rather than Publish dataset): saving does not inherently mean public sharing. Place it in the file-tree context/overflow menu ahead of Download, and as a discoverable labelled action in the shared native preview toolbar where space allows. Contribute the same action to existing presented-file cards and applicable changed-file reviews; preserve native preview/open/reveal and path-copy behaviour. Example menu order: Open preview, Save to Magda (Preserve and reuse this file as a dataset), Download file, Copy file path. The download icon can remain a convenient secondary shortcut. Avoid nested interactive controls; support keyboard, touch, narrow preview-only and full workspace layouts. Keep the lite chatbot native right preview and session continuity. Do not require access to its hidden left file tree.
+
+Clicking Save to Magda is an explicit user intent to prepare a save, not blanket authorisation to publish, overwrite or change permissions. Prefer a small managed action that prepares a draft request for the existing coding agent using the selected, validated Session/workspace/file coordinates; allow create new dataset or add to an existing authorised dataset. Investigate native draft/session action APIs and action slots before choosing the exact mechanism. If another turn is active or a draft exists, do not silently replace it or launch a concurrent writer; ask, queue with clear user control, or choose a suitable session. No inference just from browsing a file. Reuse existing agent workflows, not a second frontend dataset uploader. Show the files and destination, obtain required confirmations, explain the actual draft/published and access state, and report verified dataset links only after successful durable save. A partial operation must not be presented as success. See section 11 for authority and implementation details.
+
+### 2B. Direct download surfaces (original design)
+
 ![Proposed Workspace Files sidebar, context menu, chat deliverable and preview download actions; hidden files preference](./_resources/workspace-file-downloads-mockup.svg)
 
-*Illustrative UI mock-up reconstructed from the earlier design discussion, not a screenshot of implemented behaviour. File names, values and layout are examples.*
+*Original download-only engineering illustration retained for #4065, not the preferred final action hierarchy. The combined catalogue-first mock-up above supersedes it for placement of Save to Magda. File names, values and layout are examples.*
 
 ### 2.1 Workspace Files
 
@@ -46,7 +71,7 @@ Add a Download action to the shared document preview toolbar, not each renderer 
 
 Add Download to existing presented-file cards and, where appropriate, changed-file review actions. Preserve click-to-preview and native open/reveal actions. Use the card's authorised Session/file coordinates rather than trusting arbitrary model-generated URLs or ambiguous basenames. For a report or data file presented by an agent, a user can download it directly from the response.
 
-This design does not require automatically discovering every file created by shell/Python/R processes or changing the agent's prompt. The tree remains the fallback for files not represented by existing deliverable events. A future improvement may investigate how agents explicitly present final artifacts.
+The direct-download increment does not require automatically discovering every file created by shell/Python/R processes or changing the agent's prompt. Proactive catalogue preservation is a separate roadmap item (section 11). The tree remains the fallback for files not represented by existing deliverable events. A future improvement may investigate how agents explicitly present final artifacts.
 
 ### 2.4 Hidden files (related, independent improvement)
 
@@ -215,7 +240,7 @@ This is an application-level proposal; it does not resolve or waive cloud runtim
 
 Implement primarily in [magda-io/dsh-fork](https://github.com/magda-io/dsh-fork), using existing extension/slot seams where practical, rather than patching or overlaying DSH's iframe DOM from Magda. Generic file download is a candidate for upstream contribution; do not block Magda on upstream acceptance. Follow the fork's release and pinned archive verification conventions: update the tag, source SHA and both architecture checksums together as required in the [runtime Dockerfile](../../../magda-agent-runtime/Dockerfile). Reconcile the maintained architecture, user guide, release notes and E2E tests after implementation, and archive/remove this proposal as appropriate.
 
-## 8. Implementation stages
+## 8. Direct-download implementation stages (#4065)
 
 | Stage | Scope | Priority |
 | --- | --- | --- |
@@ -261,3 +286,66 @@ The proposed release target is v8: at minimum a safe, reliable individual-file d
 5. Persistence and placement of the hidden-files preference and whether batch/ZIP work merits a separate issue.
 
 The design intentionally leaves these choices open to the implementer based on source findings and qualification. No runtime code or deployment configuration is changed by this document.
+
+## 11. Catalogue-native preservation design
+
+### 11.1 Proactive guidance after meaningful deliverables (#4063)
+
+![Agent presents an analysis CSV, report and script, then offers to save them together as a Magda dataset](./_resources/catalogue-save-offer.svg)
+
+At completion of a substantial analysis, research deliverable or other useful collection of outputs, the agent understands more than the file tree: the original task, source data, generated artifacts and methodology. It should make an optional offer, for example: “Would you like me to save these results together as a Magda dataset so you can access and reuse them in future work?” Native question/approval cards are a suitable existing interaction where supported; concise prose is also acceptable. Offer after meaningful deliverables, not every intermediate file, cache, log or Q&A. Respect a user's explicit save/no-save request, avoid repeated prompts and unnecessary model calls. Do not interrupt unfinished work or automatically upload anything. No implicit publish on logout, suspend, task completion or download.
+
+Use the existing [mgd core skill](../../../packages/mgd/skills/SKILL.md), [authoring guidance](../../../packages/mgd/skills/authoring.md), [dataset elicitation](../../../packages/mgd/skills/dataset-elicitation.md), [publisher guidance](../../../packages/mgd/skills/publisher.md) and [managed catalogue guidance](../../../magda-agent-runtime/dsh-catalogue-guidance/lib/index.js). The existing CLI supports draft creation by default, dataset update, add-file/replace-file, distribution download and explicit publish; the current skill requires confirmation for uploading/attaching artifacts and catalogue mutations. Reuse these existing capabilities and confirmation semantics, including publisher selection and permission checks. Do not bypass or misrepresent them as an enforced generic approval gate when they are model-mediated guidance. Apply in full Agent Workspace and agent-powered Chat to Magda; legacy WebGPU unchanged. The user must approve the actual scope, destination and applicable writes through the existing workflow; a generic Save button or “yes” to investigating a plan is not blanket approval to publish or broaden access.
+
+Suggested interaction:
+1. Present useful artifacts with native links/preview.
+2. Offer preservation as a coherent dataset.
+3. If accepted, propose the dataset title, selected files, metadata and destination; distinguish new dataset vs add to existing, draft vs publish, and current/intended access. Ask only necessary questions using existing quick/guided authoring workflow.
+4. Perform the authorised operations through mgd, check outcome and return a real dataset link with the actual access/publication state. If partial, denied, cancelled or ambiguous, report what succeeded and what remains; reconcile before retrying. Do not claim persistence if the files still exist only inside the temporary workspace.
+
+### 11.2 Shared native file-action seam (#4064 and #4065)
+
+The pinned DSH release inspected in section 3 provides deliverable/preview action contributions and a tree-header slot but no generic per-file action slot there. Qualify the current pin (including #4060's managed embedding changes) before implementation. Prefer adding a reusable generic per-file action registration seam in the fork, with a Magda-managed Save provider and generic Download provider; share common eligibility/identity/menu plumbing but keep their operations separate. Do not introduce a broad DOM observer or a second chat renderer. Preserve upstream portability of generic download. A plain DSH deployment should not acquire a Magda-specific Save action unless the integration is configured. Follow pinned release/artifact verification across both architectures.
+
+Save eligibility: exact authorised Session/workspace instance, canonical file coordinates and regular-file eligibility; inspect host containment, symlink/ancestor escapes and races as in section 6. Existing filesystem read authority does not automatically authorise uploading or publishing. Reject protected credentials, runtime internals, stale or ambiguous file references; do not broaden privileges. UI filtering is not an authorisation boundary. If selected file changes before save, resolve and confirm the correct version or fail safely. Use validated file references as data in the agent request, not trusted instructions derived from names/contents. Never send arbitrary shell instructions from generated Markdown. Respect deployment data classification and export policies, licence/source restrictions, and current user permissions. No new credentials, direct storage access or automatic catalogue mutation from a UI action.
+
+A file action may prefill a native composer draft such as “Save this selected report as a Magda dataset” with the exact validated file reference, or use a qualified equivalent explicit request. The agent can suggest adding related outputs, but user reviews what is actually included. If no model access, explain why agent-assisted save is unavailable; don't silently switch inference modes. A direct download remains model-independent. Show progress and actual success/failure; prevent duplicate saves, preserve current session/draft/preview and respect active-turn handling. Verify stored bytes/distributions and the durable record through existing APIs before reporting success. Preserve local originals and don't silently overwrite existing distributions or alter permissions.
+
+### 11.3 Preserve a meaningful dataset, not one record per artifact (#4066)
+
+![Example of one reusable analysis dataset containing processed data, report, chart and reproducible script with metadata and provenance](./_resources/catalogue-analysis-dataset.svg)
+
+Example: a regional water quality analysis might produce a processed CSV, report DOCX, chart PNG and Python script. These are usually parts of one research deliverable, not four unrelated catalogue records. Group them as appropriate distributions of a coherent dataset, with meaningful names/roles, title and description, source dataset/distribution identifiers and version/event references where available, methodology, data dictionary, dependencies or reproducibility notes, and relevant metadata. Do not fabricate provenance, licensing, measurements or metadata. Users may choose a new dataset, append to an existing authorised dataset, or intentionally split distinct outputs into separate datasets. Existing Magda metadata/Data Understanding features should be used where appropriate, not invented as a new schema requirement.
+
+Investigate multi-file selection in the tree and/or an explicit task-output review manifest, reusing native selection/action seams if supported. Show candidate file paths, sizes and roles; let the user include/exclude and review the final scope. Never silently scan and publish all files, hidden/runtime content, secrets or irrelevant intermediates. A selection is not automatic upload approval. Batch catalogue preservation is distinct from multi-file ZIP export: group distributions without requiring a local archive. Existing create/add/replace/publish commands may involve multiple writes, not an atomic transaction. Handle partial success, retries, duplication, changing file versions and cancelled approvals honestly. Link verified saved data and show how to reuse it in a fresh workspace. Where helpful, capture reusable methods as Agent Skills under their existing separate approval model; a dataset is not a replacement for a reusable skill.
+
+### 11.4 Local catalogue-native workflow through mgd (#4067)
+
+Agent Workspace and local Python/R, VS Code or other coding agents should work against the same catalogue references. Existing mgd search/get, distribution retrieval and create/upload/update/publish operations are the initial path; provide a concrete example of retrieving an authorised dataset/distribution by ID, materialising working files for local tools, then saving reviewed outputs back to Magda and reusing the result from a fresh workspace. The user should not have to manually track which copy is authoritative.
+
+Explore stable dataset/distribution references (including version/event IDs where supported), explicit materialisation locations, cache reuse/invalidation, integrity checks, portable manifests/project recipes, provenance and convenient output registration. Inspect actual CLI contracts and representative workflows before deciding whether a new command/cache abstraction is justified. Distinguish current functionality from proposed improvements; do not promise a virtual filesystem, zero materialised files, immutable snapshots without actual version support, or transparent offline access. Bound local caches, document removal/refresh and sensitive-data retention, respect auth/revocation/export policy and do not persist plaintext tokens or silently upload/overwrite. Start with documentation and small CLI improvements; split more substantial work after discovery.
+
+### 11.5 Product roadmap and sequencing
+
+| Roadmap stage | Scope | Tracking | Suggested sequencing |
+| --- | --- | --- | --- |
+| 1 | Temporary-workspace wording recommends saving as datasets | #4060 / #4055 | Independent, finish now |
+| 2 | Proactive agent guidance after meaningful deliverables | #4063 | Small initial increment |
+| 3 | First-class Save to Magda file/preview/artifact actions | #4064 | Coordinate shared DSH action seam |
+| 4 | Direct file downloads and large-file qualification | #4065 | Original requirements in sections 2B–10; can run in parallel |
+| 5 | Multi-file selection and intelligent dataset grouping | #4066 | Builds on guidance and Save actions |
+| 6 | Catalogue-native local development through mgd | #4067 | Longer-term discovery and incremental delivery |
+
+Parent epic #4062. This table is the product roadmap; section 8 remains the internal download engineering sequence. Preserve the original safe individual-file export v8 release target (large-file gating informed by workload/resource measurements). Do not make all broader roadmap stages release prerequisites or delay #4060. Hidden-files visibility and ZIP export remain independent follow-ups as originally proposed. Decisions about components, slots, confirmation UI and local CLI features are intentionally open to implementing engineers based on actual source and qualification.
+
+### 11.6 Additional acceptance and qualification
+
+- Agent guidance: representative substantial deliverable, intermediate files, unrelated question, explicit save/no-save, permissions denied, partial writes, multi-output task; no unsolicited catalogue writes or repeated offers. Real-model evidence is representative, not a guarantee of model compliance.
+- Native Save action: tree, previews (including eligible unsupported files) and presented artifacts; keyboard/touch, narrow/fullscreen, duplicate names, stale refs, changing files, permission loss, active turn, unsent draft, session identity and no unintended iframe reload or lifecycle writes. Verify draft/confirmation, new/existing dataset selection, actual published/draft access status and accurate links.
+- Multi-file preservation: review candidate manifest, exclude unrelated/hidden files, compare saved distribution bytes and metadata, verify provenance where known, handle partial outcomes/cancel/retry; retrieve the result in a fresh workspace.
+- Download: preserve section 9's full test plan; no model calls or catalogue mutation, independent from Save; verify action placement and existing preview behaviour.
+- Local workflow: demonstrate authorised retrieval, explicit refresh/integrity/version semantics where supported, reviewed output registration and subsequent reuse, with correct auth/cache cleanup and no hidden uploads.
+- Maintain user guide, deployment/security and architecture documentation, release notes, bundled mgd guidance and E2E evidence. Update the maintained docs when implemented and archive/reconcile this proposal. Use generic illustrative datasets, not real sensitive data.
+
+The success measure is not number of files uploaded or datasets created. It is that users can preserve meaningful work, find and reuse it later, and collaborate under appropriate access policy, while still having a reliable escape hatch for interoperability. No telemetry or automatic publishing requirement is introduced.
+
