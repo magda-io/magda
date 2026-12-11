@@ -7,6 +7,8 @@ This directory is **only for open proposals**. User-facing rules for when an age
 - [Observability and audit](./observability.md) — deferred design, not an implemented service-level contract.
 - [GKE security qualification](https://github.com/magda-io/magda/issues/3848) — tracked in public engineering work and the [focused provider E2E](../../docs/e2e-test-cases/agent-workspace-gke-security.md), not a separate duplicative proposal document.
 
+- [Chat to Magda powered by Agent Workspace](./chat-to-magda.md) — proposed opt-in agent-backed chatbot drawer with WebGPU compatibility and contextual catalogue assistance (#4052, #4053, #4054).
+
 Historical design, kept at a stable path:
 
 - [LLM access profiles and soft usage limits](./llm-access-profiles.md) — **implemented** in v8 (#3838); its numbered requirements are cited by code and ADRs. The current behaviour is in the [LLM Services architecture](../../docs/architecture/llm-services.md).
