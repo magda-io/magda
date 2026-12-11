@@ -30,6 +30,10 @@ The design below follows the existing source inspection. The proposed API shapes
 
 ### 1A. Compact header and chatbot welcome branding (post-implementation UX refinement)
 
+![Agreed final UI direction: compact single-row toolbar, blank-session Chat to Magda branding, native DSH mode selector and composer, no permanent page-context strip](./_resources/chat-to-magda-welcome.svg)
+
+*Blank-session design mock-up at the normal 680px drawer width. The short context explanation belongs to the welcome view only; it is not a persistent context indicator. The active conversation uses the native session title and layout shown in the preceding drawer mock-up.*
+
 The initial #4060 implementation uses a separate `Drawer.Title` row and `magda-agent-chat-toolbar` with a top margin. Adopt Option B from the subsequent UX review: remove the visible “Chat to Magda” drawer heading rather than shortening the action labels merely to fit it. At the implemented 680px default desktop width, all three actions and the close control fit in one row. Use RSuite `Drawer.Header`, `Stack` or `ButtonToolbar`, compact `Button` / `IconButton`, and `Whisper` / `Tooltip` as appropriate, with the existing Magda ghost-button styling and Material fullscreen icons. Prefer left-aligned actions and a right-aligned close control; modest spacing and consistent button heights. Open in Agent Workspace may have a small open-workspace icon if it fits, but do not imply that this action necessarily opens a separate browser tab. Keep + New Chat as a clear text action. Remove the obsolete title margin and forced second row; use responsive wrapping or compact controls at very narrow widths, retaining keyboard access and accessible names. Do not hide functionality to force an impossible one-line layout on mobile.
 
 The visual heading is not the dialog's accessible name. Preserve `aria-label="Chat to Magda"` or a valid visually hidden labelled-by target on the actual dialog; verify the rendered RSuite accessibility tree, focus trapping, return to the launcher and close behavior. Preserve existing disabled/availability conditions (session selection, pending New Chat/handoff, lifecycle readiness) and active-task confirmations. No toolbar layout change may remount/reparent the iframe.
@@ -339,6 +343,10 @@ No workspace should be provisioned simply by visiting a catalogue page with a la
 
 ### 7C. Consistent chatbot lifecycle presentation (post-implementation UX refinement)
 
+![Resuming screen: compact disabled toolbar, centered indeterminate loader, one primary heading, supporting description and RSuite-style informational message](./_resources/chat-to-magda-resuming.svg)
+
+*Normal automatic resumption on opening the drawer. The close control remains available; there is no extra Resume button during this preparation.*
+
 The current #4060 lifecycle body displays a left-aligned loader, another heading, a description and an unstyled workspace-information paragraph. Keep the useful content but replace this hierarchy with a consistent chatbot-specific RSuite status presentation for initial status checks, preparation/start, resume, all transitional states, suspended/absent recovery, and failures. This is a presentation refinement, not a change to the one-shot policy in sections 7A–7B.
 
 Use a single centered primary status area with an appropriately sized icon or indeterminate RSuite `Loader` (`vertical`, `size="lg"` or the nearest supported size), one concise state-specific heading, a short secondary description and an explicit recovery action only where needed. Use RSuite `Stack` (or simple scoped flex styles), typography/spacing, `Message type="info" showIcon` for secondary information, and `Message type="error"` / warning for actionable diagnostic detail. Prefer standard existing components and theme tokens over a custom spinner or decorative card-heavy interface. The status area should be centered in the available drawer body (upper/middle visual region), with comfortable whitespace, fluid height and scrollability on short screens; no fixed height that pushes actions off-screen. Avoid duplicating the Loader's text and another heading; use one primary status text with an accessible live status, avoid repeated announcements on unchanged polls. Do not invent percentage progress or ETAs. Maintain accessible focus, contrast, keyboard-operable actions and the close control.
@@ -354,6 +362,10 @@ Use a single centered primary status area with an appropriately sized icon or in
 | Later ABSENT | Your assistant is not running | Explicit Start action if authorised; no automatic restart. |
 | FAILED / DEGRADED / status or mutation error | Unable to prepare your assistant (or accurate state-specific heading) | Show useful error/recovery details and appropriate Check status / Retry action; preserve unknown-outcome status-check requirement. No automatic retry. |
 | Access/model unavailable or skill-sync warning | Existing truthful warning | Preserve access enforcement and existing actionable notices; do not mask them with generic loading text. |
+
+![Lifecycle state mock-ups showing preparation, resume, suspension, deletion, paused and absent recovery, error and initial status checking](./_resources/chat-to-magda-lifecycle-states.svg)
+
+*Illustrative state comparison: reuse the same visual hierarchy and compact toolbar. Only later paused/absent states and failures offer explicit recovery. The error text is an example, not a captured backend error. The compact comparison omits some whitespace; the real drawer should adapt to available height.*
 
 Keep the informative explanation underneath normal start/resume/status UI, in a visually secondary RSuite information Message (or equivalent existing component), e.g.:
 
