@@ -26,6 +26,28 @@ See [Workspace architecture](./agent-workspace.md), [Agent Skills authorization]
 - `mgd` and DSH call Magda's external HTTPS API under the user's lifecycle-bound key. The Magda APIs and OPA remain the real data-access authority. A skill publication or a shared skill installation does **not** confer source dataset access.
 - LLM Services authorises the caller, applies deployment model allowlists, sanitises provider errors and proxies to LiteLLM. LiteLLM's provider credentials and internal master key are Secret-backed, never given to Sandboxes.
 
+## Agent-backed chatbot context and processing privacy
+
+Opt-in Agent Workspace-backed Chat to Magda uses the configured server-side model,
+not browser-local WebLLM inference. On a supported page, minimal validated identifiers,
+a canonical catalogue URL and allowlisted public search terms may automatically accompany
+**each submitted turn**, even when the model ignores them as irrelevant. Relevance
+guidance is not a guarantee of non-transmission. The initial release has no manual
+context opt-out; welcome/help and the [operator privacy guidance](<../agent-workspace-deployment/chat-to-magda.md#privacy-processing-and-cost>)
+explain this instead of a permanent context banner. A deployment with a separate
+requirement to prevent transmission must assess and implement that requirement explicitly.
+
+The context bridge validates exact origin/source, session, schema and bounded payloads;
+context is untrusted reference data, not an instruction or data-access grant. It must not
+include credentials, raw page/record bodies, whole datasets or unrelated private query
+parameters. Authorized APIs/tools remain necessary to retrieve actual records. No
+applicable page context means no live snapshot, not reuse of a previous record. Opening
+or navigating alone never submits a prompt or invokes the model. Ordinary Settings
+Workspace never receives or accepts this live page-context bridge; handoff preserves
+submitted history/files without injecting future live context. Legacy WebGPU processing
+and its existing features are unchanged. Existing model access, provider retention,
+region/logging/consent policy, resource costs and destructive workspace logout still apply.
+
 ## Kubernetes and storage isolation
 
 One `SandboxClaim` and PVC per **installation + user** is the authoritative managed Workspace unit. The runtime is non-root without privilege escalation, host network/PID/IPC, host mounts or container socket. Selected runtimes are runc for **trusted local development** and gVisor/Kata **only after provider-specific qualification**. A container runtime choice is not a substitute for effective network policy or cloud IAM limits.

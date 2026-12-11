@@ -215,10 +215,34 @@ plus the claim/PVC/key identity, session identity and inference activity.
 Also check that progress/first-use guidance still explains the shared private workspace,
 configured server-side model, applicable resource/usage costs and destructive logout.
 No keepalive/inactivity, foreground activity, disconnect-grace, authorization, model-policy,
-resource-allocation, DSH or Helm change is part of this opening refinement. Continue the
+resource-allocation or Helm change is part of this opening policy. Native lite branding
+and context guidance are scoped client presentation/extensions, not new lifecycle policy. Continue the
 existing active-task continuity, preview, close/reopen, same-session handoff, context and
 catalogue-link qualification; the new automatic initial preparation is not proof of those
 properties or permission to retry later lifecycle transitions automatically.
+
+## Chat to Magda presentation and ambient-context checks
+
+Qualify these UX refinements against the matching web client and pinned native runtime;
+keep all opening-intent cases above and existing session/iframe continuity checks. Use
+non-sensitive authorized records and submitted-turn fixtures when observing model-bound
+payloads. Record the actual provider request/context separately from whether the model
+uses that context; an answer that ignores the page does not prove it was not transmitted.
+
+| Scenario | Expected result |
+| --- | --- |
+| Normal 680px desktop drawer | No separate visible drawer-title row; Open in Agent Workspace, + New Chat, Full screen/Exit full screen and close fit a compact header. Actual dialog accessible name remains Chat to Magda; keyboard focus trapping, close and return to launcher work. |
+| Narrow/mobile header, short viewport and repeated fullscreen/resize | Adapt/wrap controls without losing required actions or overlapping close; redundant expand can be omitted when already viewport-width. Keep native iframe node/source/session/draft/preview and disabled/pending/session-availability conditions unchanged. |
+| New blank lite conversation | Existing Magda M mark, Chat to Magda heading and Powered by Agent Workspace subtitle, with concise context/help disclosure. Native Standard mode selection, composer, attachments and right preview remain usable. Once the conversation begins, native session title and Chat/Trajectory remain; ordinary Workspace keeps its Agent Workspace welcome/navigation at every width. |
+| Initial check/start/ALLOCATING/BOOTSTRAPPING and resume/RESUMING | One centered concise primary status heading with an indeterminate RSuite Loader, short secondary description, no duplicate Loader/heading announcement, fabricated percentage or ETA. Toolbar availability/close remain correct; no redundant initial Start/Resume click. |
+| SUSPENDING and DELETING | State-accurate pausing/removing explanation, not “preparing”; do not imply automatic recreation. Preserve the initial-SUSPENDING exception only while its original opening intent remains valid. |
+| Later SUSPENDED/ABSENT and failed preparation | Pause/error icon, accurate heading and explicit appropriate Resume/Start or Check status/Retry. Keep sanitized useful diagnostic Messages and model/skill warnings. Secondary information Message retains shared workspace, model processing/cost, temporary files and destructive logout; actions remain reachable on short screens. No automatic mutation/retry/keepalive. |
+| Transient status error with an otherwise usable READY iframe | Retain the live iframe and appropriate inline warning; do not disconnect/remount only to show a new preparation screen. Existing access-revocation/lifecycle exits remain authoritative. |
+| Active chat layout and welcome/help | No permanent context banner, indicator, badge, toggle or manual opt-out. Welcome/help and user/operator/privacy documentation explain automatic per-turn context, server-side processing, applicable costs and logout/file retention without falsely promising only relevant context is transmitted. |
+| Submit “Tell me more about this dataset”, “Plot this file” or “Find similar datasets” on an appropriate page | Take the authoritative committed-route snapshot atomically for that turn. Use current validated IDs/query with authorized tools; naturally identify the record/file/search used, clarify ambiguity or report unavailable records rather than guess. No credentials, raw HTML/record bodies, whole datasets, unrelated private parameters or access bypass. |
+| Ask “Explain random forest” while viewing a water-quality dataset, request population statistics, or explicitly reference an uploaded CSV/different dataset/URL | The model follows the independent question or explicit reference, not an assumed current-page task. The applicable minimal page snapshot may still accompany each submission even if ignored; ignoring it is not a non-transmission or consent boundary. |
+| Navigate/back/forward, quickly submit, or reach a page without applicable context | Opening/navigation alone creates no prompt, inference or analysis task. Next submission uses only current applicable context; no previous dataset/distribution is retained as live context when absent. An in-flight turn retains its original immutable snapshot. |
+| Handoff/reopen, concurrent tabs, full-screen ordinary Settings Workspace and legacy mode | Ordinary Workspace never registers/accepts the live context bridge or injects future ambient context; history/files/explicit references remain usable. Reopened lite chat uses its current page without changing another view or in-flight turn. Existing link activation policy, manual Settings lifecycle and legacy WebGPU features stay unchanged. |
 
 ## On-demand Python dependency checks
 

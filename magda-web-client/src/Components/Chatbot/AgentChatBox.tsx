@@ -1,8 +1,10 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Prompt, useHistory, useLocation } from "react-router-dom";
 import Button from "rsuite/Button";
 import Drawer from "rsuite/Drawer";
-import Loader from "rsuite/Loader";
+import IconButton from "rsuite/IconButton";
+import Tooltip from "rsuite/Tooltip";
+import Whisper from "rsuite/Whisper";
 import Message from "rsuite/Message";
 import Modal from "rsuite/Modal";
 import { MdFullscreen, MdFullscreenExit } from "react-icons/md";
@@ -13,10 +15,8 @@ import {
 } from "../../api-clients/AgentWorkspaceApis";
 import useAgentWorkspace from "../Settings/useAgentWorkspace";
 import type { WorkspaceOpeningPreparation } from "../Settings/agentWorkspaceOpeningPreparation";
-import {
-    STATE_DETAILS,
-    SkillSyncStatusBanner
-} from "../Settings/AgentWorkspacePage";
+import { SkillSyncStatusBanner } from "../Settings/AgentWorkspacePage";
+import AgentChatLifecycle from "./AgentChatLifecycle";
 import NoModelAccessNotice from "../Settings/NoModelAccessNotice";
 import AgentWorkspaceRuntime, {
     AgentRuntimeHandle,
@@ -24,6 +24,45 @@ import AgentWorkspaceRuntime, {
 } from "../Settings/AgentWorkspaceRuntime";
 import { catalogueContext, isChatbotRoute } from "./agentCatalogueContext";
 import "./AgentChatBox.scss";
+
+/** RSuite enforces document focus but does not wrap Tab at browser-chrome
+ * boundaries. These guards wrap only the host dialog; the native iframe retains
+ * ownership of focus navigation inside its own document.
+ */
+function FocusBoundary({
+    edge,
+    disabled
+}: {
+    edge: "start" | "end";
+    disabled: boolean;
+}) {
+    return (
+        <span
+            className="magda-agent-chat-focus-boundary"
+            data-chat-focus-boundary={edge}
+            tabIndex={disabled ? -1 : 0}
+            onFocus={(event) => {
+                const candidates = Array.from(
+                    event.currentTarget.parentElement?.querySelectorAll<
+                        HTMLElement
+                    >(
+                        'button:not(:disabled), a[href], input:not(:disabled), textarea:not(:disabled), select:not(:disabled), iframe, [tabindex]:not([tabindex="-1"])'
+                    ) || []
+                ).filter(
+                    (element) =>
+                        !element.hasAttribute("data-chat-focus-boundary") &&
+                        element.tabIndex >= 0 &&
+                        element.getClientRects().length > 0
+                );
+                const target =
+                    edge === "start"
+                        ? candidates[candidates.length - 1]
+                        : candidates[0];
+                target?.focus();
+            }}
+        />
+    );
+}
 
 interface Props {
     userId: string;
@@ -71,26 +110,15 @@ export default function AgentChatBox({
         config.uiBaseUrl || "/",
         window.location.origin
     ).toString();
-    const [contextClearedAt, setContextClearedAt] = useState<string>();
-    const routeKey = `${location.pathname}${location.search}`;
-    const context = useMemo(
-        () =>
-            contextClearedAt === routeKey
-                ? null
-                : catalogueContext(location, baseUrl),
-        [location, baseUrl, contextClearedAt, routeKey]
-    );
-    useEffect(() => setContextClearedAt(undefined), [routeKey]);
-    // Submission uses history.location, not a possibly delayed render/effect.
-    const contextState = useRef({ contextClearedAt, baseUrl });
-    contextState.current = { contextClearedAt, baseUrl };
-    const getContext = () => {
-        const current = history.location;
-        return contextState.current.contextClearedAt ===
-            `${current.pathname}${current.search}`
-            ? null
-            : catalogueContext(current, contextState.current.baseUrl);
-    };
+    const dialogLabelId = useId();
+    const context = useMemo(() => catalogueContext(location, baseUrl), [
+        location,
+        baseUrl
+    ]);
+    // Ambient context is automatic. Submission reads committed history directly,
+    // so even a follow-up before the next render cannot receive the prior page.
+    // An inapplicable page returns null, never a retained record/distribution.
+    const getContext = () => catalogueContext(history.location, baseUrl);
     useEffect(() => {
         if (!running) {
             setExpanded(false);
@@ -137,14 +165,21 @@ export default function AgentChatBox({
             <Drawer
                 open
                 backdrop="static"
+                aria-labelledby={dialogLabelId}
                 size={fullScreen ? "full" : "sm"}
                 className={`magda-agent-chat-drawer${
                     fullScreen ? " magda-agent-chat-drawer--expanded" : ""
                 }`}
                 onClose={() => request("close")}
             >
+                <FocusBoundary edge="start" disabled={!!confirmation} />
                 <Drawer.Header>
-                    <Drawer.Title>Chat to Magda</Drawer.Title>
+                    <span
+                        id={dialogLabelId}
+                        className="magda-agent-chat-dialog-label"
+                    >
+                        Chat to Magda
+                    </span>
                     <div className="magda-agent-chat-toolbar">
                         <Button
                             appearance="ghost"
@@ -160,25 +195,32 @@ export default function AgentChatBox({
                         >
                             + New Chat
                         </Button>
-                        <Button
-                            appearance="ghost"
-                            disabled={!running}
-                            aria-label={fullScreenLabel}
-                            title={fullScreenLabel}
-                            aria-pressed={fullScreen}
-                            onClick={() => setExpanded(!fullScreen)}
+                        <Whisper
+                            trigger={["hover", "focus"]}
+                            placement="bottomEnd"
+                            speaker={<Tooltip>{fullScreenLabel}</Tooltip>}
                         >
-                            {fullScreen ? (
-                                <MdFullscreenExit />
-                            ) : (
-                                <MdFullscreen />
-                            )}
-                        </Button>
+                            <IconButton
+                                appearance="ghost"
+                                disabled={!running}
+                                aria-label={fullScreenLabel}
+                                title={fullScreenLabel}
+                                aria-pressed={fullScreen}
+                                icon={
+                                    fullScreen ? (
+                                        <MdFullscreenExit aria-hidden="true" />
+                                    ) : (
+                                        <MdFullscreen aria-hidden="true" />
+                                    )
+                                }
+                                onClick={() => setExpanded(!fullScreen)}
+                            />
+                        </Whisper>
                     </div>
                 </Drawer.Header>
                 <Drawer.Body>
                     <NoModelAccessNotice />
-                    {requestError ? (
+                    {running && requestError ? (
                         <Message type="error" role="alert">
                             {requestError}
                         </Message>
@@ -194,41 +236,6 @@ export default function AgentChatBox({
                                     skillSync={status.skillSync}
                                 />
                             ) : null}
-                            <div
-                                className="magda-agent-chat-context"
-                                role="status"
-                            >
-                                {context ? (
-                                    <>
-                                        <span>
-                                            Page context shared with your
-                                            configured model:{" "}
-                                            {context.datasetId
-                                                ? `dataset ${context.datasetId}`
-                                                : context.organisationId
-                                                ? `organisation ${context.organisationId}`
-                                                : `search: ${
-                                                      context.searchQuery ||
-                                                      "all datasets"
-                                                  }`}
-                                            {context.distributionId
-                                                ? ` / file ${context.distributionId}`
-                                                : ""}
-                                        </span>
-                                        <Button
-                                            appearance="link"
-                                            size="xs"
-                                            onClick={() =>
-                                                setContextClearedAt(routeKey)
-                                            }
-                                        >
-                                            Clear page context
-                                        </Button>
-                                    </>
-                                ) : (
-                                    <span>No live page context shared.</span>
-                                )}
-                            </div>
                             <AgentWorkspaceRuntime
                                 mode="chat"
                                 sessionId={rememberedSession}
@@ -254,95 +261,22 @@ export default function AgentChatBox({
                             />
                         </>
                     ) : (
-                        <div
-                            className="magda-agent-chat-lifecycle"
-                            aria-live="polite"
-                        >
-                            {loading ||
-                            action ||
-                            [
-                                "ALLOCATING",
-                                "BOOTSTRAPPING",
-                                "RESUMING",
-                                "SUSPENDING",
-                                "DELETING"
-                            ].includes(status?.state || "") ? (
-                                <Loader
-                                    content={
-                                        action === "resume" ||
-                                        status?.state === "RESUMING"
-                                            ? "Resuming your conversation…"
-                                            : "Preparing your assistant…"
-                                    }
-                                />
-                            ) : null}
-                            <h3>
-                                {!status
-                                    ? "Agent Workspace"
-                                    : status.state === "ABSENT"
-                                    ? "Start your shared Agent Workspace"
-                                    : STATE_DETAILS[
-                                          status.state as keyof typeof STATE_DETAILS
-                                      ]?.title}
-                            </h3>
-                            <p>
-                                {status?.message ||
-                                    (status?.state !== "ABSENT" &&
-                                    status?.state !== "READY"
-                                        ? STATE_DETAILS[
-                                              status?.state as keyof typeof STATE_DETAILS
-                                          ]?.description
-                                        : "Prepare the shared workspace to continue this conversation.")}
-                            </p>
-                            <p>
-                                Chat uses your one private Agent Workspace, its
-                                sessions, files and configured server-side
-                                model. Workspace resources and provider
-                                inference charges may apply. Opening does not
-                                send a prompt. Workspace files are temporary;
-                                logout destroys the workspace.
-                            </p>
-                            {!action && status?.state === "ABSENT" ? (
-                                <Button
-                                    appearance="primary"
-                                    loading={action === "start"}
-                                    disabled={!!action}
-                                    onClick={() =>
-                                        runAction("start", startAgentWorkspace)
-                                    }
-                                >
-                                    Start Agent Workspace
-                                </Button>
-                            ) : null}
-                            {!action && status?.state === "SUSPENDED" ? (
-                                <Button
-                                    appearance="primary"
-                                    loading={action === "resume"}
-                                    disabled={!!action}
-                                    onClick={() =>
-                                        runAction(
-                                            "resume",
-                                            resumeAgentWorkspace
-                                        )
-                                    }
-                                >
-                                    Resume Agent Workspace
-                                </Button>
-                            ) : null}
-                            {!loading &&
-                            !action &&
-                            (requestError ||
-                                !status ||
-                                ["FAILED", "DEGRADED"].includes(
-                                    status.state
-                                )) ? (
-                                <Button onClick={() => refresh(true)}>
-                                    Check status / Retry
-                                </Button>
-                            ) : null}
-                        </div>
+                        <AgentChatLifecycle
+                            status={status}
+                            loading={loading}
+                            action={action}
+                            requestError={requestError}
+                            onStart={() =>
+                                runAction("start", startAgentWorkspace)
+                            }
+                            onResume={() =>
+                                runAction("resume", resumeAgentWorkspace)
+                            }
+                            onRefresh={() => refresh(true)}
+                        />
                     )}
                 </Drawer.Body>
+                <FocusBoundary edge="end" disabled={!!confirmation} />
             </Drawer>
             <Modal
                 open={!!confirmation}

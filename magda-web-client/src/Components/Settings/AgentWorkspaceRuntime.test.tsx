@@ -88,6 +88,36 @@ describe("Agent Workspace host bridge", () => {
             window.location.origin
         );
     });
+    it("neither sends nor serves live page context in ordinary Workspace even if a caller supplies it", () => {
+        act(() => root.unmount());
+        post.mockRestore();
+        root = createRoot(container);
+        props.mode = "workspace";
+        props.context = { datasetId: "must-not-leak" };
+        render();
+        frame = container.querySelector("iframe")!;
+        post = jest
+            .spyOn(frame.contentWindow!, "postMessage")
+            .mockImplementation(() => undefined);
+        event({ type: "ready", mode: "workspace" });
+        event({ type: "session", sessionId: "session-1", busy: false });
+        event({
+            type: "request-context",
+            requestId: "forbidden",
+            sessionId: "session-1"
+        });
+        props.context = { datasetId: "also-private" };
+        render();
+        expect(new URL(frame.src).searchParams.get("view")).toBe("workspace");
+        expect(props.getContext).not.toHaveBeenCalled();
+        expect(
+            post.mock.calls.some(
+                ([message]) =>
+                    ["context", "set-context"].includes(message.type) ||
+                    message.context !== undefined
+            )
+        ).toBe(false);
+    });
     it("rejects cross-origin, wrong source, version and nonce messages", () => {
         event({ type: "ready", mode: "chat" }, { origin: "https://evil.test" });
         event({ type: "ready", mode: "chat" }, { source: window });

@@ -58,19 +58,127 @@ function check(name, condition, detail) {
     });
     const frame = () => page.frameLocator('iframe[title="Chat to Magda"]');
     const editor = () => frame().locator('[contenteditable="true"]');
-    const send = async (text) => {
+    const send = async (text, useSendButton = false) => {
+        const previousTurn = await frame()
+            .locator("[data-chat-turn]")
+            .evaluateAll((nodes) =>
+                Math.max(
+                    -1,
+                    ...nodes
+                        .map((n) => Number(n.getAttribute("data-chat-turn")))
+                        .filter(Number.isFinite)
+                )
+            );
         await editor().fill(text);
-        await editor().press("Enter");
-        // Context preparation is asynchronous: wait for admitted native activity
-        // before ever treating absence of Stop as a completed turn.
-        await frame()
-            .getByRole("button", { name: "Stop generating", exact: true })
-            .waitFor();
+        // File upload publication and editor key handling settle independently.
+        // The native button waits for its own upload-ready enabled state.
+        if (useSendButton)
+            await frame()
+                .getByRole("button", { name: "Send message", exact: true })
+                .click();
+        else await editor().press("Enter");
+        // Context preparation is async. Require admitted activity OR a genuinely
+        // new settled native assistant tail (a very short reply may finish before
+        // the driver observes Stop); never mistake an unchanged idle UI for success.
+        await page.waitForFunction((previous) => {
+            const doc = document.querySelector('iframe[title="Chat to Magda"]')
+                ?.contentDocument;
+            if (!doc) return false;
+            return (
+                [
+                    ...doc.querySelectorAll(
+                        'button[aria-label="Stop generating"]'
+                    )
+                ].some((el) => el.getClientRects().length > 0) ||
+                [
+                    ...doc.querySelectorAll(
+                        "[data-turn-tail][data-actions-reveal]"
+                    )
+                ].some(
+                    (el) => Number(el.getAttribute("data-turn-tail")) > previous
+                )
+            );
+        }, previousTurn);
     };
     const idle = async () => {
         await frame()
             .getByRole("button", { name: "Stop generating", exact: true })
             .waitFor({ state: "hidden", timeout: 180000 });
+    };
+    // Pinned native DOM contracts, not a replacement conversation renderer.
+    const lastTurn = () =>
+        frame()
+            .locator("[data-chat-turn]")
+            .evaluateAll((nodes) => {
+                const turn = Math.max(
+                    ...nodes
+                        .map((n) => Number(n.getAttribute("data-chat-turn")))
+                        .filter(Number.isFinite)
+                );
+                const current = nodes.filter(
+                    (n) => Number(n.getAttribute("data-chat-turn")) === turn
+                );
+                return {
+                    turn,
+                    answer: current
+                        .filter(
+                            (n) =>
+                                n.getAttribute("data-chat-flow-kind") ===
+                                "assistant-step"
+                        )
+                        .map((n) => n.textContent)
+                        .join("\n"),
+                    user: current
+                        .filter(
+                            (n) =>
+                                n.getAttribute("data-chat-flow-kind") === "user"
+                        )
+                        .map((n) => n.textContent)
+                        .join("\n"),
+                    tools: Math.max(
+                        current.filter(
+                            (n) =>
+                                n.getAttribute("data-chat-flow-kind") ===
+                                "tool-call"
+                        ).length,
+                        0,
+                        ...[
+                            ...document.querySelectorAll(
+                                `[data-turn-process="${turn}"]`
+                            )
+                        ].map(
+                            (n) =>
+                                Number(
+                                    n.getAttribute(
+                                        "data-turn-process-tool-calls"
+                                    )
+                                ) || 0
+                        )
+                    )
+                };
+            });
+    const screenshot = (name) =>
+        page
+            .locator(".magda-agent-chat-drawer")
+            .screenshot({ path: path.join(output, name) });
+    const noContextUi = async () =>
+        (await page.locator(".magda-agent-chat-context").count()) === 0 &&
+        (await page
+            .getByRole("button", { name: "Clear page context", exact: true })
+            .count()) === 0 &&
+        !(await page
+            .getByText("No live page context shared.", { exact: true })
+            .count());
+    const savedLink = async (surface, name) => {
+        const link = surface.getByRole("link", { name, exact: true }).first();
+        if (!(await link.isVisible()))
+            await surface
+                .locator("[data-conversation-scroll]")
+                .evaluate((el) => {
+                    el.scrollTop = 0;
+                });
+        await link.waitFor({ timeout: 180000 });
+        return link;
     };
     try {
         await page.goto(`${base}/account`);
@@ -103,8 +211,73 @@ function check(name, condition, detail) {
         await page
             .getByRole("button", { name: "Chat to Magda", exact: true })
             .click();
+        // Capture the real opening progress without an extra lifecycle click.
+        const openingStatus = page.locator(".magda-agent-chat-status h2");
+        if (
+            await openingStatus
+                .waitFor({ timeout: 5000 })
+                .then(() => true)
+                .catch(() => false)
+        ) {
+            check(
+                "opening progress has one primary heading and secondary information",
+                (await openingStatus.count()) === 1 &&
+                    (await page
+                        .locator(".magda-agent-chat-workspace-information")
+                        .isVisible())
+            );
+            await screenshot("loading.png");
+        }
         // No second Start/Resume click: only the launcher creates preparation intent.
         await editor().waitFor({ timeout: 120000 });
+        await page
+            .getByRole("dialog", { name: "Chat to Magda", exact: true })
+            .waitFor();
+        await frame()
+            .getByRole("heading", { name: "Chat to Magda", exact: true })
+            .waitFor();
+        await frame()
+            .getByText("Powered by Agent Workspace", { exact: true })
+            .waitFor();
+        check(
+            "native blank lite welcome has chatbot branding and accurate per-message disclosure",
+            (await frame().locator("body").innerText()).includes(
+                "even when unrelated to your question"
+            )
+        );
+        check(
+            "no permanent context strip placeholder or manual clear action",
+            await noContextUi()
+        );
+        await screenshot("welcome.png");
+        const desktopHeader = await page.evaluate(() => {
+            const header = document.querySelector(
+                ".magda-agent-chat-drawer .rs-drawer-header"
+            );
+            const buttons = [...header.querySelectorAll("button")];
+            const rects = buttons.map((b) =>
+                b.getBoundingClientRect().toJSON()
+            );
+            return {
+                rects,
+                labels: buttons.map(
+                    (b) => b.getAttribute("aria-label") || b.textContent.trim()
+                ),
+                title: !!header.querySelector(".rs-drawer-title"),
+                height: header.getBoundingClientRect().height
+            };
+        });
+        check(
+            "compact desktop header keeps all three actions and Close on one accessible row",
+            desktopHeader.rects.length === 4 &&
+                !desktopHeader.title &&
+                Math.max(...desktopHeader.rects.map((r) => r.top)) -
+                    Math.min(...desktopHeader.rects.map((r) => r.top)) <
+                    5 &&
+                desktopHeader.height < 80 &&
+                desktopHeader.labels.includes("Close") &&
+                desktopHeader.labels.includes("Full screen")
+        );
         const initialState = observedStates[0];
         assert.ok(
             [
@@ -181,7 +354,18 @@ function check(name, condition, detail) {
             );
             if (!r.ok)
                 throw new Error("Cannot read existing qualification records");
-            const datasets = (await r.json()).dataSets;
+            let datasets = (await r.json()).dataSets;
+            if (datasets.length === 1) {
+                const all = await fetch("/api/v0/search/datasets?limit=20");
+                if (!all.ok)
+                    throw new Error(
+                        "Cannot read an existing second qualification record"
+                    );
+                const other = (await all.json()).dataSets.find(
+                    (d) => d.identifier !== datasets[0].identifier
+                );
+                if (other) datasets = [...datasets, other];
+            }
             return datasets.map((d) => ({
                 id: d.identifier,
                 title: d.title,
@@ -189,8 +373,8 @@ function check(name, condition, detail) {
             }));
         });
         assert.ok(
-            data.length,
-            "Provide an existing readable dataset for link qualification"
+            data.length >= 2,
+            "Provide a readable water-search dataset and one other readable catalogue dataset for explicit-reference qualification"
         );
         const dataset = `/dataset/${encodeURIComponent(data[0].id)}`;
         const distribution = data[0].distributionId
@@ -279,38 +463,130 @@ function check(name, condition, detail) {
             .waitFor({ timeout: 180000 });
         await editor().fill("");
         await send(
-            "Reply with the exact datasetId from the current Magda page context as plain text; no tools."
+            "Tell me more about this dataset. Read catalogue metadata only; do not download files or modify anything. Identify the dataset title and identifier you are using."
+        );
+        await idle();
+        const relevant = await lastTurn();
+        check(
+            "relevant deictic question uses the committed dataset with authorised catalogue tools",
+            relevant.tools > 0 &&
+                relevant.user.includes(`\"datasetId\":\"${data[0].id}\"`) &&
+                (relevant.answer.includes(data[0].id) ||
+                    relevant.answer.includes(data[0].title))
+        );
+        const exitExpanded = page.getByRole("button", {
+            name: "Exit full screen",
+            exact: true
+        });
+        if (await exitExpanded.isVisible()) await exitExpanded.click();
+        await screenshot("conversation.png");
+        check(
+            "native active conversation replaces blank branding with native title and tabs",
+            (await frame()
+                .getByRole("heading", { name: "Chat to Magda", exact: true })
+                .count()) === 0 &&
+                (await frame()
+                    .getByRole("tab", { name: "Chat", exact: true })
+                    .isVisible()) &&
+                (await frame()
+                    .getByRole("tab", { name: "Trajectory", exact: true })
+                    .isVisible())
+        );
+        await send("Explain random forest briefly.");
+        await idle();
+        const unrelated = await lastTurn();
+        check(
+            "unrelated random-forest question is answered independently without tools while ambient context is still transmitted",
+            /random forest|decision tree/i.test(unrelated.answer) &&
+                unrelated.tools === 0 &&
+                unrelated.user.includes(`\"datasetId\":\"${data[0].id}\"`)
+        );
+        await send(
+            `Tell me about the dataset at ${base}/dataset/${encodeURIComponent(
+                data[1].id
+            )}. Use this explicit reference, not the current catalogue page. Read metadata only; do not download files or modify anything. Identify its title and identifier.`
+        );
+        await idle();
+        const explicitDataset = await lastTurn();
+        check(
+            "explicit different dataset takes precedence over transmitted current-page context",
+            explicitDataset.user.includes(`\"datasetId\":\"${data[0].id}\"`) &&
+                (explicitDataset.answer.includes(data[1].id) ||
+                    explicitDataset.answer.includes(data[1].title))
         );
         await frame()
-            .getByText(/Current Magda page context/)
-            .first()
+            .locator('input[type="file"]')
+            .setInputFiles({
+                name: "ambient-reference.csv",
+                mimeType: "text/csv",
+                buffer: Buffer.from("value\n5\n7\n9\n")
+            });
+        await frame()
+            .locator('[title="ambient-reference.csv"]')
+            .filter({ hasText: "CSV" })
             .waitFor();
+        await send(
+            "Sum the value column in the attached ambient-reference.csv. Use that file, not the current catalogue record. Reply with the numeric sum and file name.",
+            true
+        );
         await idle();
+        const explicitFile = await lastTurn();
         check(
-            "next-turn context contains committed dataset, not previous route",
-            (await frame().locator("body").innerText()).includes(
-                `\"datasetId\":\"${data[0].id}\"`
+            "explicit uploaded CSV takes precedence over ambient dataset and native attachments still work",
+            /\b21\b/.test(explicitFile.answer) &&
+                explicitFile.answer.includes("ambient-reference.csv") &&
+                explicitFile.user.includes(`\"datasetId\":\"${data[0].id}\"`)
+        );
+        fs.writeFileSync(
+            path.join(output, "ambient-context-evidence.json"),
+            JSON.stringify(
+                { relevant, unrelated, explicitDataset, explicitFile },
+                null,
+                2
             )
         );
-        await frame()
-            .getByRole("link", { name: "Qualification search", exact: true })
-            .click();
+        await (await savedLink(frame(), "Qualification search")).click();
         await page.waitForURL(/\/search\?q=water\+quality/);
         check(
-            "search link navigates parent SPA",
-            (
-                await page.locator(".magda-agent-chat-context").innerText()
-            ).includes("water quality")
+            "search link navigates parent SPA with automatic context and no dedicated strip",
+            await noContextUi()
         );
+        const chartName = `chat-ux-preview-${Date.now()}.png`;
+        await send(
+            `Native preview qualification only. Create a small PNG line chart of synthetic values 5, 7 and 9 as ${chartName} in the current working directory. Do not read or modify catalogue data or existing analysis files. Reply with the native file Markdown link [Qualification chart](${chartName}).`
+        );
+        await idle();
+        // Native file previews render their own accessible activation control,
+        // unlike catalogue anchors. Do not force a web-link role onto that UI.
+        await frame().getByText("Qualification chart", { exact: true }).click();
+        const preview = frame().locator(
+            "[data-sidebar-right-panel][data-sidebar-right-open]"
+        );
+        await preview.waitFor();
+        await preview.locator("img").waitFor();
+        const previewNode = await page
+            .locator('iframe[title="Chat to Magda"]')
+            .elementHandle();
+        const previewImage = await preview.locator("img").getAttribute("src");
         await page
-            .getByRole("button", { name: "Clear page context", exact: true })
+            .getByRole("button", { name: "Full screen", exact: true })
+            .click();
+        await page
+            .getByRole("button", { name: "Exit full screen", exact: true })
             .click();
         check(
-            "page context can be cleared without submission",
-            (
-                await page.locator(".magda-agent-chat-context").innerText()
-            ).includes("No live page context")
+            "native PNG preview remains open across outer fullscreen changes with the same iframe",
+            (await previewNode.evaluate((el) => el.isConnected)) &&
+                (await preview.locator("img").getAttribute("src")) ===
+                    previewImage
         );
+        await screenshot("native-preview.png");
+        await frame()
+            .getByRole("button", {
+                name: "Collapse right sidebar",
+                exact: true
+            })
+            .click();
         await send(
             "Running-turn handoff qualification. Run a shell command sleeping for 30 seconds and printing CHAT_HANDOFF_OK. Do not access or modify catalogue data. After completion reply with the printed marker."
         );
@@ -334,9 +610,7 @@ function check(name, condition, detail) {
             .click();
         await page.waitForURL(/\/settings\/agent-workspace\?sessionId=/);
         const full = page.frameLocator('iframe[title="Agent Workspace"]');
-        await full
-            .getByRole("link", { name: "Qualification dataset", exact: true })
-            .waitFor();
+        await savedLink(full, "Qualification dataset");
         check(
             "handoff selects exact same session with saved history",
             new URL(page.url()).searchParams.get("sessionId") === session
@@ -353,9 +627,7 @@ function check(name, condition, detail) {
             true
         );
         const popupPromise = page.waitForEvent("popup");
-        await full
-            .getByRole("link", { name: "Qualification dataset", exact: true })
-            .click();
+        await (await savedLink(full, "Qualification dataset")).click();
         const popup = await popupPromise;
         await popup.waitForLoadState("domcontentloaded");
         check(
@@ -380,14 +652,31 @@ function check(name, condition, detail) {
         await page.screenshot({
             path: path.join(output, "workspace-handoff.png")
         });
+        // Native branding mark and text button intentionally share this action.
+        await full
+            .getByRole("button", { name: "New session", exact: true })
+            .last()
+            .click();
+        const fullMark = full.locator(".magda-dsh-hero-brand-mark");
+        await fullMark.waitFor();
+        const fullHeroTitle = full
+            .locator('[class*="_titleGroup"]')
+            .getByText("Agent Workspace", { exact: true });
+        await fullHeroTitle.waitFor();
+        check(
+            "ordinary Workspace retains its native Agent Workspace welcome without chatbot branding or live-context help",
+            (await fullHeroTitle.isVisible()) &&
+                (await full
+                    .getByText("Powered by Agent Workspace", { exact: true })
+                    .count()) === 0 &&
+                (await full.locator(".magda-dsh-hero-help").count()) === 0
+        );
         await page.goto(`${base}/home`);
         await page
             .getByRole("button", { name: "Chat to Magda", exact: true })
             .click();
         await editor().waitFor();
-        await frame()
-            .getByRole("link", { name: "Qualification dataset", exact: true })
-            .waitFor();
+        await savedLink(frame(), "Qualification dataset");
         check(
             "reopen preserves dedicated session and existing history",
             await page.evaluate(
@@ -413,15 +702,27 @@ function check(name, condition, detail) {
             return {
                 width: innerWidth,
                 iframe: rect('iframe[title="Chat to Magda"]'),
-                title: rect(".rs-drawer-title"),
-                toolbar: rect(".magda-agent-chat-toolbar")
+                close: rect(
+                    '.magda-agent-chat-drawer button[aria-label="Close"]'
+                ),
+                toolbar: rect(".magda-agent-chat-toolbar"),
+                buttons: [
+                    ...document.querySelectorAll(
+                        ".magda-agent-chat-toolbar button"
+                    )
+                ]
+                    .filter((b) => getComputedStyle(b).display !== "none")
+                    .map((b) => b.getBoundingClientRect().toJSON())
             };
         });
         check(
-            "mobile drawer is viewport width with a non-overlapping title and toolbar",
+            "mobile drawer keeps required toolbar actions and Close accessible without overlap",
             mobile.iframe.width === mobile.width &&
-                mobile.title.bottom <= mobile.toolbar.top &&
-                mobile.toolbar.right <= mobile.width
+                mobile.toolbar.right <= mobile.close.left &&
+                mobile.close.right <= mobile.width &&
+                mobile.buttons.every(
+                    (r) => r.left >= 0 && r.right <= mobile.close.left
+                )
         );
         check(
             "redundant mobile expand control is omitted",
@@ -430,6 +731,37 @@ function check(name, condition, detail) {
                 .isVisible())
         );
         await page.screenshot({ path: path.join(output, "mobile-drawer.png") });
+        await page.setViewportSize({ width: 320, height: 500 });
+        const narrow = await page.evaluate(() => {
+            const header = document.querySelector(
+                ".magda-agent-chat-drawer .rs-drawer-header"
+            );
+            const buttons = [...header.querySelectorAll("button")].filter(
+                (b) => getComputedStyle(b).display !== "none"
+            );
+            return buttons.every((b) => {
+                const r = b.getBoundingClientRect();
+                return (
+                    r.left >= 0 &&
+                    r.right <= innerWidth &&
+                    r.bottom <= innerHeight
+                );
+            });
+        });
+        check(
+            "very narrow short viewport wraps required controls without losing access or iframe state",
+            narrow &&
+                (await page
+                    .getByRole("button", {
+                        name: "Open in Agent Workspace",
+                        exact: true
+                    })
+                    .isVisible()) &&
+                (await page
+                    .getByRole("button", { name: "+ New Chat", exact: true })
+                    .isVisible()) &&
+                (await responsiveNode.evaluate((el) => el.isConnected))
+        );
         await page.setViewportSize({ width: 1440, height: 900 });
         check(
             "crossing mobile breakpoint preserves runtime node",
@@ -523,12 +855,7 @@ function check(name, condition, detail) {
             );
             await resumeLater.click();
             await editor().waitFor({ timeout: 120000 });
-            await frame()
-                .getByRole("link", {
-                    name: "Qualification dataset",
-                    exact: true
-                })
-                .waitFor();
+            await savedLink(frame(), "Qualification dataset");
             check(
                 "explicit later resume writes once and restores the same conversation",
                 writes.length === writesBeforeSuspension + 1 &&

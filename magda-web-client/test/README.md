@@ -6,7 +6,10 @@ integration test, not part of ordinary Jest. It uses an existing authorised test
 account and the deployment's configured model; model turns can incur charges.
 It makes no catalogue writes, creates no users/keys and does not reset or
 terminate the workspace. It creates native conversations in the account's one
-shared workspace, and runs a short shell sleep for continuity qualification.
+shared workspace, uploads a small synthetic CSV attachment, reads existing catalogue
+metadata, creates a uniquely named synthetic PNG chart for native preview continuity,
+and runs short shell sleeps for continuity qualification. It does not
+reset or overwrite existing workspace analysis files.
 
 Install Playwright in an isolated directory or provide an existing installation,
 and install/select its Chromium executable. Do not commit credentials, browser
@@ -23,8 +26,10 @@ MAGDA_BROWSER_EXECUTABLE=/path/to/chromium \
 node test/agent-chat.e2e.cjs
 ```
 
-The account needs `agentWorkspace/access`, normal model access, and at least one
-readable dataset in the existing search results for `water`. The optional
+The account needs `agentWorkspace/access`, normal model access, a readable dataset
+in the existing search results for `water`, and one other readable catalogue dataset
+(for current-page versus explicit-other-dataset checks). The runner falls back to a
+read-only unfiltered search for the second record; it never creates catalogue fixtures. The optional
 `MAGDA_PLAYWRIGHT_MODULE` and `MAGDA_BROWSER_EXECUTABLE` overrides can be omitted
 when Playwright and its default Chromium are installed normally. The script
 trusts the supplied test site's TLS certificate, permitting a self-signed local
@@ -51,12 +56,39 @@ to run it. Destructive lifecycle checks require a disposable test workspace.
 The script exercises real native prompt submission, Markdown catalogue links,
 active-turn iframe/draft continuity across repeated outer fullscreen toggles,
 resize and committed SPA navigation/Back/Forward, no toggle-triggered lifecycle
-writes, active-close warning, per-turn context, search links and context clear,
-same-session handoff, safe separate-tab activation of the same saved link
-in ordinary Workspace, mobile toolbar layout, and active close/reopen with
-explicit disconnect and idle-close focus restoration. It writes a bounded results report and screenshots to
-the output directory. Failures are fatal; it does not turn an unavailable model
-or missing dataset into a pass.
+writes, active-close warning, automatic per-turn context and search links without a
+permanent banner or manual clear action, same-session handoff, safe separate-tab
+activation of a saved link in ordinary Workspace, compact accessible desktop/mobile
+controls (including 320px wrapping), and active close/reopen with explicit disconnect
+and idle-close focus restoration. A native PNG preview stays open across outer
+fullscreen changes without a new iframe or image source. It checks native blank lite branding and blank full
+Workspace branding, and that active conversations keep native title/tabs. Representative
+model turns cover deictic dataset reference, an unrelated random-forest question with
+no tools, an explicit different dataset, and an explicitly uploaded CSV. Ignored ambient
+context is still admitted in the native turn; this is not a transmission opt-out.
+
+The output includes loading (when an opening lifecycle panel is shown), welcome,
+active-conversation, mobile and handoff screenshots, a bounded results report and
+private representative-turn evidence. Keep them out of source control. A READY initial
+workspace can skip the loading screen; use a naturally suspended test workspace or
+controlled non-mutating presentation fixture to capture it, not destructive cleanup.
+Model-behaviour checks are representative guidance qualification, not proof that an
+LLM can never mishandle context; authorization and prompt/data separation remain the
+technical boundaries. Failures are fatal; an unavailable model or missing dataset is
+not turned into a pass.
+
+## Controlled lifecycle presentation and accessibility
+
+Run [agent-chat-presentation.e2e.cjs](<./agent-chat-presentation.e2e.cjs>) with the
+same environment variables for separate **controlled API-fixture** qualification.
+It uses the real deployed React/RSuite UI, but intercepts every lifecycle request,
+never forwards a mutation, never returns READY, blocks runtime access and submits
+no prompts. It covers checking/start/resume/bootstrap, suspension/deletion, paused
+and absent explicit recovery, errors and uncertain outcomes, secondary diagnostics,
+compact dialog naming/controls, Tab boundaries, close/focus return and short/narrow
+scrollable layouts. Its screenshots and counted requests are presentation evidence,
+not proof of real provisioning, backend idle policy or inference behavior. Keep its
+output directory separate from the real native runner's evidence.
 
 Also manually qualify native right-sidebar image/chart, spreadsheet and document
 previews, tab switching, narrow preview-only mode, native preview fullscreen,

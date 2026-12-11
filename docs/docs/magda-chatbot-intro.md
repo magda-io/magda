@@ -2,6 +2,8 @@
 
 > **Mode matters:** this page describes the **legacy browser-local WebGPU/WebLLM implementation**, introduced in v5 and still the default when Chat to Magda is enabled. MAGDA v8 on `next` also offers an **opt-in Agent Workspace-backed implementation**, with server-side/model-provider processing, signed-in workspace/model permissions and compute/inference cost implications. See [Chat to Magda deployment and operations](<./agent-workspace-deployment/chat-to-magda.md>) for the settings, privacy, shared sessions, context/link behavior and rollback. The browser-local claims and requirements below apply only to legacy mode.
 
+In the opt-in agent mode only, minimal validated current-page identifiers, canonical URL and supported public search terms may automatically accompany **each submitted turn** to the configured server-side model, even if the model ignores them as irrelevant. This initial agent release has no manual context opt-out; welcome/help and the [agent privacy guidance](<./agent-workspace-deployment/chat-to-magda.md#privacy-processing-and-cost>) provide disclosure instead of a permanent context banner. A page with no applicable context supplies none rather than retaining an earlier page. Opening or navigating alone does not invoke the model, and ordinary Settings Workspace never receives or accepts automatic live page context. These agent-mode rules do **not** remove or alter legacy WebGPU features described below.
+
 As part of the **Magda v5.0.0** release, we are introducing a new chatbot feature that transforms how users interact with datasets. This feature enables users to access and analyze data through a **Large Language Model (LLM)-powered chat interface**, enhancing data discoverability and usability.
 
 ## Main Functionality

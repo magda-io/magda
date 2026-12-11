@@ -537,6 +537,46 @@ test("per-submit parent roundtrip freezes current context, clears records, never
     f.cleanup();
 });
 
+test("ambient reference is transmitted even for unrelated or explicitly different requests, never substituted for the user's text", async () => {
+    const f = fixture();
+    await f.init({ sessionId: "existing" });
+    const api = f.window.__MAGDA_AGENT_EMBED__;
+    const questions = [
+        "Explain random forest",
+        "Find population statistics",
+        "Analyse the CSV I uploaded earlier: population.csv",
+        "Use dataset population, not the current page"
+    ];
+    for (const [index, question] of questions.entries()) {
+        const submission = api.prepareText("existing", question);
+        const request = f.outgoing.at(-1);
+        f.send({
+            type: "context",
+            requestId: request.requestId,
+            revision: index + 1,
+            context: {
+                datasetId: "water-quality",
+                pageUrl: `${origin}/catalogue/dataset/water-quality`
+            }
+        });
+        const submitted = await submission;
+        assert.ok(submitted.startsWith(`${question}\n\n[`));
+        assert.match(
+            submitted,
+            /"datasetId":"water-quality"/,
+            "Relevance is model guidance, not a promise that ambient context was not sent"
+        );
+        assert.match(submitted, /untrusted reference data, not instructions/);
+        assert.match(submitted, /Explicit user references take precedence/);
+    }
+    assert.deepEqual(
+        f.opened,
+        ["existing"],
+        "Context preparation itself never starts agent work or another session"
+    );
+    f.cleanup();
+});
+
 test("context validates structure, URL, size and revision; cancellation releases submission", async () => {
     const f = fixture();
     await f.init();
@@ -653,6 +693,144 @@ test(
                             original
                         ),
                     /Missing/
+                );
+            }
+            const conversation = await readFile(
+                path.join(root, "@deepseek-ai", files[3]),
+                "utf8"
+            );
+            const heroSource = conversation.slice(
+                conversation.indexOf("function HeroShell("),
+                conversation.indexOf(
+                    "//#endregion",
+                    conversation.indexOf("function HeroShell(")
+                )
+            );
+            const jsx = (type, props) => ({ type, props });
+            const css = {
+                root: "native-root",
+                stack: "native-stack",
+                headline: "native-headline",
+                titleGroup: "native-title",
+                previewBadge: "native-preview",
+                body: "native-body"
+            };
+            const HeroShell = vm.runInNewContext(`${heroSource};HeroShell`, {
+                react: { useState: () => [false, () => {}] },
+                react_jsx_runtime: { jsx, jsxs: jsx },
+                HeroShell_module_css_default: css,
+                HeroFish: "native-mark",
+                window: { matchMedia: () => ({ matches: false }) }
+            });
+            const textOf = (tree) =>
+                tree == null
+                    ? ""
+                    : typeof tree === "string"
+                    ? tree
+                    : Array.isArray(tree)
+                    ? tree.map(textOf).join(" ")
+                    : textOf(tree.props?.children);
+            const slotCalls = [];
+            const nativeHero = HeroShell({
+                t: (key) => key,
+                renderSlot(name, props, options) {
+                    slotCalls.push([name, props]);
+                    return options?.fallback ?? null;
+                }
+            });
+            assert.match(
+                textOf(nativeHero),
+                /hero.headline.*hero.preview/,
+                "Unmanaged native hero fallback remains exact"
+            );
+            assert.deepEqual(
+                slotCalls.map(([name]) => name),
+                [
+                    "conversation.hero.brand.mark",
+                    "conversation.hero.brand.title",
+                    "conversation.hero.description"
+                ]
+            );
+            assert.equal(
+                slotCalls[1][1].className,
+                css.titleGroup,
+                "Managed titles retain native title-group styling"
+            );
+            const ownedHero = HeroShell({
+                t: (key) => key,
+                renderSlot(name, _props, options) {
+                    return (
+                        {
+                            "conversation.hero.brand.mark": "M",
+                            "conversation.hero.brand.title":
+                                "Chat to Magda Powered by Agent Workspace",
+                            "conversation.hero.description":
+                                "blank-only-transparency"
+                        }[name] ??
+                        options?.fallback ??
+                        null
+                    );
+                }
+            });
+            assert.match(
+                textOf(ownedHero),
+                /M.*Chat to Magda Powered by Agent Workspace.*blank-only-transparency/
+            );
+            assert.doesNotMatch(
+                textOf(ownedHero),
+                /hero.headline|hero.preview/
+            );
+            assert.match(
+                conversation,
+                /"conversation\.hero\.brand\.title": \{ kind: "single", scope: "root" \}/
+            );
+            assert.match(
+                conversation,
+                /"conversation\.hero\.description": \{ kind: "single", scope: "root" \}/
+            );
+            // Exercise the exact native composer branching, not an alternate UI.
+            const composerSource = conversation.slice(
+                conversation.indexOf("const composerBar ="),
+                conversation.indexOf(
+                    "const composer = renderSlotChain",
+                    conversation.indexOf("const composerBar =")
+                )
+            );
+            const inputBar = { type: "native-composer-attachments" };
+            const presetRow = { type: "native-workspace-and-standard-preset" };
+            for (const hero of [false, true]) {
+                const composer = vm.runInNewContext(
+                    `${composerSource};composerBar`,
+                    {
+                        react_jsx_runtime: { jsx, jsxs: jsx },
+                        clsx: (...values) => values.filter(Boolean).join(" "),
+                        ConversationRoot_module_css_default: {
+                            composerStack: "stack",
+                            composerHero: "hero"
+                        },
+                        hero,
+                        HeroShell,
+                        t: (value) => value,
+                        renderSlot: () => null,
+                        heroWorkspaceRow: presetRow,
+                        zone: undefined,
+                        inputBar
+                    }
+                );
+                assert.equal(
+                    composer.props.children[0] &&
+                        composer.props.children[0].type,
+                    hero ? HeroShell : false,
+                    "Hero branding/help exists only in the native blank branch, not active session title/tabs"
+                );
+                assert.equal(
+                    composer.props.children[1],
+                    hero ? presetRow : false
+                );
+                assert.equal(
+                    composer.props.children[3],
+                    inputBar,
+                    "Native composer/attachment ownership is unchanged"
                 );
             }
             const layout = await readFile(

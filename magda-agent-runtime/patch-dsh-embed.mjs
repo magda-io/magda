@@ -69,6 +69,20 @@ const patches = [
             [
                 "async sendSession(session, text, attachmentIds, mode, signal) {",
                 `async sendSession(session, text, attachmentIds, mode, signal) {\n\t\t\t\tif (${lite}) {\n\t\t\t\t\tif (!window.__MAGDA_AGENT_EMBED__) throw new Error("Magda chat bridge is not ready");\n\t\t\t\t\ttext = await window.__MAGDA_AGENT_EMBED__.prepareText(session.sessionId, text, signal);\n\t\t\t\t}`
+            ],
+            // Optional native HeroShell slots: the surrounding hero, preset and
+            // composer remain native, and absent owners get the exact old tree.
+            [
+                '(0, react_jsx_runtime.jsxs)("span", {\n\t\t\t\t\t\t\tclassName: HeroShell_module_css_default.titleGroup,\n\t\t\t\t\t\t\tchildren: [(0, react_jsx_runtime.jsx)("span", { children: t("hero.headline") }), (0, react_jsx_runtime.jsx)("span", {\n\t\t\t\t\t\t\t\tclassName: HeroShell_module_css_default.previewBadge,\n\t\t\t\t\t\t\t\tchildren: t("hero.preview")\n\t\t\t\t\t\t\t})]\n\t\t\t\t\t\t})',
+                'renderSlot("conversation.hero.brand.title", { className: HeroShell_module_css_default.titleGroup }, { fallback: (0, react_jsx_runtime.jsxs)("span", {\n\t\t\t\t\t\t\tclassName: HeroShell_module_css_default.titleGroup,\n\t\t\t\t\t\t\tchildren: [(0, react_jsx_runtime.jsx)("span", { children: t("hero.headline") }), (0, react_jsx_runtime.jsx)("span", {\n\t\t\t\t\t\t\t\tclassName: HeroShell_module_css_default.previewBadge,\n\t\t\t\t\t\t\t\tchildren: t("hero.preview")\n\t\t\t\t\t\t\t})]\n\t\t\t\t\t\t}) })'
+            ],
+            [
+                '}), (0, react_jsx_runtime.jsx)("div", { className: HeroShell_module_css_default.body })]',
+                '}), renderSlot("conversation.hero.description", {}), (0, react_jsx_runtime.jsx)("div", { className: HeroShell_module_css_default.body })]'
+            ],
+            [
+                '"conversation.hero.workspace": {\n\t\t\t\t\t\tkind: "single",',
+                '"conversation.hero.brand.title": { kind: "single", scope: "root" },\n\t\t\t\t\t"conversation.hero.description": { kind: "single", scope: "root" },\n\t\t\t\t\t"conversation.hero.workspace": {\n\t\t\t\t\t\tkind: "single",'
             ]
         ]
     ],

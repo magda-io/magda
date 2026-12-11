@@ -24,15 +24,36 @@ jest.mock(
         <button {...props}>{children}</button>
     )
 );
-jest.mock("rsuite/Loader", () => ({ content }: any) => <div>{content}</div>);
+jest.mock("rsuite/Loader", () => ({ content }: any) => (
+    <div data-testid="loader">{content}</div>
+));
+jest.mock("rsuite/IconButton", () => ({ icon, appearance, ...props }: any) => (
+    <button {...props}>{icon}</button>
+));
+jest.mock("rsuite/Whisper", () => ({ children }: any) => children);
+jest.mock("rsuite/Tooltip", () => ({ children }: any) => (
+    <span>{children}</span>
+));
 jest.mock("rsuite/Message", () => ({ children, ...props }: any) => (
     <div {...props}>{children}</div>
 ));
 jest.mock("rsuite/Drawer", () => {
     const Part = ({ children }: any) => <div>{children}</div>;
-    const Drawer: any = ({ open, children, onClose, className, size }: any) =>
+    const Drawer: any = ({
+        open,
+        children,
+        onClose,
+        className,
+        size,
+        "aria-labelledby": labelledBy
+    }: any) =>
         open ? (
-            <section className={className} data-size={size}>
+            <section
+                role="dialog"
+                aria-labelledby={labelledBy}
+                className={className}
+                data-size={size}
+            >
                 <button onClick={onClose}>Drawer close</button>
                 {children}
             </section>
@@ -188,7 +209,7 @@ describe("Agent Chat drawer lifecycle and continuity", () => {
             expect.any(Function),
             2000
         );
-        expect(container.textContent).toContain("Allocating");
+        expect(container.textContent).toContain("Preparing your assistant…");
     });
 
     it("automatically resumes on initial opening and mounts the remembered conversation without inference", async () => {
@@ -498,7 +519,122 @@ describe("Agent Chat drawer lifecycle and continuity", () => {
         expect(frame()).toBe(original);
     });
 
-    it("gets next-turn context from committed router state and clear state without remounting", async () => {
+    it("keeps a named titleless dialog with exactly three accessible toolbar actions", async () => {
+        render();
+        await flush();
+        const dialog = container.querySelector('[role="dialog"]')!;
+        const label = document.getElementById(
+            dialog.getAttribute("aria-labelledby")!
+        );
+        expect(label?.textContent).toBe("Chat to Magda");
+        expect(label?.className).toBe("magda-agent-chat-dialog-label");
+        expect(container.querySelector(".rs-drawer-title")).toBeNull();
+        expect(
+            container.querySelectorAll(".magda-agent-chat-toolbar button")
+        ).toHaveLength(3);
+        expect(button("Open in Agent Workspace").disabled).toBe(true);
+        expect(button("+ New Chat").disabled).toBe(true);
+        expect(button("Full screen").getAttribute("title")).toBe("Full screen");
+        const original = frame();
+        click("Full screen");
+        expect(button("Exit full screen").getAttribute("aria-pressed")).toBe(
+            "true"
+        );
+        expect(frame()).toBe(original);
+    });
+
+    it("wraps host focus boundaries without entering native iframe controls or remounting", async () => {
+        render();
+        await flush();
+        const original = frame();
+        jest.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([
+            {}
+        ] as any);
+        const start = container.querySelector<HTMLElement>(
+            '[data-chat-focus-boundary="start"]'
+        )!;
+        const end = container.querySelector<HTMLElement>(
+            '[data-chat-focus-boundary="end"]'
+        )!;
+        act(() => end.focus());
+        expect(document.activeElement).toBe(button("Drawer close"));
+        act(() => start.focus());
+        expect(document.activeElement).toBe(original);
+        handshake();
+        event({ type: "session", sessionId: "chat-one", busy: true });
+        click("Drawer close");
+        expect(start.tabIndex).toBe(-1);
+        expect(end.tabIndex).toBe(-1);
+        click("Continue viewing");
+        expect(start.tabIndex).toBe(0);
+        expect(end.tabIndex).toBe(0);
+        expect(frame()).toBe(original);
+        expect(mocked.startAgentWorkspace).not.toHaveBeenCalled();
+        expect(mocked.resumeAgentWorkspace).not.toHaveBeenCalled();
+    });
+
+    it("preserves the READY iframe on transient status errors and shows an inline warning", async () => {
+        render();
+        await flush();
+        const original = frame();
+        mocked.getAgentWorkspaceStatus.mockRejectedValueOnce(
+            new Error("Temporary status network error")
+        );
+        const poll = mocked.startAgentWorkspaceStatusPolling.mock.calls[0][0];
+        await act(async () => poll());
+        expect(frame()).toBe(original);
+        expect(
+            container.querySelector(".magda-agent-chat-lifecycle")
+        ).toBeNull();
+        expect(container.querySelector('[role="alert"]')?.textContent).toBe(
+            "Temporary status network error"
+        );
+        expect(mocked.startAgentWorkspace).not.toHaveBeenCalled();
+        expect(mocked.resumeAgentWorkspace).not.toHaveBeenCalled();
+    });
+
+    it("snapshots a fast committed navigation before the next parent render without retaining a previous distribution", async () => {
+        render();
+        await flush();
+        const post = handshake();
+        event({ type: "session", sessionId: "chat-one", busy: false });
+        act(() => {
+            history.push("/dataset/new/distribution/file?secret=private");
+            event({
+                type: "request-context",
+                requestId: "fast-1",
+                sessionId: "chat-one"
+            });
+        });
+        expect(
+            post.mock.calls.find(
+                ([data]) =>
+                    data.type === "context" && data.requestId === "fast-1"
+            )?.[0].context
+        ).toEqual({
+            datasetId: "new",
+            distributionId: "file",
+            pageUrl: "http://localhost/catalogue/dataset/new/distribution/file"
+        });
+        act(() => {
+            history.push("/home");
+            event({
+                type: "request-context",
+                requestId: "fast-2",
+                sessionId: "chat-one"
+            });
+        });
+        expect(
+            post.mock.calls.find(
+                ([data]) =>
+                    data.type === "context" && data.requestId === "fast-2"
+            )?.[0].context
+        ).toBeNull();
+        expect(mocked.startAgentWorkspace).not.toHaveBeenCalled();
+        expect(mocked.resumeAgentWorkspace).not.toHaveBeenCalled();
+    });
+
+    it("supplies automatic committed context and clears previous records on inapplicable pages without any context UI", async () => {
         render();
         await flush();
         const original = frame();
@@ -520,7 +656,12 @@ describe("Agent Chat drawer lifecycle and continuity", () => {
             }),
             window.location.origin
         );
-        click("Clear page context");
+        expect(container.querySelector(".magda-agent-chat-context")).toBeNull();
+        expect(button("Clear page context")).toBeUndefined();
+        expect(container.textContent).not.toContain(
+            "No live page context shared"
+        );
+        act(() => history.push("/home"));
         event({
             type: "request-context",
             requestId: "turn-2",
