@@ -55,6 +55,23 @@ injected text. This is the same class of risk as untrusted catalogue metadata th
 reads. Search terms can also be sensitive; allowlisting the parameter does not classify
 its content.
 
+**Why the search text is sent anyway.** Without it, the agent cannot tell what "these
+results" are and has to ask the user to repeat the search. With it, the agent can:
+
+- answer questions about the visible results ("Which of these results suit a time-series
+  analysis?", "Summarise these results", "Why isn't the 2023 report here?") by running the
+  same search with authorised tools;
+- refine the search ("Only the Queensland ones", "Narrow this to 2024") and return a new
+  `/search?q=…` link;
+- continue after the user opens a search link the agent itself suggested, which is how
+  the agent hands broad result sets back to the catalogue UI.
+
+Only the `q` text is sent: no filters, result lists or other parameters, at most 1000
+characters, and only with a message the user chose to send from that page. The page shows
+the same text in the search box, so the user can see what will be sent. Deployments that
+do not accept the residual risk can't currently turn this off; that would need a separate
+option.
+
 No applicable page means no snapshot of a previous record: leaving a page adds a "no
 page" snapshot once. Opening or navigating alone never submits a prompt or invokes the
 model. Ordinary Settings Workspace never registers the page-context preparer; after a
