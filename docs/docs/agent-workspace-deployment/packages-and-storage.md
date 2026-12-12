@@ -76,10 +76,14 @@ capacity before admitting users. To retain an existing Workspace while enlarging
 it, the selected StorageClass must set
 `allowVolumeExpansion: true`; follow that CSI driver's documented PVC expansion
 and filesystem-resize procedure and verify the result inside the Sandbox.
-Otherwise publish durable outputs and reset/terminate the Workspace so its
-replacement receives the new size. Reset, termination and logout delete the PVC,
-including every environment and cache; suspend/resume and Pod replacement retain
-it.
+Otherwise ask the agent to save important outputs as datasets in Magda through
+existing authorised catalogue creation/publication and file-upload operations, with
+user confirmation and appropriate access settings (not necessarily public sharing),
+then reset/terminate the Workspace so its replacement receives the new size. Another
+local workspace file does not survive that cleanup; general workspace-file downloads
+are not implemented yet ([#4062](https://github.com/magda-io/magda/issues/4062)).
+Reset, termination and logout delete the PVC, including every environment and cache;
+suspend/resume and Pod replacement retain it.
 
 ### Python interpreters on demand
 

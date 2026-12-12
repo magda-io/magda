@@ -3,6 +3,7 @@
   "version": "7.1.0",
   "description": "MAGDA deployment configuration.",
   "scripts": {
+    "test:chatbot-config": "node --test test/chatbot-config.test.mjs",
     "create-connector-configmap": "kubectl delete configmap connector-config --ignore-not-found && kubectl create configmap connector-config --from-file ./connector-config/",
     "generate-connector-jobs": "generate-connector-jobs",
     "generate-connector-jobs-local": "generate-connector-jobs --in ./connector-config --out ./kubernetes/generated/local --local",

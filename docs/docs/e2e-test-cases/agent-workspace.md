@@ -187,6 +187,72 @@ continues to use the **direct magda-core** values shape and is not a
    next requests use it. The unclaimed warm Sandbox must have been replaced
    as soon as the SandboxTemplate changed.
 
+## Chat to Magda opening-intent checks
+
+For deployments selecting agent-backed Chat to Magda, qualify the matching web client
+and runtime using the [browser runner instructions](<../../../magda-web-client/test/README.md>)
+and the [one-time opening policy](<../agent-workspace-deployment/chat-to-magda.md#one-time-opening-preparation-not-automatic-keepalive>).
+Use an authorised disposable test account/workspace for destructive cases, or controlled
+lifecycle responses for unsafe/error races; never reset an existing user's analysis files
+merely to create a test state. Record lifecycle status and mutation counts separately,
+plus the claim/PVC/key identity, session identity and inference activity.
+
+| Scenario | Expected result |
+| --- | --- |
+| Visit a supported catalogue page; display but do not activate the launcher | No workspace status/provisioning request, start/resume mutation or model inference. |
+| Open with initial `READY` | Reuse immediately, consume opening intent and restore the dedicated chat; zero lifecycle writes and no extra claim/PVC/key. |
+| Open with initial `ABSENT` or `SUSPENDED` | Start/resume exactly once from the launcher click, without a second Start/Resume click; show accessible progress, lifecycle details, close control and model/skill-sync notices. Opening alone must not submit a prompt or start inference. |
+| Open while already `ALLOCATING`, `BOOTSTRAPPING` or `RESUMING` | Consume the opening intent and observe progress; do not duplicate the existing operation. A later suspension/absence cannot reuse that intent. |
+| Open with initial `SUSPENDING` | Wait for confirmed `SUSPENDED`, then resume exactly once only while that same opening intent remains valid. If it becomes deleting, failed, denied or otherwise unsafe, invalidate it instead. |
+| Open during `DELETING`, then observe `ABSENT` | No automatic recreation; the old opening intent is invalidated. Offer explicit Start only when authorised and allowed. |
+| Initial status request or start/resume mutation fails; observe `FAILED`, `DEGRADED`, denied/revoked access or logout | Show meaningful error/access/recovery state and clear pending preparation. No automatic retry, resume/recreation loop or fallback inference mode. A user-activated recovery reconciles uncertain status before requesting one new attempt. |
+| After initial preparation, idle-suspend the workspace while the drawer remains open, including hidden-tab return | Explain suspension and show **Resume conversation**. Polling/visibility must not wake it; explicit Resume restores the remembered chat when still valid. Later `ABSENT` likewise requires explicit Start. |
+| Repeat launcher clicks while open, rerender/replay effects, poll, navigate supported pages, resize, toggle fullscreen or reconnect the iframe | None creates a new opening intent or lifecycle mutation. The current iframe/session remains stable where applicable. |
+| Close/unmount, hand off, navigate to an unsupported route, change identity, revoke access or begin destructive cleanup while status is pending | Invalidate preparation; late responses cannot dispatch a new write or reconnect the closed drawer. Closing after a mutation was already dispatched need not cancel it and must not send destructive compensation. |
+| Genuinely close, then click the eligible launcher again | Create a fresh opening intent; automatically prepare once if needed and reopen the selected conversation when it still exists. Stale/removed sessions use explicit recovery, never an unrelated silent fallback. |
+| Open ordinary Settings Workspace or select legacy WebGPU mode | Settings keeps its manual Start/Resume behavior (including step 3 above). Legacy browser requirements, local inference and existing controls stay unchanged. |
+
+Also check that progress/optional first-use help introduces the four agreed features:
+context-aware assistance, shared workspace, automatic idle pause with explicit later
+resumption, and temporary retention/sign-out cleanup. Precise remote/self-hosted model processing, applicable
+provider/resource charges and per-turn transmission remain documented, not repeated as
+normal welcome/loading warnings; existing actionable access/diagnostic notices remain.
+No keepalive/inactivity, foreground activity, disconnect-grace, authorization, model-policy,
+resource-allocation or Helm change is part of this opening policy. Native lite branding
+and context guidance are scoped client presentation/extensions, not new lifecycle policy. Continue the
+existing active-task continuity, preview, close/reopen, same-session handoff, context and
+catalogue-link qualification; the new automatic initial preparation is not proof of those
+properties or permission to retry later lifecycle transitions automatically.
+
+## Chat to Magda presentation and ambient-context checks
+
+Qualify these UX refinements against the matching web client and pinned native runtime;
+keep all opening-intent cases above and existing session/iframe continuity checks. Use
+non-sensitive authorized records and submitted-turn fixtures when observing model-bound
+payloads. Record the actual provider request/context separately from whether the model
+uses that context; an answer that ignores the page does not prove it was not transmitted.
+
+| Scenario | Expected result |
+| --- | --- |
+| Separate chatbot routing and stable agent ownership | Legacy ChatBoxRoutes retains its original Switch/Route definitions, exact flags, case handling and broad prefixes. Agent visibility uses its own agentChatbotRoutes path list with explicit read-only/detail-view restrictions, independent of legacy routing and catalogue context/link validation. Normal/plugin footer and error content together still produce exactly one agent host, iframe and opening intent; route changes, Back/Forward and responsive/footer-prop changes preserve that instance. Legacy footer/error placement stays unchanged. |
+| Dataset/distribution base URL redirects to its read-only `/details` view | With the drawer closed, the launcher remains visible after the real router redirect. Opening prepares only once; detail-route SPA navigation keeps the same iframe/session/draft and does not rearm preparation. Submission-time context has validated record IDs and the existing canonical base URL, not `/details`, private parameters or stale distribution context. Raw untrusted `/details` links are not newly accepted. |
+| Historical dataset/distribution view with explicit `version` parameter | The launcher is still available, but ambient record context is null because the bounded schema does not represent historical versions. Do not silently describe a historical view as the current record or forward its version/private query fields. |
+| Normal 680px desktop drawer | No separate visible drawer-title row; Open in Agent Workspace, + New Chat, Full screen/Exit full screen and close fit a compact header. Actual dialog accessible name remains Chat to Magda; keyboard focus trapping, close and return to launcher work. |
+| Narrow/mobile header, short viewport and repeated fullscreen/resize | Adapt/wrap controls without losing required actions or overlapping close; redundant expand can be omitted when already viewport-width. Keep native iframe node/source/session/draft/preview and disabled/pending/session-availability conditions unchanged. |
+| New blank lite conversation, before interacting with help | Existing Magda M mark, Chat to Magda heading and Powered by Magda Agent Workspace subtitle. About Magda Agent Workspace is collapsed by default; every explanatory paragraph is inside it, with no standalone context, provider/cost warning or technical preamble outside. Native Standard mode selection, composer, attachments and right preview remain usable. Once the conversation begins, native session title and Chat/Trajectory remain; ordinary Workspace keeps its Agent Workspace welcome/navigation and labels at every width. |
+| Expand/collapse About Magda Agent Workspace with pointer and keyboard | The named summary is keyboard-reachable; Enter/Space expands and collapses the native disclosure. Expanded help shows the four agreed explanations: context-aware assistance, shared workspace, automatic pause/resume and temporary workspace/sign-out cleanup. The temporary-workspace copy is exactly: “Signing out removes your workspace, including its conversations and local files. Ask the agent to save important results as datasets in Magda before signing out.” No new session, iframe remount, lifecycle mutation or prompt is triggered. |
+| Expanded welcome help at narrow/short sizes, including 320×420 | Copy reflows and scrolls without horizontal clipping, trapped content or loss of composer/required controls. Closing and reopening help remains keyboard-operable, with visible focus; the same native iframe/session/draft/preview remains in place. Saving important results means asking the agent to use existing authorised catalogue dataset creation/publication and file-upload operations, with user confirmation and chosen access settings—not another local file or necessarily public sharing. Do not imply that general workspace-file downloads are implemented ([#4062](https://github.com/magda-io/magda/issues/4062)). |
+| Initial check/start/ALLOCATING/BOOTSTRAPPING and resume/RESUMING | One centered concise primary status heading with the existing RSuite indeterminate Loader in Magda blue only while activity is genuine, short secondary description, no duplicate Loader/heading announcement, fabricated percentage or ETA. Resume says “Restoring your saved conversations and files.” Toolbar availability/close remain correct; no redundant initial Start/Resume click. Paused/failed or unconfirmed-error states must not retain a false progress spinner. |
+| SUSPENDING and DELETING | State-accurate pausing/removing explanation, not “preparing”; do not imply automatic recreation. Preserve the initial-SUSPENDING exception only while its original opening intent remains valid. |
+| Later SUSPENDED/ABSENT and failed preparation | Pause/error icon, accurate heading and explicit appropriate Resume conversation/Start or Check status/Retry. Resume conversation invokes the same existing resume action, only in lite mode; ordinary Settings labels/controls remain unchanged. Keep sanitized useful diagnostic Messages and model/skill warnings. Secondary About Magda Agent Workspace information uses the agreed feature/lifecycle copy, including sign-out cleanup, not repetitive provider/cost/transmission warnings; actions remain reachable on short screens. No automatic mutation/retry/keepalive. |
+| Transient status error with an otherwise usable READY iframe | Retain the live iframe and appropriate inline warning; do not disconnect/remount only to show a new preparation screen. Existing access-revocation/lifecycle exits remain authoritative. |
+| Active chat layout and everyday help | No permanent context banner, indicator, badge, toggle or manual opt-out. Optional welcome help is feature-oriented and collapsed by default; normal loading/welcome UI does not repeat infrastructure/provider/cost/transmission warnings. The compact one-row toolbar and active native conversation remain unchanged. |
+| User/deployment/security/privacy documentation | Preserve the precise technical facts: configured model processing may be remote or self-hosted and need not stay inside Magda; provider/resource charges apply according to policy; minimal validated IDs, canonical URL and allowlisted q may accompany each applicable submitted turn even if ignored; search terms can themselves be sensitive; there is no context opt-out or only-relevant transmission guarantee. Retention/sign-out cleanup and asking the agent to save important results as Magda datasets through existing authorised and confirmed catalogue/file-upload operations remain clear, with appropriate access settings rather than necessarily public sharing. General workspace-file download remains an unimplemented follow-up, not a new capability in this copy change; valid catalogue distribution and skill ZIP downloads remain distinct. Do not claim these technical disclosures are permanently displayed in loading/welcome UI. |
+| Submit “Tell me more about this dataset”, “Plot this file” or “Find similar datasets” on an appropriate page | Take the authoritative committed-route snapshot atomically for that turn. Use current validated IDs/query with authorized tools; naturally identify the record/file/search used, clarify ambiguity or report unavailable records rather than guess. No credentials, raw HTML/record bodies, whole datasets, unrelated private parameters or access bypass. |
+| Ask “Explain random forest” while viewing a water-quality dataset, request population statistics, or explicitly reference an uploaded CSV/different dataset/URL | The model follows the independent question or explicit reference, not an assumed current-page task. The applicable minimal page snapshot may still accompany each submission even if ignored; ignoring it is not a non-transmission or consent boundary. |
+| Navigate/back/forward, quickly submit, or reach a page without applicable context | Opening/navigation alone creates no prompt, inference or analysis task. Next submission uses only current applicable context; no previous dataset/distribution is retained as live context when absent. An in-flight turn retains its original immutable snapshot. |
+| Handoff/reopen, concurrent tabs, full-screen ordinary Settings Workspace and legacy mode | Ordinary Workspace never registers/accepts the live context bridge or injects future ambient context; history/files/explicit references remain usable. Reopened lite chat uses its current page without changing another view or in-flight turn. Existing link activation policy, manual Settings lifecycle and legacy WebGPU features stay unchanged. |
+
 ## On-demand Python dependency checks
 
 Run this qualification in an actual claimed Agent Sandbox with the chart defaults

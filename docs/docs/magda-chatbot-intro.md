@@ -1,5 +1,9 @@
 ## Overview
 
+> **Mode matters:** this page describes the **legacy browser-local WebGPU/WebLLM implementation**, introduced in v5 and still the default when Chat to Magda is enabled. MAGDA v8 on `next` also offers an **opt-in Agent Workspace-backed implementation**, with server-side/model-provider processing, signed-in workspace/model permissions and compute/inference cost implications. See [Chat to Magda deployment and operations](<./agent-workspace-deployment/chat-to-magda.md>) for the settings, privacy, shared sessions, context/link behavior and rollback. The browser-local claims and requirements below apply only to legacy mode.
+
+In the opt-in agent mode only, minimal validated current-page identifiers, canonical URL and supported search terms may automatically accompany **each submitted turn** to the configured server-side model, even if the model ignores them as irrelevant. The configured model may be remote or self-hosted; processing need not stay inside Magda, and provider inference/resource charges and retention policies apply. Allowlisted search terms can themselves be sensitive. This initial agent release has no manual context opt-out. Optional **About Magda Agent Workspace** welcome help describes context awareness as a feature and is collapsed by default; the [agent privacy guidance](<./agent-workspace-deployment/chat-to-magda.md#privacy-processing-and-cost>) retains the precise processing/cost explanation rather than a permanently visible welcome/loading warning or context banner. Signing out removes the temporary workspace's local conversations/files; ask the agent to save important results as datasets in Magda first, using existing authorised catalogue creation/publication and file-upload operations with your confirmation and appropriate access settings, not necessarily public sharing. General workspace-file downloads are not implemented yet ([#4062](https://github.com/magda-io/magda/issues/4062)); creating another local file does not preserve it. A page with no applicable context supplies none rather than retaining an earlier page. Opening or navigating alone does not invoke the model, and ordinary Settings Workspace never receives or accepts automatic live page context. These agent-mode rules do **not** remove or alter legacy WebGPU features described below.
+
 As part of the **Magda v5.0.0** release, we are introducing a new chatbot feature that transforms how users interact with datasets. This feature enables users to access and analyze data through a **Large Language Model (LLM)-powered chat interface**, enhancing data discoverability and usability.
 
 ## Main Functionality
@@ -58,13 +62,16 @@ For more details, visit the [Magda LLM Service Worker Extension repository](http
 
 ## Configuration & Deployment
 
-The chatbot feature is **not enabled by default** and can be enabled via the Magda Helm chart configuration by setting:
+The chatbot feature is **not enabled by default**. `enableChatbot` is the master switch for both implementations. Enable the legacy implementation via the Magda Helm chart configuration by setting:
 
 ```
 magda.magda-core.web-server.enableChatbot: true
+magda.magda-core.web-server.useAgentWorkspaceForChatbot: false
 ```
 
-### Additional Configuration Options:
+This dotted path is for the `local-deployment` wrapper. For `magda`, omit the leading `magda`; for `magda-core`, use `web-server` directly. The new selector defaults to `false` when omitted, preserving existing installations. Selecting agent mode also requires `global.agentWorkspace.enabled: true`; Helm rejects an active agent chatbot without it rather than silently changing inference mode. See the [full configuration matrix and rollback procedure](<./agent-workspace-deployment/chat-to-magda.md>).
+
+### Additional Configuration Options (legacy mode):
 
 - **`llmExtensionId`**: The extension ID for the web-llm service worker Chrome extension. You can specify a different ID when forking and publishing your own extension. More details are available in the [Magda LLM Service Worker Extension repository](https://github.com/magda-io/magda-llm-service-worker-extension).
 - **`llmExtensionRequiredVer`**: The required version of the extension (supports [Semantic Versioning](https://semver.org/), e.g., `>=1.0.4`).

@@ -19,8 +19,12 @@ Runtime images, LiteLLM, security contexts, destructive actions and Agent Skill 
   CSI and similar volumes so remounts do not broaden DSH's mode-0600 credential
   file and break resume or Pod replacement.
 - The bundled LiteLLM uses about 0.9-1 GB of memory at idle. Its chart defaults are a 1Gi request and a 1536Mi limit (`llm-services.litellm.resources`); at the earlier 1Gi limit it was OOM-killed on a large request, such as one carrying an image, and Workspace turns failed with "The configured model provider is unavailable" (#4004).
-- Reset and logout are destructive by design. Publish important outputs to Magda
-  or another durable store first.
+- Reset and logout are destructive by design. Ask the agent to save important
+  outputs as datasets in Magda first, using existing authorised catalogue creation/publication
+  and file-upload operations, with user confirmation and appropriate access settings
+  (not necessarily public sharing). Another local workspace file is not durable
+  preservation; general workspace-file downloads are not implemented yet
+  ([#4062](https://github.com/magda-io/magda/issues/4062)).
 - **Agent Skill sharing (#3861)** needs no Authorization DB migration: it uses
   the `object/agentSkill/install/*` operations and the stock roles registered
   by `V2_4__agent_workspace_and_skills.sql`, and creates per-skill share grants

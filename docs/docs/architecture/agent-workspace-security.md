@@ -26,6 +26,42 @@ See [Workspace architecture](./agent-workspace.md), [Agent Skills authorization]
 - `mgd` and DSH call Magda's external HTTPS API under the user's lifecycle-bound key. The Magda APIs and OPA remain the real data-access authority. A skill publication or a shared skill installation does **not** confer source dataset access.
 - LLM Services authorises the caller, applies deployment model allowlists, sanitises provider errors and proxies to LiteLLM. LiteLLM's provider credentials and internal master key are Secret-backed, never given to Sandboxes.
 
+## Agent-backed chatbot context and processing privacy
+
+Opt-in Agent Workspace-backed Chat to Magda uses the configured server-side model,
+not browser-local WebLLM inference. The model provider may be remote or self-hosted;
+processing is not guaranteed to remain inside Magda. On a supported page, minimal validated identifiers,
+a canonical catalogue URL and allowlisted search q may automatically accompany
+**each submitted turn**, even when the model ignores them as irrelevant. Relevance
+guidance is not a guarantee of non-transmission. The initial release has no manual
+context opt-out. The collapsed-by-default About Magda Agent Workspace welcome help
+introduces context awareness as a feature; precise processing/cost explanations belong
+in the user guide and [operator privacy guidance](<../agent-workspace-deployment/chat-to-magda.md#privacy-processing-and-cost>),
+not a permanently visible welcome/loading warning or context banner. The supported
+search parameter can contain sensitive user-entered terms; allowlisting/bounding
+it does not classify its content as non-sensitive. A deployment with a separate
+requirement to prevent transmission must assess and implement that requirement explicitly.
+
+The context bridge validates exact origin/source, session, schema and bounded payloads;
+context is untrusted reference data, not an instruction or data-access grant. It must not
+include credentials, raw page/record bodies, whole datasets or unrelated private query
+parameters. Authorized APIs/tools remain necessary to retrieve actual records. No
+applicable page context means no live snapshot, not reuse of a previous record. Opening
+or navigating alone never submits a prompt or invokes the model. Ordinary Settings
+Workspace never receives or accepts this live page-context bridge; handoff preserves
+submitted history/files without injecting future live context. Legacy WebGPU processing
+and its existing features are unchanged. Existing model access, provider retention,
+region/logging/consent policy, provider inference charges, workspace resource costs and
+destructive workspace logout still apply. Signing out removes local conversations and
+files. Before cleanup, users should ask the agent to save important results as datasets
+in Magda through existing authorised catalogue creation/publication and file-upload
+operations, with confirmation and appropriate access settings; saving a dataset need
+not make it public. A local workspace copy is not durable protection. General
+workspace-file downloads are not implemented yet ([#4062](https://github.com/magda-io/magda/issues/4062));
+this wording adds no export endpoint or authorisation bypass. Workspace cleanup is
+not a promise of erasure from provider/platform retention, preserved catalogue datasets
+or already shared/downloaded catalogue copies.
+
 ## Kubernetes and storage isolation
 
 One `SandboxClaim` and PVC per **installation + user** is the authoritative managed Workspace unit. The runtime is non-root without privilege escalation, host network/PID/IPC, host mounts or container socket. Selected runtimes are runc for **trusted local development** and gVisor/Kata **only after provider-specific qualification**. A container runtime choice is not a substitute for effective network policy or cloud IAM limits.

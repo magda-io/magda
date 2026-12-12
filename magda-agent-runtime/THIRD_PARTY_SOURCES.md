@@ -12,6 +12,17 @@ That release's page on the fork's
 [Releases page](https://github.com/magda-io/dsh-fork/releases) lists what it
 changes from the official upstream source.
 It is installed at `/usr/local/share/magda-agent/THIRD_PARTY_SOURCES.md`.
+
+The image applies MAGDA's focused optional Chat to Magda browser integration over
+five exact fingerprint-checked release artifacts. The base release receipt is
+unchanged; patched browser bytes are downstream modifications, not an unmodified
+fork release. The complete patch source is retained at
+`/usr/local/share/magda-agent/patch-dsh-embed.mjs`; its maintained source and
+qualification notes are in [patch-dsh-embed.mjs](./patch-dsh-embed.mjs) and the
+[embed integration README](./dsh-client-embed/README.md). No server session format
+or authorization API is patched. The image verification reverses only those exact
+validated edits before comparing the original release artifact digests.
+
 Source is available from the upstream locations below; no separate release-specific
 source manifest is needed to use these references.
 

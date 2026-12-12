@@ -39,6 +39,60 @@
             font-size: 16px;
         }
 
+        .magda-dsh-hero-title.magda-dsh-hero-title {
+            flex-direction: column;
+            align-items: flex-start;
+            gap: 2px;
+        }
+
+        .magda-dsh-hero-subtitle {
+            color: var(--dsw-alias-label-secondary);
+            font-size: 13px;
+            font-weight: 400;
+            line-height: 20px;
+        }
+
+        @media (max-width: 360px) {
+            .magda-dsh-hero-subtitle {
+                font-size: 12px;
+                line-height: 18px;
+            }
+        }
+
+        .magda-dsh-hero-help {
+            color: var(--dsw-alias-label-secondary);
+            font-size: 13px;
+            font-weight: 400;
+            line-height: 1.5;
+            text-align: center;
+        }
+        .magda-dsh-hero-help summary { cursor: pointer; }
+        .magda-dsh-hero-help-content {
+            box-sizing: border-box;
+            max-block-size: min(224px, max(48px, calc(100dvh - 320px)));
+            margin-block-start: 8px;
+            padding: 0 8px;
+            overflow-y: auto;
+            overscroll-behavior: contain;
+            scrollbar-gutter: stable;
+            overflow-wrap: anywhere;
+            text-align: left;
+        }
+        .magda-dsh-hero-help-content:focus-visible {
+            outline: 2px solid var(--dsw-alias-state-business-primary, #1372b9);
+            outline-offset: 2px;
+        }
+        .magda-dsh-hero-help-content p { margin: 0 0 8px; }
+        .magda-dsh-hero-help-content p:last-child { margin-bottom: 0; }
+
+        @media (max-height: 480px) {
+            /* The native scroll area centers blank content. Safe alignment keeps
+               overflowing welcome/help/composer content reachable from its top. */
+            [data-conversation-scroll]:has(.magda-dsh-hero-help) {
+                justify-content: safe center;
+            }
+        }
+
         .magda-dsh-brand-name {
             overflow: hidden;
             color: var(--dsw-alias-label-primary);
@@ -48,37 +102,9 @@
         }
     `;
 
-        // Keep the pinned release's hero text and workspace action menu aligned
-        // with Magda's single managed filesystem workspace. The hero mark itself
-        // is supplied through DSH's supported slot below.
+        // Existing deployment-owned destructive workspace menu filtering only.
+        // Hero branding is composed through native slots, never DOM text scans.
         const applyManagedDom = () => {
-            for (const element of document.querySelectorAll("span")) {
-                if (
-                    element.childNodes.length !== 1 ||
-                    element.firstChild?.nodeType !== Node.TEXT_NODE ||
-                    !["Into the Unknown", "Agent Workspace"].includes(
-                        element.textContent?.trim()
-                    )
-                ) {
-                    continue;
-                }
-
-                const titleGroup = element.parentElement;
-                const previewBadge = element.nextElementSibling;
-                const brandMark = titleGroup?.previousElementSibling;
-                if (previewBadge?.textContent?.trim() !== "Preview") continue;
-
-                if (element.textContent?.trim() !== "Agent Workspace") {
-                    element.textContent = "Agent Workspace";
-                }
-                if (previewBadge instanceof HTMLElement) {
-                    previewBadge.style.display = "none";
-                }
-                if (brandMark instanceof HTMLElement) {
-                    brandMark.style.removeProperty("display");
-                }
-            }
-
             for (const item of document.querySelectorAll('[role="menuitem"]')) {
                 if (
                     item instanceof HTMLElement &&
@@ -108,7 +134,17 @@
     window.__ModuleLoader__.load({
         id: "@magda/dsh-client-managed-profile",
         factory(require) {
-            const { jsx } = require("react/jsx-runtime");
+            const { jsx, jsxs } = require("react/jsx-runtime");
+            const isLiteEmbed = () => {
+                const query = new URLSearchParams(
+                    window.location?.search || ""
+                );
+                return (
+                    window.parent !== window &&
+                    query.get("view") === "chat" &&
+                    /^[A-Za-z0-9_-]{16,128}$/.test(query.get("bridge") || "")
+                );
+            };
             const hiddenCommands = new Set(["permission"]);
             const EmptySlot = () => null;
             const AgentWorkspaceBrandMark = ({ size }) =>
@@ -124,6 +160,84 @@
                     className: "magda-dsh-brand-mark magda-dsh-hero-brand-mark",
                     children: "M"
                 });
+            const AgentWorkspaceHeroTitle = ({ className }) =>
+                isLiteEmbed()
+                    ? jsxs("span", {
+                          className: `${className || ""} magda-dsh-hero-title`,
+                          children: [
+                              jsx("span", {
+                                  role: "heading",
+                                  "aria-level": 1,
+                                  children: "Chat to Magda"
+                              }),
+                              jsx("span", {
+                                  className: "magda-dsh-hero-subtitle",
+                                  children: "Powered by Magda Agent Workspace"
+                              })
+                          ]
+                      })
+                    : jsx("span", {
+                          className,
+                          children: jsx("span", { children: "Agent Workspace" })
+                      });
+            const AgentWorkspaceHeroHelp = () =>
+                isLiteEmbed()
+                    ? jsx("div", {
+                          className: "magda-dsh-hero-help",
+                          children: jsxs("details", {
+                              children: [
+                                  jsx("summary", {
+                                      children: "About Magda Agent Workspace"
+                                  }),
+                                  jsxs("div", {
+                                      className: "magda-dsh-hero-help-content",
+                                      role: "region",
+                                      "aria-label":
+                                          "Magda Agent Workspace features",
+                                      tabIndex: 0,
+                                      children: [
+                                          jsxs("p", {
+                                              children: [
+                                                  jsx("strong", {
+                                                      children:
+                                                          "Context-aware assistance: "
+                                                  }),
+                                                  "Chat to Magda is aware of the catalogue page you're viewing, allowing it to provide more relevant answers."
+                                              ]
+                                          }),
+                                          jsxs("p", {
+                                              children: [
+                                                  jsx("strong", {
+                                                      children:
+                                                          "Shared workspace: "
+                                                  }),
+                                                  "Continue your conversations and access your files in Magda Agent Workspace."
+                                              ]
+                                          }),
+                                          jsxs("p", {
+                                              children: [
+                                                  jsx("strong", {
+                                                      children:
+                                                          "Automatic pause and resume: "
+                                                  }),
+                                                  "Your workspace pauses after inactivity. Resume to continue your saved conversations and work."
+                                              ]
+                                          }),
+                                          jsxs("p", {
+                                              children: [
+                                                  jsx("strong", {
+                                                      children:
+                                                          "Temporary workspace: "
+                                                  }),
+                                                  "Signing out removes your workspace, including its conversations and local files. Ask the agent to save important results as datasets in Magda before signing out."
+                                              ]
+                                          })
+                                      ]
+                                  })
+                              ]
+                          })
+                      })
+                    : null;
             const AgentWorkspaceBrandName = () =>
                 jsx("span", {
                     className: "magda-dsh-brand-name",
@@ -158,6 +272,24 @@
                                 priority: -100
                             },
                             AgentWorkspaceHeroBrandMark
+                        )
+                    );
+                    ctx.slots.inject("conversation.hero.brand.title", () =>
+                        ctx.slots.register(
+                            {
+                                name: "conversation.hero.brand.title",
+                                priority: -100
+                            },
+                            AgentWorkspaceHeroTitle
+                        )
+                    );
+                    ctx.slots.inject("conversation.hero.description", () =>
+                        ctx.slots.register(
+                            {
+                                name: "conversation.hero.description",
+                                priority: -100
+                            },
+                            AgentWorkspaceHeroHelp
                         )
                     );
                     ctx.slots.inject("sidebar.brand.name", () =>

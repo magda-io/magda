@@ -5,7 +5,7 @@ import { config } from "../../config";
 
 const ChatBoxRoutes: FunctionComponent = () => (
     <>
-        {config?.enableChatbot ? (
+        {config?.enableChatbot && !config.useAgentWorkspaceForChatbot ? (
             <Switch>
                 <Route path="/home" exact component={ChatBoxLaunchButton} />
                 <Route

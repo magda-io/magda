@@ -1,10 +1,4 @@
-import React, {
-    FunctionComponent,
-    useCallback,
-    useEffect,
-    useRef,
-    useState
-} from "react";
+import React, { FunctionComponent, useEffect, useRef, useState } from "react";
 import Button from "rsuite/Button";
 import ButtonToolbar from "rsuite/ButtonToolbar";
 import Loader from "rsuite/Loader";
@@ -22,28 +16,25 @@ import Breadcrumb from "./Breadcrumb";
 import SideNavigation from "./SideNavigation";
 import NoModelAccessNotice from "./NoModelAccessNotice";
 import useDocumentIsolation from "./useDocumentIsolation";
+import useAgentWorkspace, {
+    workspaceErrorMessage as errorMessage
+} from "./useAgentWorkspace";
+import AgentWorkspaceRuntime, { validSessionId } from "./AgentWorkspaceRuntime";
 import {
-    AGENT_WORKSPACE_RUNTIME_URL,
     AgentWorkspaceSkillSync,
     AgentWorkspaceStatus,
     AgentWorkspaceState,
     deleteAgentWorkspace,
-    getAgentWorkspaceStatus,
-    isAgentWorkspacePollingState,
     isAgentWorkspaceRunning,
     resetAgentWorkspace,
     resumeAgentWorkspace,
     retryAgentWorkspaceSkillSync,
-    startAgentWorkspace,
-    startAgentWorkspaceStatusPolling
+    startAgentWorkspace
 } from "../../api-clients/AgentWorkspaceApis";
 import "./main.scss";
 import "./AgentWorkspacePage.scss";
 
-const TRANSITION_POLL_INTERVAL_MS = 2000;
-const READY_POLL_INTERVAL_MS = 10000;
-
-const STATE_DETAILS: Record<
+export const STATE_DETAILS: Record<
     Exclude<AgentWorkspaceState, "ABSENT" | "READY">,
     { title: string; description: string }
 > = {
@@ -84,12 +75,6 @@ const STATE_DETAILS: Record<
             "The workspace is running in a degraded state and cannot be opened safely."
     }
 };
-
-function errorMessage(error: unknown): string {
-    return error instanceof Error
-        ? error.message
-        : "The Agent Workspace request failed. Please try again.";
-}
 
 const WorkspaceInformation: FunctionComponent = () => (
     <div className="agent-workspace-information">
@@ -421,6 +406,16 @@ export const AgentWorkspaceReady: FunctionComponent<{
     // they matter, keeping a compact status in the toolbar otherwise.
     // undefined follows the automatic display; true/false is the user's choice.
     const [expanded, setExpanded] = useState<boolean>();
+    const [handoff] = useState(() => {
+        const ids = new URLSearchParams(window.location.search).getAll(
+            "sessionId"
+        );
+        return {
+            id: ids[0],
+            invalid:
+                ids.length > 1 || (ids.length === 1 && !validSessionId(ids[0]))
+        };
+    });
     const recentSuccess = useNewSkillSyncSuccess(skillSync);
     useEffect(() => {
         // A newly completed sync is shown again even if details were hidden.
@@ -473,32 +468,35 @@ export const AgentWorkspaceReady: FunctionComponent<{
                     onDismissError={onDismissSkillSyncError}
                 />
             ) : null}
-            <iframe
-                className="agent-workspace-runtime"
-                src={AGENT_WORKSPACE_RUNTIME_URL}
-                title="Agent Workspace"
-                allow="clipboard-read; clipboard-write"
-            />
+            {handoff.invalid ? (
+                <Message type="error" role="alert">
+                    The requested conversation ID is invalid. Return to Chat to
+                    Magda and try again.
+                </Message>
+            ) : (
+                <AgentWorkspaceRuntime sessionId={handoff.id} />
+            )}
         </div>
     );
 };
 
 const AgentWorkspacePage: FunctionComponent = () => {
-    const [status, setStatus] = useState<AgentWorkspaceStatus>();
-    const [loading, setLoading] = useState(true);
-    const [action, setAction] = useState<
-        "start" | "resume" | "terminate" | "reset"
-    >();
-    const [requestError, setRequestError] = useState<string>();
+    const {
+        status,
+        setStatus,
+        loading,
+        action,
+        requestError,
+        setRequestError,
+        refresh,
+        runAction: performAction,
+        invalidate
+    } = useAgentWorkspace();
     const [terminateOpen, setTerminateOpen] = useState(false);
     const [resetOpen, setResetOpen] = useState(false);
     const [retryOpen, setRetryOpen] = useState(false);
     const [retryingSkillSync, setRetryingSkillSync] = useState(false);
     const [skillSyncRetryError, setSkillSyncRetryError] = useState<string>();
-    const [pageVisible, setPageVisible] = useState(
-        typeof document === "undefined" || document.visibilityState !== "hidden"
-    );
-    const requestSequence = useRef(0);
     // Full screen only applies to a READY workspace: leaving READY returns to
     // the normal layout, so the lifecycle screens stay reachable.
     const [fullScreenChosen, setFullScreenChosen] = useState(false);
@@ -511,86 +509,13 @@ const AgentWorkspacePage: FunctionComponent = () => {
         if (!running) setFullScreenChosen(false);
     }, [running]);
 
-    const refresh = useCallback(async (showLoading = false) => {
-        const sequence = ++requestSequence.current;
-        if (showLoading) {
-            setLoading(true);
-        }
-        try {
-            const nextStatus = await getAgentWorkspaceStatus();
-            if (sequence === requestSequence.current) {
-                setStatus(nextStatus);
-                setRequestError(undefined);
-            }
-        } catch (error) {
-            if (sequence === requestSequence.current) {
-                setRequestError(errorMessage(error));
-            }
-        } finally {
-            if (sequence === requestSequence.current) {
-                setLoading(false);
-            }
-        }
-    }, []);
-
-    useEffect(() => {
-        refresh(true);
-        return () => {
-            requestSequence.current += 1;
-        };
-    }, [refresh]);
-
-    useEffect(() => {
-        const handleVisibilityChange = () => {
-            const visible = document.visibilityState !== "hidden";
-            setPageVisible(visible);
-            if (visible) {
-                // Refresh immediately when returning to a tab that may have been
-                // idle long enough for KAS to suspend its workspace.
-                refresh();
-            }
-        };
-        document.addEventListener("visibilitychange", handleVisibilityChange);
-        return () =>
-            document.removeEventListener(
-                "visibilitychange",
-                handleVisibilityChange
-            );
-    }, [refresh]);
-
-    useEffect(() => {
-        if (
-            !pageVisible ||
-            !isAgentWorkspacePollingState(status?.state) ||
-            action
-        ) {
-            return;
-        }
-
-        // Transitions need quick feedback, while stable READY polling is slower
-        // to avoid continuous Kubernetes API load from open workspace tabs.
-        // A running skill re-check also gets quick feedback.
-        return startAgentWorkspaceStatusPolling(
-            refresh,
-            status?.state === "READY" && !status?.skillSync?.inProgress
-                ? READY_POLL_INTERVAL_MS
-                : TRANSITION_POLL_INTERVAL_MS
-        );
-    }, [
-        action,
-        pageVisible,
-        refresh,
-        status?.state,
-        status?.skillSync?.inProgress
-    ]);
-
     // Called only after the user confirmed the forced re-check.
     const retrySkillSync = async () => {
         setRetryOpen(false);
         setRetryingSkillSync(true);
         setSkillSyncRetryError(undefined);
         // Ignore any status response already in flight from before the retry.
-        requestSequence.current += 1;
+        invalidate();
         try {
             const result = await retryAgentWorkspaceSkillSync();
             setStatus((current) =>
@@ -610,21 +535,9 @@ const AgentWorkspacePage: FunctionComponent = () => {
         nextAction: "start" | "resume" | "terminate" | "reset",
         operation: () => Promise<AgentWorkspaceStatus>
     ) => {
-        requestSequence.current += 1;
-        setAction(nextAction);
-        setRequestError(undefined);
-        try {
-            const nextStatus = await operation();
-            setStatus(nextStatus);
-            if (nextAction === "terminate") {
-                setTerminateOpen(false);
-            } else if (nextAction === "reset") {
-                setResetOpen(false);
-            }
-        } catch (error) {
-            setRequestError(errorMessage(error));
-        } finally {
-            setAction(undefined);
+        if (await performAction(nextAction, operation)) {
+            if (nextAction === "terminate") setTerminateOpen(false);
+            if (nextAction === "reset") setResetOpen(false);
         }
     };
 

@@ -2,6 +2,7 @@
 
 ## v8.0.0
 
+- [#4052](https://github.com/magda-io/magda/issues/4052): Add an opt-in Agent Workspace-powered **Chat to Magda** assistant with catalogue-page context, shared conversations and files, full-screen chat, and the option to continue the same conversation in Agent Workspace. The existing browser-local WebGPU chatbot remains the default. See the [user guide](<docs/docs/agent-workspace-user-guide.md#chat-to-magda-and-your-shared-workspace>) and [deployment guide](<docs/docs/agent-workspace-deployment/chat-to-magda.md>).
 - [#4050](https://github.com/magda-io/magda/issues/4050): The Agent Workspace page has a **Full screen** button that makes the Workspace fill the browser window, without MAGDA's header, Settings navigation and footer, while the conversation and any running task carry on. See [Open a Workspace](https://github.com/magda-io/magda/blob/next/docs/docs/agent-workspace-user-guide.md#open-a-workspace).
 - Set the gateway's default `Cache-Control` helm chart config default value to (`gateway.defaultCacheControl`) to `private, max-age=60`.
 - Make storage API downloads and errors always send `private, no-cache`, whatever `Cache-Control` was stored with the object.

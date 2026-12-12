@@ -57,7 +57,7 @@ assert.match(
 );
 assert.match(
     entrypoint,
-    /for managed_plugin in dsh-client-managed-profile dsh-workflow-capture-guidance dsh-catalogue-guidance dsh-agent-skill-tools; do/,
+    /for managed_plugin in dsh-client-managed-profile dsh-client-embed dsh-workflow-capture-guidance dsh-catalogue-guidance dsh-agent-skill-tools; do/,
     "The deployment-owned DSH plugins must be linked into the Web profile"
 );
 const includes = new Set(packageJson.config.docker.include.split(" "));

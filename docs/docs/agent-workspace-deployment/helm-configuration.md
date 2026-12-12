@@ -64,6 +64,12 @@ Changing `warmPool.type` while claims exist is a migration, not an in-place
 runtime switch. Drain or reset active workspaces, confirm their claims and warm
 Sandboxes are gone, then upgrade the release and admit new workspaces.
 
+## Optional Agent Workspace-backed Chat to Magda
+
+The existing `web-server.enableChatbot` master switch defaults to false. When enabled, `web-server.useAgentWorkspaceForChatbot` defaults to false and retains browser-local WebGPU/WebLLM. Set both true to deliberately select the Agent Workspace-backed drawer; `global.agentWorkspace.enabled` must also be true or Helm fails explicitly. The selector is inert when the master switch is false. There is no silent per-user fallback to a different inference/privacy model.
+
+These values are relative to `magda-core`; follow the parent-chart nesting described above. The web-server publishes the selector through the existing `/server-config.js` runtime config. Its `featureFlags.agentWorkspace` is derived from the global flag, not a local override. See [Chat to Magda operations](<./chat-to-magda.md>) for the complete matrix, model-provider/privacy and cost implications, shared-session lifecycle, page-context/link caveats and rollback.
+
 ## Mandatory migration from the split charts
 
 Upgrading from the earlier `agent-manager` + `agent-runtime` charts to
@@ -72,9 +78,12 @@ managed-key names were user-scoped but not installation-scoped. The new Manager
 intentionally does not adopt those resources, and Helm replaces the old
 unhashed Template/WarmPool. Before upgrading:
 
-1. Ask every user to publish durable results, then reset or log out through the
-   old Manager. Do not manually delete a claim first: reset/logout revokes the
-   legacy `magda-agent-workspace` managed key before deleting its claim and PVC.
+1. Ask every user to have the agent save important results as datasets in Magda,
+   using existing authorised catalogue creation/publication and file-upload operations
+   with confirmation and appropriate access settings (not necessarily public sharing),
+   then reset or log out through the old Manager. Do not manually delete a claim
+   first: reset/logout revokes the legacy `magda-agent-workspace` managed key before
+   deleting its claim and PVC.
 2. Confirm no claimed legacy workspaces remain. Unclaimed old warm Sandboxes may
    remain until Helm removes the old pool during the upgrade:
 

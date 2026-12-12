@@ -1,0 +1,174 @@
+.magda-agent-chat-drawer.rs-drawer {
+    width: min(680px, 100vw);
+    max-width: 100vw;
+    &.magda-agent-chat-drawer--expanded {
+        width: 100vw;
+    }
+    // RSuite renders the dialog as the header/body flex parent. Its default
+    // body height assumes a single-row header and clips wrapped short layouts.
+    .rs-drawer-dialog {
+        display: flex;
+        flex-direction: column;
+        height: 100%;
+    }
+    .rs-drawer-header {
+        display: flex;
+        align-items: flex-start;
+        gap: 8px;
+        flex: 0 0 auto;
+        padding: 12px 16px;
+        margin: 0;
+        border-bottom: 1px solid var(--rs-border-primary, #e5e5ea);
+    }
+    .rs-drawer-header-close {
+        position: static;
+        order: 2;
+        flex: 0 0 36px;
+        width: 36px;
+        height: 36px;
+        margin: 0 0 0 auto;
+    }
+    // An explicit labelled-by target names the actual RSuite dialog without
+    // spending another visible header row or relying on its removed Title.
+    .magda-agent-chat-dialog-label,
+    .magda-agent-chat-focus-boundary {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        white-space: nowrap;
+        border: 0;
+    }
+    .rs-drawer-body {
+        display: flex;
+        flex: 1 1 auto;
+        flex-direction: column;
+        height: auto;
+        min-height: 0;
+        padding: 0;
+        margin: 0;
+        overflow: auto;
+    }
+    .magda-agent-chat-toolbar {
+        display: flex;
+        flex: 1 1 auto;
+        min-width: 0;
+        flex-wrap: wrap;
+        gap: 8px;
+        align-items: center;
+    }
+    .magda-agent-chat-toolbar .rs-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 32px;
+    }
+    .magda-agent-chat-toolbar .rs-btn-icon {
+        width: 36px;
+        height: 36px;
+        padding: 6px;
+        font-size: 20px;
+        svg {
+            flex-shrink: 0;
+            width: 20px;
+            height: 20px;
+        }
+    }
+    @media (max-width: 680px) {
+        // Normal mobile mode already fills the viewport. Keep Exit available if
+        // expanded before resizing; only omit the redundant unexpanded action.
+        .magda-agent-chat-toolbar button[aria-pressed="false"] {
+            display: none;
+        }
+        .rs-drawer-header {
+            padding: 12px;
+        }
+    }
+    .agent-workspace-runtime {
+        width: 100%;
+        flex: 1 1 auto;
+        min-height: 320px;
+        border: 0;
+    }
+    .magda-agent-chat-lifecycle {
+        display: flex;
+        flex: 1 0 auto;
+        flex-direction: column;
+        gap: 20px;
+        padding: 24px;
+    }
+    .magda-agent-chat-status-area {
+        display: flex;
+        flex: 1 0 auto;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 20px;
+        padding: clamp(16px, 5vh, 48px) 0;
+    }
+    .magda-agent-chat-status {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 16px;
+        width: 100%;
+        text-align: center;
+        h2 {
+            margin: 0;
+            font-size: 24px;
+            line-height: 1.3;
+            font-weight: 600;
+        }
+        p {
+            max-width: 480px;
+            margin: 0;
+            color: var(--rs-text-secondary, #575757);
+        }
+    }
+    .magda-agent-chat-status-symbol {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 52px;
+        color: var(--rs-text-link, #1372b9);
+        // Keep RSuite's native spinner; use its supported local theme token.
+        --rs-loader-rotor: var(--rs-text-link, #1372b9);
+        font-size: 48px;
+        line-height: 1;
+        &--problem {
+            color: var(--rs-text-error, #c12d27);
+        }
+    }
+    .magda-agent-chat-recovery {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 12px;
+    }
+    .rs-message {
+        flex: 0 0 auto;
+        margin: 8px;
+    }
+    .magda-agent-chat-lifecycle .rs-message {
+        margin: 0;
+        overflow-wrap: anywhere;
+    }
+    .magda-agent-chat-workspace-information {
+        font-size: 13px;
+        line-height: 1.5;
+        p {
+            margin: 8px 0 0;
+        }
+    }
+    @media (max-width: 400px) {
+        .magda-agent-chat-lifecycle {
+            padding: 20px 16px;
+        }
+        .magda-agent-chat-status h2 {
+            font-size: 22px;
+        }
+    }
+}
