@@ -100,12 +100,13 @@ chat-specific policy. Closing or handing off disconnects the frame without termi
 the workspace; active tasks require confirmation, and disconnect must not be described
 as guaranteed cancellation.
 
-Both chatbot implementations share declarative React Router page definitions for UI
-visibility, with explicit agent read-only-view exclusions and the original legacy
-prefix/exact matching preserved. This policy is independent of page-context extraction
-and strict untrusted catalogue-link validation. The agent has one stable application-level
-host outside interchangeable footer/error branches; legacy footer/error placement stays
-unchanged. Route selection therefore does not create another agent owner or opening intent.
+Legacy chatbot UI routes retain their original Switch/Route definitions in ChatBoxRoutes.
+Agent UI visibility has its own simple React Router path list and read-only-view exclusions
+in agentChatbotRoutes, independent of legacy route formats, page-context extraction and
+strict untrusted catalogue-link validation. The agent launcher and navigation prompt use
+that agent-only policy. One stable application-level agent host remains outside
+interchangeable footer/error branches; legacy footer/error placement stays unchanged.
+Route selection therefore does not create another agent owner or opening intent.
 
 Magda owns the stable route-independent drawer, compact toolbar, lifecycle and
 fullscreen dimensions. The normal desktop header has no separate visible title row:
