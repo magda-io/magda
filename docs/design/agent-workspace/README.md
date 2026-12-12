@@ -7,7 +7,7 @@ This directory is **only for open proposals**. User-facing rules for when an age
 - [Observability and audit](./observability.md) — deferred design, not an implemented service-level contract.
 - [GKE security qualification](https://github.com/magda-io/magda/issues/3848) — tracked in public engineering work and the [focused provider E2E](../../docs/e2e-test-cases/agent-workspace-gke-security.md), not a separate duplicative proposal document.
 
-- [Chat to Magda powered by Agent Workspace](./chat-to-magda.md) — proposed opt-in agent-backed chatbot drawer with WebGPU compatibility and contextual catalogue assistance (#4052, #4053, #4054).
+- [Chat to Magda powered by Agent Workspace](./chat-to-magda.md) — opt-in agent-backed chatbot drawer with WebGPU compatibility and contextual catalogue assistance (#4052, #4053, #4054); implemented by #4060 and #4068.
 
 Historical design, kept at a stable path:
 

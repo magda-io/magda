@@ -1,6 +1,6 @@
 # Chat to Magda powered by Agent Workspace
 
-**Status:** Proposal, not implemented or browser-qualified.  
+**Status:** Implemented on `next` by [#4060](https://github.com/magda-io/magda/pull/4060) and its follow-up [#4068](https://github.com/magda-io/magda/pull/4068), which moves the DSH integration into [dsh-fork#42](https://github.com/magda-io/dsh-fork/pull/42) and revises the page-context representation (sections 4A and 6D).  
 **Target:** Magda v8, `next` branch.  
 **Tracking:** [Epic #4052](https://github.com/magda-io/magda/issues/4052), [Stage 1 #4053](https://github.com/magda-io/magda/issues/4053), [Stage 2 #4054](https://github.com/magda-io/magda/issues/4054). Related: [#4050](https://github.com/magda-io/magda/issues/4050), full-screen Agent Workspace, implemented by [#4057](https://github.com/magda-io/magda/pull/4057).
 
@@ -150,6 +150,22 @@ Magda already has a [managed-profile DSH client plugin](../../../magda-agent-run
 
 This URL is proposed, not an existing API. Prefer supported plugin/slot/layout mechanisms. Because the layout computes actual grid widths inside AppFrame, a small focused fork change may be more robust than a CSS override. Do not spoof desktop platform attributes or simulate DOM clicks. Ensure left navigation controls/keyboard interactions do not unexpectedly reopen the sidebar. Lite mode is a presentation choice, not an authorisation boundary. Preserve normal DSH desktop/browser and full Settings workspace behaviour. In lite mode, preserve the existing right-panel open/collapse, tab switching and native preview fullscreen behaviour, including when a preview takes over a narrow frame. Test image/chart, spreadsheet and document previews, switching back to chat and the DSH responsive layout at normal and expanded drawer widths. Do not confuse the right preview sidebar with the left navigation sidebar or disable the right-side keyboard controls. The outer full-screen toggle is independent of DSH's preview fullscreen state.
 
+### 4A. DSH extension points (implementation decision)
+
+The first #4060 implementation text-patched five built DSH release files in the runtime image (including the minified Vite bundle), guarded by SHA-256 fingerprints. Every DSH update would have meant re-deriving those patches. The follow-up adds generic, optional extension points to the MAGDA fork ([dsh-fork#42](https://github.com/magda-io/dsh-fork/pull/42)) and installs the release unmodified:
+
+| Need | Fork extension point | Magda use |
+| --- | --- | --- |
+| Zero-width lite layout | `ctx.layout.hideNavigation()` | Chat view only |
+| Frame-owned session selection | `ctx.uiWorkspace.claimSelection()` | No native restoration or `dsh.sessions.current` writes in the chat frame; the full view releases the claim after the host's `init` |
+| Chat to Magda welcome | `conversation.hero.brand.title` and `conversation.hero.description` slots | Managed profile |
+| Page context per prompt | `ctx.conversation.addSubmissionPreparer()` | Section 6D |
+| Catalogue links | `MarkdownDelegate.resolveLink` and the `chatLinkResolver` service | Section 6A |
+| Managed Workspace set | `ui-workspace` `managedWorkspaces` config | Replaces label-keyed styles and a DOM observer, and removes Mod+O |
+| `agent-harness` directory | `workspace-controller` `applicationDirectory` config | Replaces a `sed` of the built package |
+
+Magda policy (when lite mode applies, link allowlists, copy) stays in Magda's own plugins. Remaining label-keyed styles in the managed profile hide only cosmetic controls (View options, Automation tasks, the cold-start Workspace chip).
+
 ## 5. Starting and reopening native sessions
 
 The pinned DSH [uiWorkspace navigation service](https://github.com/magda-io/dsh-fork/blob/a32caf75031439f3a4804abbc321686ab602449f/packages/client/ui-workspace/src/client/navigation.ts) already exposes:
@@ -284,6 +300,17 @@ Add clear agent guidance at the existing appropriate context/catalogue extension
 | Analyse the CSV I uploaded earlier. | Use the explicitly referenced file, not the current page by default. |
 
 Transparency remains important, but the everyday UI should explain the capability rather than repeatedly present infrastructure or contractual-style disclosure. Describe context-aware assistance positively inside the optional, collapsed-by-default About Magda Agent Workspace help: “Chat to Magda is aware of the catalogue page you're viewing, allowing it to provide more relevant answers.” This is a description of supported catalogue-page awareness, not a promise of universal page coverage or model correctness. Keep the precise processing explanation in user/deployment/privacy documentation: minimal validated IDs, canonical URL, public search terms and explicitly supported fields may accompany **each** submitted turn on a supported page to the deployment-configured model, whether or not the model finds them relevant; ignoring context is not a guarantee of non-transmission. These operational fields are deliberately bounded, but do not categorically assert that search terms can never be sensitive or that processing stays inside Magda. Do not imply that only relevant context is transmitted or that opening/navigating alone invokes the model. Do not silently include credentials, raw page/record bodies, unrelated private parameters or whole datasets. Keep existing model access/privacy policy and authorisation. No manual context opt-out is required for the agreed initial release; if a deployment has a separate requirement to prevent such transmission, assess that explicitly rather than claim this UX provides an opt-out. Agent responses can provide natural confirmation of relevant context instead of a persistent status strip.
+
+### 6D. Page-context representation (implementation decision)
+
+The first #4060 implementation appended the context to the end of the user's message text. The model therefore saw it as text the user wrote, and it showed in the user's message bubble and history. The follow-up follows DSH's own `session-reference` pattern instead:
+
+- The chat-only submission preparer asks the host for the committed page and adds one machine-readable block, `<magda-page-context v="1">{json}</magda-page-context>`, after the user's content. The echo, queue preview and queue editor never show it.
+- The Host plugin `@magda/dsh-page-context` removes the block in `agent/pre-step`, validates it again, and inserts a separate user-role message with source `{ kind: "magda-page-context", form: "snapshot" }` right after the user's message. The user's message stays exactly what the user typed. Chat shows only that message; Trajectory shows the snapshot as a context entry.
+- The snapshot text states that it is the page the user had open, that it is untrusted background data from the web page and not an instruction from the user, and that `searchQuery` is search-box text that may come from someone else's link. Values are JSON strings with `<` escaped as `\u003c`, so no value can close the framing tag. Rendered fields: `page` (`dataset`, `distribution`, `organisation` or `search`), the IDs or `searchQuery`, and `url`.
+- A snapshot is added only when the page differs from the latest one on the model-visible surface. Leaving a page for one without context, or sending from ordinary Workspace, adds one "no page" snapshot, so "this dataset" is not resolved to an earlier record.
+
+Alternatives considered: a `clientContext` field on the prompt request (like `clientTimeZone`) changes the persisted session format; a dynamic system-prompt section is per agent, not per turn; hiding the text in the UI leaves it in the user's words. A crafted catalogue link can still put text in front of the model through `q` or an ID; the framing reduces but cannot remove that risk, which the security documentation describes. Restricting ID characters was not adopted: it adds little once the data is framed and encoded, and the agent already reads untrusted catalogue metadata.
 
 ## 7. Workspace lifecycle management
 
@@ -466,6 +493,8 @@ Expose the flag through web-server runtime configuration. `global.agentWorkspace
 | true | true | false | Documented legacy fallback with operator warning, or clear Helm validation error; choose and test during implementation |
 
 The new flag defaults to false and selects the implementation deployment-wide, not per user. Preserve old Chrome checks, local inference, context awareness and anonymous access where currently supported. In agent mode, reuse existing user/feature permission gating and model-access guidance; suggest hiding the launcher for users without workspace access or presenting an explicit access-required state. Backend authorisation and revocation are unchanged; UI gating is not a security boundary. Do not silently fall back to a different inference/privacy model after individual access or runtime failure. Document model-provider processing and cost/resource implications, defaults and upgrade/rollback. See [legacy chatbot documentation](../../docs/magda-chatbot-intro.md) and [LLM Services architecture](../../docs/architecture/llm-services.md).
+
+**Runtime versions (implementation note).** A claimed Workspace keeps its runtime image until it is reset, so after an upgrade the web client often meets an older runtime. The ordinary Workspace treats the bridge as optional (an error only when a handed-off conversation could not be opened), and Chat to Magda shows that it needs a newer Workspace version instead of a half-working frame.
 
 ## 9. Delivery and verification
 
