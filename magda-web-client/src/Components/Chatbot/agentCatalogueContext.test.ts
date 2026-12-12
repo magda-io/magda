@@ -29,6 +29,8 @@ describe("catalogue navigation boundary", () => {
         "/dataset/edit",
         "/dataset/%65dit",
         "/dataset/a/edit",
+        "/dataset/a/details",
+        "/dataset/a/distribution/f/details",
         "/dataset/../a",
         "/dataset/%2e%2e",
         "/dataset/a%2Fb",
@@ -80,6 +82,94 @@ describe("catalogue navigation boundary", () => {
             pageUrl: "https://magda.test/search?q=water+quality"
         });
     });
+    it.each([
+        ["/dataset/current/details", "current", undefined],
+        ["/dataset/current/details/", "current", undefined],
+        ["/dataset/with space/details", "with space", undefined],
+        ["/dataset/current/distribution/file/details", "current", "file"],
+        [
+            "/dataset/current/distribution/file%20name/details/",
+            "current",
+            "file name"
+        ]
+    ])(
+        "keeps the real read-only detail view %s eligible with canonical context",
+        (pathname, datasetId, distributionId) => {
+            const canonical =
+                `/dataset/${encodeURIComponent(datasetId!)}` +
+                (distributionId
+                    ? `/distribution/${encodeURIComponent(distributionId)}`
+                    : "");
+            expect(isChatbotRoute(pathname!)).toBe(true);
+            expect(
+                catalogueContext(
+                    { pathname: pathname!, search: "?q=water&token=secret" },
+                    "https://magda.test/catalogue/"
+                )
+            ).toEqual({
+                datasetId,
+                ...(distributionId ? { distributionId } : {}),
+                pageUrl: `https://magda.test/catalogue${canonical}`
+            });
+        }
+    );
+    it.each(["0", "2", "", "invalid"])(
+        "keeps historical view access but omits unversioned ambient context for version=%s",
+        (version) => {
+            for (const pathname of [
+                "/dataset/current/details",
+                "/dataset/current/distribution/file/details"
+            ]) {
+                expect(isChatbotRoute(pathname)).toBe(true);
+                expect(
+                    catalogueContext(
+                        { pathname, search: `?version=${version}&q=water` },
+                        "https://magda.test"
+                    )
+                ).toBeNull();
+            }
+        }
+    );
+    it("does not treat an unrelated version parameter as a record-history view", () => {
+        expect(
+            catalogueContext(
+                { pathname: "/search", search: "?q=water&version=2" },
+                "https://magda.test"
+            )
+        ).toEqual({
+            searchQuery: "water",
+            pageUrl: "https://magda.test/search?q=water"
+        });
+        expect(
+            catalogueContext(
+                { pathname: "/organisations/org", search: "?version=2" },
+                "https://magda.test"
+            )
+        ).toEqual({
+            organisationId: "org",
+            pageUrl: "https://magda.test/organisations/org"
+        });
+    });
+    it.each([
+        "/dataset/add/details",
+        "/dataset/list/details",
+        "/dataset/%65dit/details",
+        "/dataset/draft/details",
+        "/dataset/current/edit",
+        "/dataset/current/details/edit",
+        "/dataset/current/distribution/file/details/edit",
+        "/dataset/current/distribution/file/versions",
+        "/dataset/current/distribution/file%2Fsecret/details",
+        "/dataset/current/distribution/file%252Fsecret/details"
+    ])(
+        "does not mistake an unsafe or unknown subroute %s for a details alias",
+        (pathname) => {
+            expect(isChatbotRoute(pathname)).toBe(false);
+            expect(
+                catalogueContext({ pathname, search: "" }, "https://magda.test")
+            ).toBeNull();
+        }
+    );
     it("covers original catalogue pages without retaining clients on Settings/admin", () => {
         [
             "/home",

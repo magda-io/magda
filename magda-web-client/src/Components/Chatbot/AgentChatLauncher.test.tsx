@@ -110,10 +110,29 @@ describe("Agent Chat stable launcher ownership and access", () => {
         await flush();
         expect(frame()).toBeNull();
         act(() => history.push("/dataset/first"));
+        act(() => history.push("/dataset/first/details?q="));
+        expect(container.textContent).toContain("Chat to Magda");
         expect(frame()).toBeNull();
         click("Chat to Magda");
         await flush();
         expect(frame()).not.toBeNull();
+    });
+
+    it("offers the launcher on the real dataset/distribution redirects without preparing a workspace", async () => {
+        render();
+        for (const path of [
+            "/dataset/first",
+            "/dataset/first/details?q=",
+            "/dataset/first/distribution/file",
+            "/dataset/first/distribution/file/details?q=",
+            "/dataset/first/distribution/file/details?q=&version=0"
+        ]) {
+            act(() => history.push(path));
+            await flush();
+            expect(container.textContent).toContain("Chat to Magda");
+            expect(frame()).toBeNull();
+            expect(mockOpenings.size).toBe(0);
+        }
     });
 
     it("creates one intent per actual closed-to-open click, never while already open", async () => {
@@ -128,6 +147,7 @@ describe("Agent Chat stable launcher ownership and access", () => {
         render();
         click("Chat to Magda");
         act(() => history.push("/dataset/second"));
+        act(() => history.push("/dataset/second/details?q="));
         act(() => document.dispatchEvent(new Event("visibilitychange")));
         await flush();
         expect(mockOpenings.size).toBe(1);
@@ -176,7 +196,10 @@ describe("Agent Chat stable launcher ownership and access", () => {
         for (const path of [
             "/search?q=water",
             "/dataset/first",
+            "/dataset/first/details?q=",
             "/dataset/second/distribution/file",
+            "/dataset/second/distribution/file/details?q=",
+            "/dataset/second/distribution/file/details?q=&version=0",
             "/dataset/with%20space/distribution/file%20name",
             "/organisations/org",
             "/home"

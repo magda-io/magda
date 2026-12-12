@@ -82,11 +82,22 @@ export function cataloguePath(input: unknown): string | undefined {
  */
 function committedPath(pathname: string): string | undefined {
     try {
-        return pathname
-            .replace(/\/+$/, "")
-            .split("/")
-            .map((segment) => encodeURIComponent(decodeURIComponent(segment)))
-            .join("/");
+        return (
+            pathname
+                .replace(/\/+$/, "")
+                .split("/")
+                .map((segment) =>
+                    encodeURIComponent(decodeURIComponent(segment))
+                )
+                .join("/")
+                // DatasetPage and DistributionPage redirect their base routes to
+                // these read-only detail views. Keep the submitted reference URL
+                // canonical without widening the untrusted link/runtime boundary.
+                .replace(
+                    /^(\/dataset\/[^/]+(?:\/distribution\/[^/]+)?)\/details$/,
+                    "$1"
+                )
+        );
     } catch (_) {
         return;
     }
@@ -110,6 +121,13 @@ export function catalogueContext(
             : routePath
     );
     if (!path) return null;
+    // Distribution history views can render an older record. The bounded
+    // reference schema has no version, so do not mislabel that view as current.
+    if (
+        path.startsWith("/dataset/") &&
+        new URLSearchParams(location.search).has("version")
+    )
+        return null;
     const parts = path.split("/");
     const pageUrl = `${baseUrl.replace(/\/+$/, "")}${path}`;
     if (path.startsWith("/search")) {

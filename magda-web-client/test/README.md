@@ -92,6 +92,26 @@ LLM can never mishandle context; authorization and prompt/data separation remain
 technical boundaries. Failures are fatal; an unavailable model or missing dataset is
 not turned into a pass.
 
+## Catalogue detail-route redirects without model inference
+
+Run [agent-chat-catalogue-routes.e2e.cjs](<./agent-chat-catalogue-routes.e2e.cjs>)
+with the same environment variables for a focused real-deployment check. It needs
+one existing readable dataset with a distribution and never creates catalogue
+fixtures. Dataset and distribution base URLs must redirect to their actual
+`/details` views while retaining the closed-drawer launcher. Deliberate opening
+may start/resume the shared workspace through the normal one-shot mechanism.
+The script checks the latest welcome copy, close/reopen, draft/iframe continuity
+across detail redirects and the absence of navigation-triggered lifecycle writes.
+
+Source/origin-validated probes from the real iframe exercise the existing context
+and catalogue-navigation bridge without submitting a model turn. They verify
+canonical base record URLs and clearing distribution context on return to the
+dataset. Historical `version` views retain the launcher but supply null ambient
+context because the bounded reference schema does not represent historical
+versions. This is real UI/bridge evidence, not model or generated-Markdown
+qualification; use the complete native runner separately for those behaviors.
+Keep its screenshots/report private and separate from controlled fixtures.
+
 ## Controlled lifecycle presentation and accessibility
 
 Run [agent-chat-presentation.e2e.cjs](<./agent-chat-presentation.e2e.cjs>) with the
