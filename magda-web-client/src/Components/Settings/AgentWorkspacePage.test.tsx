@@ -106,6 +106,39 @@ describe("AgentWorkspaceReady", () => {
     });
 });
 
+describe("AgentWorkspaceReady handoff URL", () => {
+    it("reads the handed-off conversation once and removes it from the address", () => {
+        Object.defineProperty(window, "crypto", {
+            configurable: true,
+            value: require("crypto").webcrypto
+        });
+        (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+        const { Router } = require("react-router-dom");
+        const { createMemoryHistory } = require("history");
+        const history = createMemoryHistory({
+            initialEntries: [
+                "/settings/agent-workspace?tab=a&sessionId=chat-one"
+            ]
+        });
+        const container = document.createElement("div");
+        document.body.appendChild(container);
+        const root = createRoot(container);
+        act(() =>
+            root.render(
+                <Router history={history}>
+                    <AgentWorkspaceReady />
+                </Router>
+            )
+        );
+        expect(history.location.pathname).toBe("/settings/agent-workspace");
+        expect(history.location.search).toBe("?tab=a");
+        expect(history.action).toBe("REPLACE");
+        expect(container.querySelector("iframe")).not.toBeNull();
+        act(() => root.unmount());
+        container.remove();
+    });
+});
+
 describe("AgentWorkspacePage full screen", () => {
     const mocked = apis as jest.Mocked<typeof apis>;
     let container: HTMLDivElement;

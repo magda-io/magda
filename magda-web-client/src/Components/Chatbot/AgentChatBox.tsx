@@ -1,5 +1,5 @@
-import React, { useEffect, useId, useMemo, useRef, useState } from "react";
-import { Prompt, useHistory, useLocation } from "react-router-dom";
+import React, { useEffect, useId, useRef, useState } from "react";
+import { Prompt, useHistory } from "react-router-dom";
 import Button from "rsuite/Button";
 import Drawer from "rsuite/Drawer";
 import IconButton from "rsuite/IconButton";
@@ -86,13 +86,13 @@ export default function AgentChatBox({
         invalidate
     } = workspace;
     const history = useHistory();
-    const location = useLocation();
     const [expanded, setExpanded] = useState(false);
     const [confirmation, setConfirmation] = useState<
         "close" | "handoff" | "new"
     >();
     const [sessionId, setSessionId] = useState<string>();
-    const [busy, setBusy] = useState(true);
+    // undefined until the runtime reports the selected session's activity.
+    const [busy, setBusy] = useState<boolean>();
     const handingOff = useRef(false);
     const [handle, setHandle] = useState<AgentRuntimeHandle>();
     const [pending, setPending] = useState(false);
@@ -112,10 +112,6 @@ export default function AgentChatBox({
         window.location.origin
     ).toString();
     const dialogLabelId = useId();
-    const context = useMemo(() => catalogueContext(location, baseUrl), [
-        location,
-        baseUrl
-    ]);
     // Ambient context is automatic. Submission reads committed history directly,
     // so even a follow-up before the next render cannot receive the prior page.
     // An inapplicable page returns null, never a retained record/distribution.
@@ -125,9 +121,19 @@ export default function AgentChatBox({
             setExpanded(false);
             setSessionId(undefined);
             setHandle(undefined);
-            setBusy(true);
+            setBusy(undefined);
         }
     }, [running]);
+    const forgetSession = () => {
+        setSessionId(undefined);
+        setRememberedSession(undefined);
+        setBusy(false);
+        try {
+            sessionStorage.removeItem(storageKey);
+        } catch (_) {
+            /* optional storage */
+        }
+    };
     const perform = (operation: "close" | "handoff" | "new") => {
         setConfirmation(undefined);
         if (operation === "close") {
@@ -148,7 +154,7 @@ export default function AgentChatBox({
         if (operation === "new") handle?.newChat();
     };
     const request = (operation: "close" | "handoff" | "new") => {
-        if (running && busy) setConfirmation(operation);
+        if (running && busy === true) setConfirmation(operation);
         else perform(operation);
     };
     const fullScreen = running && expanded;
@@ -156,7 +162,7 @@ export default function AgentChatBox({
     return (
         <>
             <Prompt
-                when={running && busy}
+                when={running && busy === true}
                 message={(next) =>
                     handingOff.current || isAgentChatbotRoute(next.pathname)
                         ? true
@@ -240,13 +246,12 @@ export default function AgentChatBox({
                             <AgentWorkspaceRuntime
                                 mode="chat"
                                 sessionId={rememberedSession}
-                                context={context}
                                 getContext={getContext}
                                 onPending={setPending}
-                                onUnavailable={() => {
-                                    setSessionId(undefined);
-                                    setBusy(false);
-                                }}
+                                // A missing or archived chat is not reopened
+                                // again from this tab; New Chat starts afresh.
+                                onUnavailable={forgetSession}
+                                onUnsupported={() => setBusy(false)}
                                 onReady={(next) => setHandle(next)}
                                 onSession={(id, active) => {
                                     setSessionId(id);

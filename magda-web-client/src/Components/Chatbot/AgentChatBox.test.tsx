@@ -328,6 +328,45 @@ describe("Agent Chat drawer lifecycle and continuity", () => {
         expect(onClose).toHaveBeenCalledTimes(1);
     });
 
+    it("closes without a warning before the runtime reports the session's activity", async () => {
+        render();
+        await flush();
+        handshake();
+        click("Drawer close");
+        expect(container.querySelector('[role="alertdialog"]')).toBeNull();
+        expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it("forgets a missing or archived chat so reopening starts cleanly", async () => {
+        sessionStorage.setItem("magda.agent-chat.session.user-a", "gone");
+        render();
+        await flush();
+        const post = handshake();
+        expect(post).toHaveBeenLastCalledWith(
+            expect.objectContaining({ type: "init", sessionId: "gone" }),
+            window.location.origin
+        );
+        event({
+            type: "error",
+            requestId: "host-1",
+            code: "session-unavailable",
+            message: "Session is missing or archived; start a new chat"
+        });
+        expect(
+            sessionStorage.getItem("magda.agent-chat.session.user-a")
+        ).toBeNull();
+        click("Drawer close");
+        expect(container.querySelector('[role="alertdialog"]')).toBeNull();
+        act(() => root.render(null));
+        render();
+        await flush();
+        const reopened = handshake();
+        expect(reopened).toHaveBeenLastCalledWith(
+            expect.not.objectContaining({ sessionId: expect.anything() }),
+            window.location.origin
+        );
+    });
+
     it("hands off the exact active session only after confirmation", async () => {
         render();
         await flush();

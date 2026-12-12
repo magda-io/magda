@@ -658,9 +658,9 @@ function check(name, condition, detail) {
         await idle();
         const relevant = await lastTurn();
         check(
-            "relevant deictic question uses the committed dataset with authorised catalogue tools",
+            "relevant deictic question uses the committed dataset with authorised catalogue tools; the user message stays as typed",
             relevant.tools > 0 &&
-                relevant.user.includes(`\"datasetId\":\"${data[0].id}\"`) &&
+                !/magda-page-context|datasetId/.test(relevant.user) &&
                 (relevant.answer.includes(data[0].id) ||
                     relevant.answer.includes(data[0].title))
         );
@@ -686,10 +686,10 @@ function check(name, condition, detail) {
         await idle();
         const unrelated = await lastTurn();
         check(
-            "unrelated random-forest question is answered independently without tools while ambient context is still transmitted",
+            "unrelated random-forest question is answered independently without tools; the user message carries no page data",
             /random forest|decision tree/i.test(unrelated.answer) &&
                 unrelated.tools === 0 &&
-                unrelated.user.includes(`\"datasetId\":\"${data[0].id}\"`)
+                !/magda-page-context|datasetId/.test(unrelated.user)
         );
         await send(
             `Tell me about the dataset at ${base}/dataset/${encodeURIComponent(
@@ -699,8 +699,8 @@ function check(name, condition, detail) {
         await idle();
         const explicitDataset = await lastTurn();
         check(
-            "explicit different dataset takes precedence over transmitted current-page context",
-            explicitDataset.user.includes(`\"datasetId\":\"${data[0].id}\"`) &&
+            "explicit different dataset takes precedence over the current page",
+            !/magda-page-context|datasetId/.test(explicitDataset.user) &&
                 (explicitDataset.answer.includes(data[1].id) ||
                     explicitDataset.answer.includes(data[1].title))
         );
@@ -725,7 +725,7 @@ function check(name, condition, detail) {
             "explicit uploaded CSV takes precedence over ambient dataset and native attachments still work",
             /\b21\b/.test(explicitFile.answer) &&
                 explicitFile.answer.includes("ambient-reference.csv") &&
-                explicitFile.user.includes(`\"datasetId\":\"${data[0].id}\"`)
+                !/magda-page-context|datasetId/.test(explicitFile.user)
         );
         fs.writeFileSync(
             path.join(output, "ambient-context-evidence.json"),

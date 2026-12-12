@@ -223,12 +223,14 @@ describe("Agent Workspace host bridge", () => {
         expect(props.onNavigate).not.toHaveBeenCalled();
         expect(post).not.toHaveBeenCalled();
     });
-    it("keeps iframe/source when context or surrounding layout rerenders", () => {
+    it("keeps iframe/source when the surrounding layout rerenders and sends no unsolicited context", () => {
         const src = frame.src;
-        props.context = { datasetId: "b" };
+        event({ type: "ready", mode: "chat" });
+        post.mockClear();
+        props.getContext = jest.fn(() => ({ datasetId: "b" }));
         render();
-        props.context = null;
         render();
+        expect(post).not.toHaveBeenCalled();
         expect(container.querySelector("iframe")).toBe(frame);
         expect(frame.src).toBe(src);
     });
@@ -243,5 +245,62 @@ describe("Agent Workspace host bridge", () => {
         });
         expect(props.onNavigate).not.toHaveBeenCalled();
         expect(container.querySelector("iframe")).toBeNull();
+    });
+});
+
+describe("Agent Workspace runtime without the bridge", () => {
+    let container: HTMLDivElement;
+    let root: Root;
+    const mount = (props: any) => {
+        act(() => root.render(<AgentWorkspaceRuntime {...props} />));
+        const frame = container.querySelector("iframe");
+        if (frame)
+            jest.spyOn(frame.contentWindow!, "postMessage").mockImplementation(
+                () => undefined
+            );
+    };
+    beforeAll(() => {
+        Object.defineProperty(window, "crypto", {
+            configurable: true,
+            value: require("crypto").webcrypto
+        });
+        (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+    });
+    beforeEach(() => {
+        jest.useFakeTimers();
+        container = document.createElement("div");
+        document.body.appendChild(container);
+        root = createRoot(container);
+    });
+    afterEach(() => {
+        act(() => root.unmount());
+        container.remove();
+        jest.useRealTimers();
+    });
+    it("leaves the ordinary Workspace untouched by an older runtime", () => {
+        mount({ mode: "workspace" });
+        act(() => jest.advanceTimersByTime(60000));
+        expect(container.querySelector('[role="alert"]')).toBeNull();
+        expect(container.querySelector("iframe")).not.toBeNull();
+    });
+    it("tells the user when a handed-off conversation could not be opened", () => {
+        mount({ mode: "workspace", sessionId: "session-1" });
+        act(() => jest.advanceTimersByTime(30000));
+        expect(container.textContent).toContain(
+            "Select it from the conversation list"
+        );
+        expect(container.querySelector("iframe")).not.toBeNull();
+    });
+    it("explains an older runtime in Chat to Magda instead of showing the full Workspace", () => {
+        const onUnsupported = jest.fn();
+        mount({ mode: "chat", onUnsupported });
+        act(() => jest.advanceTimersByTime(29999));
+        expect(onUnsupported).not.toHaveBeenCalled();
+        act(() => jest.advanceTimersByTime(1));
+        expect(onUnsupported).toHaveBeenCalledTimes(1);
+        expect(container.querySelector("iframe")).toBeNull();
+        expect(container.textContent).toContain(
+            "Chat to Magda needs a newer version of your Agent Workspace"
+        );
     });
 });

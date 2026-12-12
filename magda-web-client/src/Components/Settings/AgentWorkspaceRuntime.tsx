@@ -7,6 +7,9 @@ import {
     CataloguePageContext
 } from "../Chatbot/agentCatalogueContext";
 
+/** How long to wait for the runtime's bridge before treating it as unsupported. */
+const BRIDGE_TIMEOUT_MS = 30000;
+
 const CHANNEL = "magda-agent-workspace";
 const EVENT_FIELDS: Record<string, string[]> = {
     ready: ["mode"],
@@ -46,39 +49,46 @@ export interface AgentRuntimeHandle {
 interface Props {
     mode?: "chat" | "workspace";
     sessionId?: string;
-    context?: CataloguePageContext | null;
+    /** Read the committed catalogue page when a prompt is submitted. */
     getContext?: () => CataloguePageContext | null;
     onSession?: (sessionId: string, busy: boolean) => void;
     onNavigate?: (path: string) => void;
     onReady?: (handle: AgentRuntimeHandle) => void;
     onPending?: (pending: boolean) => void;
     onUnavailable?: () => void;
+    /** The runtime never answered the bridge: it predates Chat to Magda. */
+    onUnsupported?: () => void;
 }
 
 /** Stable iframe + narrow host bridge. Dimensions and router context never
  * participate in its URL or identity. No credentials cross this bridge.
+ * A claimed Workspace keeps its runtime image until it is reset, so an older
+ * runtime without the bridge is a normal state after an upgrade: the full
+ * Workspace then works without it, and Chat to Magda explains the limitation.
  */
 export default function AgentWorkspaceRuntime({
     mode = "workspace",
     sessionId,
-    context,
     getContext,
     onSession,
     onNavigate,
     onReady,
     onPending,
-    onUnavailable
+    onUnavailable,
+    onUnsupported
 }: Props) {
     const iframe = useRef<HTMLIFrameElement>(null);
     const [identity] = useState(nonce);
     const [error, setError] = useState<string>();
+    const [unsupported, setUnsupported] = useState(false);
     const callbacks = useRef({
         getContext,
         onSession,
         onNavigate,
         onReady,
         onPending,
-        onUnavailable
+        onUnavailable,
+        onUnsupported
     });
     callbacks.current = {
         getContext,
@@ -86,7 +96,8 @@ export default function AgentWorkspaceRuntime({
         onNavigate,
         onReady,
         onPending,
-        onUnavailable
+        onUnavailable,
+        onUnsupported
     };
     const revision = useRef(0);
     const selected = useRef<string>();
@@ -229,29 +240,38 @@ export default function AgentWorkspaceRuntime({
         window.addEventListener("message", listener);
         // Hello covers cached loads where ready arrived before the listener.
         send("hello");
-        const timer = setTimeout(() => {
-            if (!connected.current)
-                setError(
-                    "The Agent Workspace connection could not be established. Close and reopen to retry."
-                );
-        }, 30000);
+        // The ordinary Workspace works without the bridge unless it must open
+        // a handed-off conversation.
+        const timer =
+            mode === "chat" || validSessionId(initialSession.current)
+                ? setTimeout(() => {
+                      if (connected.current) return;
+                      if (mode === "chat") {
+                          setUnsupported(true);
+                          callbacks.current.onUnsupported?.();
+                      } else
+                          setError(
+                              "The requested conversation could not be opened automatically. Select it from the conversation list."
+                          );
+                  }, BRIDGE_TIMEOUT_MS)
+                : undefined;
         return () => {
             disposed = true;
-            clearTimeout(timer);
+            if (timer !== undefined) clearTimeout(timer);
             connected.current = false;
             window.removeEventListener("message", listener);
             sendRef.current = () => undefined;
         };
     }, [identity, mode, src]);
-    useEffect(() => {
-        if (mode === "chat" && connected.current) {
-            sendRef.current("context", {
-                requestId: `context-${++sequence.current}`,
-                revision: ++revision.current,
-                context: context ?? null
-            });
-        }
-    }, [context, mode]);
+    if (unsupported)
+        return (
+            <Message type="warning" showIcon role="alert">
+                Chat to Magda needs a newer version of your Agent Workspace.
+                Your workspace moves to the current version when you start a new
+                workspace from Settings → Agent Workspace. Until then you can
+                keep using Agent Workspace there.
+            </Message>
+        );
     return (
         <>
             {error ? (
