@@ -275,14 +275,24 @@ test("the plugin is wired into the image and the Web profile", async () => {
     assert.ok(
         manifest.config.docker.include.split(" ").includes("dsh-page-context")
     );
+    // The embedded client's block must be exactly what the Host parser reads.
+    const client = (await read("dsh-client-embed/lib/client.js")).replace(
+        /\s+/g,
+        ""
+    );
+    assert.ok(
+        client.includes(
+            '`<magda-page-context v="1">${JSON.stringify(context)}</magda-page-context>`'.replace(
+                /\s+/g,
+                ""
+            )
+        ),
+        "client block format differs from the Host parser"
+    );
     assert.equal(
         pageContextBlock(dataset),
-        (await read("dsh-client-embed/lib/client.js")).includes(
-            '`<magda-page-context v="1">${JSON.stringify(context)}</magda-page-context>`'
-        )
-            ? `<magda-page-context v="1">${JSON.stringify(
-                  dataset
-              )}</magda-page-context>`
-            : "client block format differs from the Host parser"
+        `<magda-page-context v="1">${JSON.stringify(
+            dataset
+        )}</magda-page-context>`
     );
 });
