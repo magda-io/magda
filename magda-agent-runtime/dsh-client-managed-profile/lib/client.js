@@ -11,9 +11,10 @@
         }
         style.textContent = `
         /* Keep DSH's native Session navigation and Search, but hide the
-           deployment-owned Automation panel and filesystem-workspace controls. */
+           deployment-owned Automation panel, the Workspace grouping options
+           and the cold-start Workspace chip. ui-workspace's managedWorkspaces
+           option already removes adding and deleting Workspaces. */
         button[aria-label="Choose workspace"],
-        button[aria-label="Add workspace"],
         button[aria-label="View options"],
         button[aria-label="Automation tasks"] {
             display: none !important;
@@ -102,29 +103,7 @@
         }
     `;
 
-        // Existing deployment-owned destructive workspace menu filtering only.
-        // Hero branding is composed through native slots, never DOM text scans.
-        const applyManagedDom = () => {
-            for (const item of document.querySelectorAll('[role="menuitem"]')) {
-                if (
-                    item instanceof HTMLElement &&
-                    item.textContent?.trim() === "Delete workspace"
-                ) {
-                    item.style.display = "none";
-                }
-            }
-        };
-
-        applyManagedDom();
-        const observer = new MutationObserver(applyManagedDom);
-        observer.observe(document.body, {
-            childList: true,
-            subtree: true,
-            characterData: true
-        });
-
         return () => {
-            observer.disconnect();
             if (createdStyle) {
                 style.remove();
             }

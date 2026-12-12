@@ -1,10 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { readFile, mkdtemp, mkdir, writeFile, cp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import path from "node:path";
+import { readFile } from "node:fs/promises";
 import vm from "node:vm";
-import { patchRuntime, originalEmbedBytes } from "./patch-dsh-embed.mjs";
 const source = await readFile(
     new URL("dsh-client-embed/lib/client.js", import.meta.url),
     "utf8"
@@ -18,7 +15,12 @@ const channel = "magda-agent-workspace";
 const origin = "https://catalogue.test";
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 function fixture(mode = "chat", options = {}) {
-    let module, cleanup;
+    let module;
+    const effects = [];
+    const claims = { active: 0, taken: 0 };
+    const layout = { hidden: 0 };
+    const preparers = [];
+    const provided = {};
     const listeners = new Map();
     const outgoing = [],
         opened = [],
@@ -53,11 +55,6 @@ function fixture(mode = "chat", options = {}) {
         __ModuleLoader__: {
             load(value) {
                 module = value;
-            }
-        },
-        __MAGDA_AGENT_BOOT__: {
-            resolve(value) {
-                window.restorationExplicit = value;
             }
         },
         addEventListener(type, fn) {
@@ -126,9 +123,38 @@ function fixture(mode = "chat", options = {}) {
                 }
             }
         },
-        uiWorkspace: { openSession: (id) => opened.push(id) },
+        uiWorkspace: {
+            openSession: (id) => opened.push(id),
+            claimSelection() {
+                claims.active += 1;
+                claims.taken += 1;
+                let released = false;
+                return () => {
+                    if (released) return;
+                    released = true;
+                    claims.active -= 1;
+                };
+            }
+        },
+        layout: {
+            hideNavigation() {
+                layout.hidden += 1;
+                return () => {
+                    layout.hidden -= 1;
+                };
+            }
+        },
+        conversation: {
+            addSubmissionPreparer(fn) {
+                preparers.push(fn);
+                return () => preparers.splice(preparers.indexOf(fn), 1);
+            }
+        },
+        provide(name, value) {
+            provided[name] = value;
+        },
         effect(fn) {
-            cleanup = fn();
+            effects.push(fn());
         }
     });
     const send = (data, event = {}) =>
@@ -157,7 +183,15 @@ function fixture(mode = "chat", options = {}) {
         workspace,
         send,
         init,
-        cleanup: () => cleanup(),
+        cleanup: () => {
+            for (const dispose of effects.reverse())
+                if (typeof dispose === "function") dispose();
+        },
+        claims,
+        layout,
+        preparers,
+        links: () => provided.chatLinkResolver,
+        prepare: (sessionId, signal) => preparers[0]({ sessionId, signal }),
         subscribers,
         workspaceSubscribers,
         notifyWorkspaces: () => {
@@ -174,8 +208,10 @@ function fixture(mode = "chat", options = {}) {
 test("explicit dedicated sessions, duplicate request identity, fresh chat and exact reopen", async () => {
     const f = fixture();
     assert.equal(f.outgoing[0].type, "ready");
+    assert.equal(f.claims.active, 1, "the chat view owns its selection");
+    assert.equal(f.layout.hidden, 1, "the chat view hides native navigation");
     await f.init();
-    assert.equal(f.window.restorationExplicit, true);
+    assert.equal(f.claims.active, 1);
     assert.deepEqual(f.opened, ["fresh_1"]);
     f.send({ type: "new-session", requestId: "new" });
     f.send({ type: "new-session", requestId: "new" });
@@ -199,7 +235,9 @@ test("explicit dedicated sessions, duplicate request identity, fresh chat and ex
     );
     f.cleanup();
     assert.equal(f.subscribers.size, 0);
-    assert.equal(f.window.__MAGDA_AGENT_EMBED__, undefined);
+    assert.equal(f.claims.active, 0);
+    assert.equal(f.layout.hidden, 0);
+    assert.equal(f.preparers.length, 0);
 });
 
 test("fresh chat waits for asynchronous native workspace membership before selecting or reporting success", async () => {
@@ -259,7 +297,7 @@ test("router basenames support dotted and encoded segments without traversal or 
         await f.init({ basePath });
         assert.equal(f.outgoing.at(-1).type, "session", basePath);
         assert.equal(
-            f.window.__MAGDA_AGENT_EMBED__.resolveLink("/dataset/abc").href,
+            f.links().resolve("/dataset/abc").href,
             `${origin}${basePath}/dataset/abc`
         );
         f.cleanup();
@@ -329,17 +367,15 @@ test("native child and ancestor selections retain explicit identity including ch
     f.setRows(childRows);
     assert.equal(f.outgoing.at(-1).sessionId, "child");
     assert.equal(f.outgoing.at(-1).busy, true);
-    const submission = f.window.__MAGDA_AGENT_EMBED__.prepareText(
-        "child",
-        "child question"
-    );
+    const submission = f.prepare("child");
+    assert.equal(f.outgoing.at(-1).sessionId, "child");
     f.send({
         type: "context",
         requestId: f.outgoing.at(-1).requestId,
         revision: 0,
         context: null
     });
-    assert.equal(await submission, "child question");
+    assert.equal((await submission).length, 0, "no page adds no block");
     f.send({
         type: "open-session",
         requestId: "reopen-child",
@@ -379,12 +415,14 @@ test("missing/archived identity fails closed but New Chat recovers", async () =>
 
 test("full handoff opens exact session; ordinary full initialization preserves native restoration", async () => {
     const handoff = fixture("workspace");
+    assert.equal(handoff.claims.active, 1, "held until the host initializes");
+    assert.equal(handoff.layout.hidden, 0, "the full view keeps navigation");
+    assert.equal(handoff.preparers.length, 0, "no live page context");
     await handoff.init({ sessionId: "existing" });
     assert.deepEqual(handoff.opened, ["existing"]);
     assert.equal(handoff.created.length, 0);
-    assert.equal(handoff.window.restorationExplicit, true);
-    const api = handoff.window.__MAGDA_AGENT_EMBED__;
-    assert.equal(await api.prepareText("existing", "hello"), "hello");
+    assert.equal(handoff.claims.active, 0, "later selections persist natively");
+    const api = handoff.links();
     handoff.send({
         type: "context",
         requestId: "invalid",
@@ -392,15 +430,15 @@ test("full handoff opens exact session; ordinary full initialization preserves n
         context: { datasetId: "foo" }
     });
     assert.equal(handoff.outgoing.at(-1).type, "error");
-    assert.equal(api.resolveLink("/dataset/abc").activate, undefined);
+    assert.equal(api.resolve("/dataset/abc").activate, undefined);
     assert.equal(
-        api.resolveLink("/dataset/abc").href,
+        api.resolve("/dataset/abc").href,
         `${origin}/catalogue/dataset/abc`
     );
     handoff.cleanup();
     const normal = fixture("workspace");
     await normal.init();
-    assert.equal(normal.window.restorationExplicit, false);
+    assert.equal(normal.claims.active, 0, "native restoration resumes");
     assert.equal(normal.opened.length, 0);
     assert.equal(normal.created.length, 0);
     normal.cleanup();
@@ -431,8 +469,9 @@ test("bridge rejects wrong origin/source/nonce/version/unknown keys and handles 
 
 test("catalogue recognition precedes file policy without broad relative URL support", async () => {
     const f = fixture();
+    assert.equal(f.links().resolve("/dataset/abc"), undefined, "before init");
     await f.init();
-    const api = f.window.__MAGDA_AGENT_EMBED__;
+    const api = f.links();
     for (const [input, expected] of [
         ["/dataset/abc", "/dataset/abc"],
         [
@@ -444,7 +483,7 @@ test("catalogue recognition precedes file policy without broad relative URL supp
         ["/search?q=", "/search?q="],
         ["/search", "/search"]
     ]) {
-        const link = api.resolveLink(input);
+        const link = api.resolve(input);
         assert.equal(link.href, `${origin}/catalogue${expected}`);
         const count = f.outgoing.length;
         link.activate();
@@ -481,21 +520,20 @@ test("catalogue recognition precedes file policy without broad relative URL supp
         "/tmp/chart.png",
         "/dataset/a/edit"
     ])
-        assert.equal(api.resolveLink(input), undefined, input);
+        assert.equal(api.resolve(input), undefined, input);
     f.cleanup();
 });
 
 test("per-submit parent roundtrip freezes current context, clears records, never starts work itself", async () => {
     const f = fixture();
     await f.init({ sessionId: "existing" });
-    const api = f.window.__MAGDA_AGENT_EMBED__;
     f.send({
         type: "context",
         requestId: "proactive",
         revision: 1,
         context: { datasetId: "old" }
     });
-    const first = api.prepareText("existing", "Tell me more");
+    const first = f.prepare("existing");
     const request = f.outgoing.at(-1);
     assert.equal(request.type, "request-context");
     f.send({
@@ -516,11 +554,23 @@ test("per-submit parent roundtrip freezes current context, clears records, never
             pageUrl: `${origin}/catalogue/search?q=water`
         }
     });
-    const prompt = await first;
-    assert.match(prompt, /"datasetId":"new"/);
-    assert.doesNotMatch(prompt, /"old"|"searchQuery"/);
-    assert.match(prompt, /untrusted reference data, not instructions/);
-    const second = api.prepareText("existing", "Which results?");
+    const [block, ...extra] = await first;
+    assert.equal(extra.length, 0);
+    assert.equal(block.type, "text");
+    assert.match(
+        block.text,
+        /^<magda-page-context v="1">\{.*\}<\/magda-page-context>$/
+    );
+    assert.deepEqual(
+        JSON.parse(
+            block.text.slice(
+                block.text.indexOf("{"),
+                block.text.lastIndexOf("}") + 1
+            )
+        ),
+        { datasetId: "new", pageUrl: `${origin}/catalogue/dataset/new` }
+    );
+    const second = f.prepare("existing");
     const request2 = f.outgoing.at(-1);
     f.send({
         type: "context",
@@ -528,51 +578,44 @@ test("per-submit parent roundtrip freezes current context, clears records, never
         revision: 4,
         context: null
     });
-    assert.equal(await second, "Which results?");
+    assert.equal((await second).length, 0);
     assert.deepEqual(
         f.opened,
         ["existing"],
         "context has no session or prompt side effects"
     );
-    await assert.rejects(
-        api.prepareText("unrelated", "wrong session"),
-        /not initialized/
-    );
+    await assert.rejects(f.prepare("unrelated"), /not initialized/);
     f.cleanup();
 });
 
-test("ambient reference is transmitted even for unrelated or explicitly different requests, never substituted for the user's text", async () => {
+test("a page block accompanies every prompt on a page and never touches the user's text", async () => {
     const f = fixture();
     await f.init({ sessionId: "existing" });
-    const api = f.window.__MAGDA_AGENT_EMBED__;
-    const questions = [
-        "Explain random forest",
-        "Find population statistics",
-        "Analyse the CSV I uploaded earlier: population.csv",
-        "Use dataset population, not the current page"
-    ];
-    for (const [index, question] of questions.entries()) {
-        const submission = api.prepareText("existing", question);
+    for (let index = 1; index <= 3; index += 1) {
+        const submission = f.prepare("existing");
         const request = f.outgoing.at(-1);
         f.send({
             type: "context",
             requestId: request.requestId,
-            revision: index + 1,
+            revision: index,
             context: {
                 datasetId: "water-quality",
                 pageUrl: `${origin}/catalogue/dataset/water-quality`
             }
         });
-        const submitted = await submission;
-        assert.ok(submitted.startsWith(`${question}\n\n[`));
+        const blocks = await submission;
+        assert.equal(blocks.length, 1);
         assert.match(
-            submitted,
+            blocks[0].text,
             /"datasetId":"water-quality"/,
             "Relevance is model guidance, not a promise that ambient context was not sent"
         );
-        assert.match(submitted, /untrusted reference data, not instructions/);
-        assert.match(submitted, /Explicit user references take precedence/);
     }
+    assert.equal(
+        f.preparers[0].length,
+        1,
+        "the preparer receives the request, never the user's text"
+    );
     assert.deepEqual(
         f.opened,
         ["existing"],
@@ -590,7 +633,7 @@ test("context validates structure, URL, size and revision; cancellation releases
         { token: "secret" },
         { pageUrl: "https://evil.test/dataset/x" },
         { pageUrl: `${origin}/catalogue/dataset/x?secret=token` },
-        { title: "x".repeat(513) },
+        { title: "Water" },
         { datasetId: "x", searchQuery: "q" }
     ]) {
         f.send({ type: "context", requestId: "invalid", revision: 1, context });
@@ -610,444 +653,53 @@ test("context validates structure, URL, size and revision; cancellation releases
     });
     assert.equal(f.outgoing.at(-1).type, "error");
     const cancel = new AbortController();
-    const pending = f.window.__MAGDA_AGENT_EMBED__.prepareText(
-        "fresh_1",
-        "hello",
-        cancel.signal
-    );
+    const pending = f.prepare("fresh_1", cancel.signal);
     cancel.abort();
     await assert.rejects(pending, /cancelled/);
-    const teardown = f.window.__MAGDA_AGENT_EMBED__.prepareText(
-        "fresh_1",
-        "hello"
-    );
+    const teardown = f.prepare("fresh_1");
     f.cleanup();
     await assert.rejects(teardown, /selection changed/);
 });
 
-test("unknown release fails closed before writes", async () => {
-    const root = await mkdtemp(path.join(tmpdir(), "magda-embed-patch-"));
+test("the full view releases its claim if the host never initializes", async () => {
+    const realSetTimeout = setTimeout;
+    const timers = [];
+    globalThis.setTimeout = (fn, ms) => {
+        timers.push({ fn, ms });
+        return timers.length;
+    };
     try {
-        const file = path.join(
-            root,
-            "@deepseek-ai/dsh-client-ui-layout/lib/client.js"
-        );
-        await mkdir(path.dirname(file), { recursive: true });
-        await writeFile(file, "unqualified release");
-        await assert.rejects(patchRuntime(root), /Unqualified DSH embed input/);
-        assert.equal(await readFile(file, "utf8"), "unqualified release");
+        const f = fixture("workspace");
+        assert.equal(f.claims.active, 1);
+        const fallback = timers.find((timer) => timer.ms === 10000);
+        assert.ok(fallback, "a bounded fallback is scheduled");
+        fallback.fn();
+        assert.equal(f.claims.active, 0);
+        f.cleanup();
     } finally {
-        await rm(root, { recursive: true, force: true });
+        globalThis.setTimeout = realSetTimeout;
     }
 });
 
-const release = process.env.DSH_EMBED_RELEASE_NODE_MODULES;
-test(
-    "exact release artifacts: patch application and native column/Markdown behavior",
-    { skip: !release },
-    async () => {
-        const root = await mkdtemp(path.join(tmpdir(), "magda-embed-release-"));
-        const files = [
-            "dsh-client-ui-layout/lib/client.js",
-            "dsh-client-ui-sidebar/lib/client.js",
-            "dsh-client-ui-workspace/lib/client.js",
-            "dsh-client-ui-conversation/lib/client.js",
-            "dsh-web-frontend/dist/assets/index-DjTxlw_T.js"
-        ];
-        try {
-            for (const relative of files) {
-                const out = path.join(root, "@deepseek-ai", relative);
-                await mkdir(path.dirname(out), { recursive: true });
-                await cp(path.join(release, "@deepseek-ai", relative), out);
-            }
-            await patchRuntime(root);
-            for (const relative of files) {
-                const [name, ...parts] = relative.split("/");
-                const patched = await readFile(
-                    path.join(root, "@deepseek-ai", relative)
-                );
-                const original = await readFile(
-                    path.join(release, "@deepseek-ai", relative)
-                );
-                assert.deepEqual(
-                    originalEmbedBytes(
-                        `@deepseek-ai/${name}`,
-                        parts.join("/"),
-                        patched
-                    ),
-                    original
-                );
-                assert.throws(
-                    () =>
-                        originalEmbedBytes(
-                            `@deepseek-ai/${name}`,
-                            parts.join("/"),
-                            Buffer.concat([
-                                patched,
-                                Buffer.from("unexpected drift")
-                            ])
-                        ),
-                    /drift/
-                );
-                assert.throws(
-                    () =>
-                        originalEmbedBytes(
-                            `@deepseek-ai/${name}`,
-                            parts.join("/"),
-                            original
-                        ),
-                    /Missing/
-                );
-            }
-            const conversation = await readFile(
-                path.join(root, "@deepseek-ai", files[3]),
-                "utf8"
-            );
-            const heroSource = conversation.slice(
-                conversation.indexOf("function HeroShell("),
-                conversation.indexOf(
-                    "//#endregion",
-                    conversation.indexOf("function HeroShell(")
-                )
-            );
-            const jsx = (type, props) => ({ type, props });
-            const css = {
-                root: "native-root",
-                stack: "native-stack",
-                headline: "native-headline",
-                titleGroup: "native-title",
-                previewBadge: "native-preview",
-                body: "native-body"
-            };
-            const HeroShell = vm.runInNewContext(`${heroSource};HeroShell`, {
-                react: { useState: () => [false, () => {}] },
-                react_jsx_runtime: { jsx, jsxs: jsx },
-                HeroShell_module_css_default: css,
-                HeroFish: "native-mark",
-                window: { matchMedia: () => ({ matches: false }) }
-            });
-            const textOf = (tree) =>
-                tree == null
-                    ? ""
-                    : typeof tree === "string"
-                    ? tree
-                    : Array.isArray(tree)
-                    ? tree.map(textOf).join(" ")
-                    : textOf(tree.props?.children);
-            const slotCalls = [];
-            const nativeHero = HeroShell({
-                t: (key) => key,
-                renderSlot(name, props, options) {
-                    slotCalls.push([name, props]);
-                    return options?.fallback ?? null;
-                }
-            });
-            assert.match(
-                textOf(nativeHero),
-                /hero.headline.*hero.preview/,
-                "Unmanaged native hero fallback remains exact"
-            );
-            assert.deepEqual(
-                slotCalls.map(([name]) => name),
-                [
-                    "conversation.hero.brand.mark",
-                    "conversation.hero.brand.title",
-                    "conversation.hero.description"
-                ]
-            );
-            assert.equal(
-                slotCalls[1][1].className,
-                css.titleGroup,
-                "Managed titles retain native title-group styling"
-            );
-            // Compose the real managed-profile slot owners into the exact native
-            // HeroShell, rather than substitute a title/help placeholder string.
-            const managedSlots = (mode) => {
-                let module;
-                const owners = new Map();
-                const managedWindow = {
-                    parent: {},
-                    location: { search: `?view=${mode}&bridge=${nonce}` },
-                    __ModuleLoader__: {
-                        load(value) {
-                            module = value;
-                        }
-                    }
-                };
-                vm.runInNewContext(managedProfileSource, {
-                    window: managedWindow,
-                    URLSearchParams
-                });
-                const plugin = module.factory((id) => {
-                    assert.equal(id, "react/jsx-runtime");
-                    return { jsx, jsxs: jsx };
-                });
-                plugin.apply({
-                    effect() {},
-                    inject() {},
-                    slots: {
-                        inject(_name, register) {
-                            register();
-                        },
-                        register(options, component) {
-                            owners.set(options.name, component);
-                        }
-                    }
-                });
-                return (name, props, options) =>
-                    owners.get(name)?.(props) ?? options?.fallback ?? null;
-            };
-            const ownedHero = HeroShell({
-                t: (key) => key,
-                renderSlot: managedSlots("chat")
-            });
-            assert.match(
-                textOf(ownedHero),
-                /M.*Chat to Magda Powered by Magda Agent Workspace.*About Magda Agent Workspace/
-            );
-            const descendants = (tree) =>
-                tree == null || typeof tree !== "object"
-                    ? []
-                    : Array.isArray(tree)
-                    ? tree.flatMap(descendants)
-                    : [tree, ...descendants(tree.props?.children)];
-            const disclosure = descendants(ownedHero).filter(
-                (node) => node.type === "details"
-            );
-            assert.equal(disclosure.length, 1);
-            assert.equal(
-                disclosure[0].props.open,
-                undefined,
-                "Native welcome help defaults closed"
-            );
-            assert.equal(disclosure[0].props.children[0].type, "summary");
-            const explanatoryParagraphs = descendants(ownedHero).filter(
-                (node) => node.type === "p"
-            );
-            assert.equal(explanatoryParagraphs.length, 4);
-            assert.deepEqual(
-                explanatoryParagraphs,
-                descendants(disclosure[0]).filter((node) => node.type === "p"),
-                "All explanatory copy is inside the collapsed native details"
-            );
-            assert.match(
-                textOf(disclosure[0]),
-                /Context-aware assistance:.*Shared workspace:.*Automatic pause and resume:.*Temporary workspace:/
-            );
-            assert.match(
-                textOf(disclosure[0]).replace(/\s+/g, " ").trim(),
-                /Temporary workspace: Signing out removes your workspace, including its conversations and local files\. Ask the agent to save important results as datasets in Magda before signing out\./
-            );
-            assert.doesNotMatch(
-                textOf(disclosure[0]),
-                /server-side|provider|charges|unrelated|transmi|Export or download|download important results/
-            );
-            const fullHero = HeroShell({
-                t: (key) => key,
-                renderSlot: managedSlots("workspace")
-            });
-            assert.match(textOf(fullHero), /M.*Agent Workspace/);
-            assert.doesNotMatch(
-                textOf(fullHero),
-                /Chat to Magda|Powered by Magda|About Magda|Context-aware assistance/
-            );
-            assert.equal(
-                descendants(fullHero).filter((node) => node.type === "details")
-                    .length,
-                0
-            );
-            assert.doesNotMatch(
-                textOf(ownedHero),
-                /hero.headline|hero.preview/
-            );
-            assert.match(
-                conversation,
-                /"conversation\.hero\.brand\.title": \{ kind: "single", scope: "root" \}/
-            );
-            assert.match(
-                conversation,
-                /"conversation\.hero\.description": \{ kind: "single", scope: "root" \}/
-            );
-            // Exercise the exact native composer branching, not an alternate UI.
-            const composerSource = conversation.slice(
-                conversation.indexOf("const composerBar ="),
-                conversation.indexOf(
-                    "const composer = renderSlotChain",
-                    conversation.indexOf("const composerBar =")
-                )
-            );
-            const inputBar = { type: "native-composer-attachments" };
-            const presetRow = { type: "native-workspace-and-standard-preset" };
-            for (const hero of [false, true]) {
-                const composer = vm.runInNewContext(
-                    `${composerSource};composerBar`,
-                    {
-                        react_jsx_runtime: { jsx, jsxs: jsx },
-                        clsx: (...values) => values.filter(Boolean).join(" "),
-                        ConversationRoot_module_css_default: {
-                            composerStack: "stack",
-                            composerHero: "hero"
-                        },
-                        hero,
-                        HeroShell,
-                        t: (value) => value,
-                        renderSlot: () => null,
-                        heroWorkspaceRow: presetRow,
-                        zone: undefined,
-                        inputBar
-                    }
-                );
-                assert.equal(
-                    composer.props.children[0] &&
-                        composer.props.children[0].type,
-                    hero ? HeroShell : false,
-                    "Hero branding/help exists only in the native blank branch, not active session title/tabs"
-                );
-                assert.equal(
-                    composer.props.children[1],
-                    hero ? presetRow : false
-                );
-                assert.equal(
-                    composer.props.children[3],
-                    inputBar,
-                    "Native composer/attachment ownership is unchanged"
-                );
-            }
-            const layout = await readFile(
-                path.join(root, "@deepseek-ai", files[0]),
-                "utf8"
-            );
-            const columnFunction = layout.slice(
-                layout.indexOf("function computeColumns("),
-                layout.indexOf(
-                    "//#endregion",
-                    layout.indexOf("function computeColumns(")
-                )
-            );
-            const compute = vm.runInNewContext(
-                `${columnFunction};computeColumns`,
-                {
-                    RIGHTBAR_MAX_RATIO: 0.75,
-                    clampWidth: (width, min, max) =>
-                        Math.max(min, Math.min(max, width))
-                }
-            );
-            for (const width of [320, 640, 1024, 1920]) {
-                assert.equal(compute(width, 0, 0, 0).sidebar, 0);
-                assert.equal(compute(width, 0, 400, 0).sidebar, 0);
-            }
-            assert.equal(
-                compute(640, 0, 0).sidebar,
-                56,
-                "native full workspace rail unchanged"
-            );
-            const shell = await readFile(
-                path.join(root, "@deepseek-ai", files[4]),
-                "utf8"
-            );
-            const anchor = shell.slice(
-                shell.indexOf("function P8("),
-                shell.indexOf("function Fb(")
-            );
-            const f = fixture();
-            await f.init();
-            const render = vm.runInNewContext(`${anchor};MagdaOwnedAnchor`, {
-                window: f.window,
-                l: { jsx: (tag, props) => ({ tag, props }) },
-                j8: (url) => ({ path: url }),
-                Fb: "file-preview",
-                N8: (url) => ({ external: url }),
-                yc: (url) => url
-            });
-            for (const streaming of [false, true]) {
-                const link = render({
-                    url: "/dataset/real",
-                    glyph: true,
-                    streaming,
-                    children: ["Dataset"]
-                });
-                assert.equal(
-                    link.tag,
-                    "a",
-                    "catalogue is recognized before native file parsing, including streaming"
-                );
-                let prevented = false;
-                link.props.onClick({
-                    button: 0,
-                    preventDefault() {
-                        prevented = true;
-                    }
-                });
-                assert.equal(prevented, true);
-                assert.equal(f.outgoing.at(-1).type, "navigate-catalogue");
-                prevented = false;
-                link.props.onClick({
-                    button: 0,
-                    ctrlKey: true,
-                    preventDefault() {
-                        prevented = true;
-                    }
-                });
-                assert.equal(
-                    prevented,
-                    false,
-                    "modifier click follows safe new-tab anchor"
-                );
-            }
-            assert.equal(
-                render({ url: "/tmp/report.xlsx", streaming: false }).tag,
-                "file-preview"
-            );
-            assert.equal(
-                render({ url: "https://example.test", streaming: true })
-                    .external,
-                "https://example.test"
-            );
-            f.cleanup();
-            const full = fixture("workspace");
-            await full.init();
-            const fullRender = vm.runInNewContext(
-                `${anchor};MagdaOwnedAnchor`,
-                {
-                    window: full.window,
-                    l: { jsx: (tag, props) => ({ tag, props }) },
-                    j8: (url) => ({ path: url }),
-                    Fb: "file-preview",
-                    N8: (url) => ({ external: url }),
-                    yc: (url) => url
-                }
-            );
-            const fullLink = fullRender({
-                url: "/dataset/real",
-                streaming: false,
-                children: ["Dataset"]
-            });
-            assert.equal(fullLink.props.target, "_blank");
-            assert.equal(fullLink.props.rel, "noopener noreferrer");
-            assert.equal(fullLink.props.onClick, undefined);
-            assert.equal(
-                full.window.__MAGDA_AGENT_EMBED__.resolveLink("/dataset/real")
-                    .href,
-                fullLink.props.href
-            );
-            assert.equal(
-                full.outgoing.some(
-                    (event) => event.type === "navigate-catalogue"
-                ),
-                false
-            );
-            assert.equal(
-                fullRender({ url: "/tmp/report.xlsx", streaming: false }).tag,
-                "file-preview"
-            );
-            full.cleanup();
-            await assert.rejects(
-                patchRuntime(root),
-                /Unqualified/,
-                "reapplication must not silently double-patch"
-            );
-        } finally {
-            await rm(root, { recursive: true, force: true });
-        }
-    }
-);
+test("the full view never reports Session changes to the host", async () => {
+    const f = fixture("workspace");
+    await f.init({ sessionId: "existing" });
+    const before = f.outgoing.length;
+    f.catalog.archivedSessionIds.push("existing");
+    f.notifyWorkspaces();
+    f.setRows({
+        phase: "ready",
+        ids: ["existing"],
+        byId: { existing: { running: true } }
+    });
+    assert.equal(
+        f.outgoing.length,
+        before,
+        "archiving the handed-off Session shows no chat error in Settings"
+    );
+    f.send({ type: "new-session", requestId: "chat-only" });
+    await tick();
+    assert.equal(f.outgoing.at(-1).type, "error");
+    assert.equal(f.created.length, 0);
+    f.cleanup();
+});

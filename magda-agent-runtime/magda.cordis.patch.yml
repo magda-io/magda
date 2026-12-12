@@ -129,6 +129,10 @@
     # separate row, so it can be disabled independently.
     - id: magda-catalogue-guidance
       name: "@magda/dsh-catalogue-guidance"
+    # Turns Chat to Magda's per-prompt page-context block into a sourced,
+    # untrusted snapshot message after the user's message.
+    - id: magda-page-context
+      name: "@magda/dsh-page-context"
     # Typed Agent Skill tools run `mgd agent-skill publish|delete|sync|pull`
     # from the host process with fixed arguments, so publishing needs only the
     # user's publishing decision, not a generic Bash sandbox escalation.
@@ -165,4 +169,11 @@
 - id: workspace-controller
   config:
     documentsDirectory: /data/workspace
+    # The default Workspace lives at /data/workspace/agent-harness/default-workspace.
+    applicationDirectory: agent-harness
     documentsLookupTimeoutMs: 10000
+
+# Magda provisions one managed Workspace per user: no adding or deleting Workspaces.
+- id: ui-workspace
+  config:
+    managedWorkspaces: true

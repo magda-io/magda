@@ -920,10 +920,15 @@ assert.doesNotMatch(
     /python|child_process/,
     "Agent Skill synchronization must use only portable Node.js filesystem APIs"
 );
-assert.match(
+assert.doesNotMatch(
     dockerfile,
-    /deepseek-harness.*agent-harness/s,
-    "The pinned DSH default workspace path must be renamed during the image build"
+    /sed -i|patch-dsh-embed/,
+    "The pinned DSH release is installed unmodified; behaviour comes from configuration and plugins"
+);
+assert.match(
+    await readFile(new URL("magda.cordis.patch.yml", import.meta.url), "utf8"),
+    /- id: workspace-controller\n\s+config:\n(?:\s+.*\n)*?\s+applicationDirectory: agent-harness\n/,
+    "The default Workspace must stay at /data/workspace/agent-harness/default-workspace"
 );
 assert.doesNotMatch(
     dockerfile,
@@ -1175,7 +1180,6 @@ assert.match(
 );
 for (const hiddenWorkspaceControl of [
     "Choose workspace",
-    "Add workspace",
     "View options",
     "Automation tasks"
 ]) {
@@ -1186,19 +1190,14 @@ for (const hiddenWorkspaceControl of [
     );
 }
 assert.match(
-    managedClient,
-    /item\.textContent\?\.trim\(\) === "Delete workspace"/,
-    "The managed UI must hide DSH's destructive workspace action"
+    cordisPatch,
+    /- id: ui-workspace\n\s+config:\n\s+managedWorkspaces: true/,
+    "ui-workspace's managedWorkspaces option removes adding and deleting Workspaces, including Mod+O"
 );
 assert.doesNotMatch(
     managedClient,
-    /querySelectorAll\("span"\)|Into the Unknown|element\.textContent\s*=/,
-    "Native hero slots replace broad cosmetic DOM scans and text rewriting"
-);
-assert.equal(
-    (managedClient.match(/new MutationObserver\(/g) || []).length,
-    1,
-    "Branding must not add another observer to the existing menu filtering"
+    /Add workspace|Delete workspace|MutationObserver|querySelectorAll\("span"\)|Into the Unknown|element\.textContent\s*=/,
+    "Workspace management is configuration, not label-keyed styles or DOM scans"
 );
 let loadedManagedModule;
 const managedWindow = {
