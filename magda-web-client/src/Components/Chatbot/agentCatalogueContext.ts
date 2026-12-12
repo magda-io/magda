@@ -147,16 +147,3 @@ export function catalogueContext(
         pageUrl
     };
 }
-
-export function isChatbotRoute(pathname: string): boolean {
-    const path = committedPath(pathname);
-    return (
-        !!path &&
-        (["/home", "/search", "/drafts", "/all-datasets", "/error"].includes(
-            path
-        ) ||
-            /^\/page\/[^/]+$/.test(path) ||
-            path === "/organisations" ||
-            !!cataloguePath(path))
-    );
-}

@@ -15,7 +15,7 @@ import IconButton from "rsuite/IconButton";
 import Loader from "rsuite/Loader";
 import { BsChatRightDotsFill } from "react-icons/bs";
 import { canAccessAgentWorkspace } from "../Settings/agentWorkspaceAccess";
-import { isChatbotRoute } from "./agentCatalogueContext";
+import { matchesChatbotRoute } from "./chatbotRoutes";
 import {
     createWorkspaceOpeningPreparation,
     WorkspaceOpeningPreparation
@@ -51,7 +51,7 @@ export default function AgentChatLauncher() {
         config.featureFlags.agentWorkspace &&
         !isSigningOut &&
         canAccessAgentWorkspace(user) &&
-        isChatbotRoute(location.pathname);
+        matchesChatbotRoute(location.pathname, "agent");
     useEffect(() => {
         if (previousUser.current !== user?.id || isSigningOut) {
             if (previousUser.current) {

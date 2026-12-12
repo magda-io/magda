@@ -1,8 +1,4 @@
-import {
-    catalogueContext,
-    cataloguePath,
-    isChatbotRoute
-} from "./agentCatalogueContext";
+import { catalogueContext, cataloguePath } from "./agentCatalogueContext";
 
 describe("catalogue navigation boundary", () => {
     it.each([
@@ -93,14 +89,13 @@ describe("catalogue navigation boundary", () => {
             "file name"
         ]
     ])(
-        "keeps the real read-only detail view %s eligible with canonical context",
+        "extracts canonical context from the real read-only detail view %s",
         (pathname, datasetId, distributionId) => {
             const canonical =
                 `/dataset/${encodeURIComponent(datasetId!)}` +
                 (distributionId
                     ? `/distribution/${encodeURIComponent(distributionId)}`
                     : "");
-            expect(isChatbotRoute(pathname!)).toBe(true);
             expect(
                 catalogueContext(
                     { pathname: pathname!, search: "?q=water&token=secret" },
@@ -120,7 +115,6 @@ describe("catalogue navigation boundary", () => {
                 "/dataset/current/details",
                 "/dataset/current/distribution/file/details"
             ]) {
-                expect(isChatbotRoute(pathname)).toBe(true);
                 expect(
                     catalogueContext(
                         { pathname, search: `?version=${version}&q=water` },
@@ -164,30 +158,9 @@ describe("catalogue navigation boundary", () => {
     ])(
         "does not mistake an unsafe or unknown subroute %s for a details alias",
         (pathname) => {
-            expect(isChatbotRoute(pathname)).toBe(false);
             expect(
                 catalogueContext({ pathname, search: "" }, "https://magda.test")
             ).toBeNull();
         }
     );
-    it("covers original catalogue pages without retaining clients on Settings/admin", () => {
-        [
-            "/home",
-            "/search",
-            "/organisations",
-            "/organisations/org",
-            "/drafts",
-            "/all-datasets",
-            "/dataset/d",
-            "/dataset/d/distribution/f",
-            "/page/about",
-            "/error"
-        ].forEach((path) => expect(isChatbotRoute(path)).toBe(true));
-        [
-            "/settings/agent-workspace",
-            "/admin",
-            "/login",
-            "/dataset/add"
-        ].forEach((path) => expect(isChatbotRoute(path)).toBe(false));
-    });
 });

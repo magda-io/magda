@@ -22,7 +22,8 @@ import AgentWorkspaceRuntime, {
     AgentRuntimeHandle,
     validSessionId
 } from "../Settings/AgentWorkspaceRuntime";
-import { catalogueContext, isChatbotRoute } from "./agentCatalogueContext";
+import { catalogueContext } from "./agentCatalogueContext";
+import { matchesChatbotRoute } from "./chatbotRoutes";
 import "./AgentChatBox.scss";
 
 /** RSuite enforces document focus but does not wrap Tab at browser-chrome
@@ -157,7 +158,8 @@ export default function AgentChatBox({
             <Prompt
                 when={running && busy}
                 message={(next) =>
-                    handingOff.current || isChatbotRoute(next.pathname)
+                    handingOff.current ||
+                    matchesChatbotRoute(next.pathname, "agent")
                         ? true
                         : "The agent may still be working. Leaving this page disconnects Chat to Magda but does not explicitly stop the task. Leave this conversation?"
                 }
