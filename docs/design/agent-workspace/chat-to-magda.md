@@ -1,6 +1,6 @@
 # Chat to Magda powered by Agent Workspace
 
-**Status:** Implemented on `next` by [#4060](https://github.com/magda-io/magda/pull/4060) and its follow-up [#4068](https://github.com/magda-io/magda/pull/4068), which moves the DSH integration into [dsh-fork#42](https://github.com/magda-io/dsh-fork/pull/42) and revises the page-context representation (sections 4A and 6D).  
+**Status:** Implemented in [#4060](https://github.com/magda-io/magda/pull/4060) and its follow-up [#4068](https://github.com/magda-io/magda/pull/4068) (both targeting `next`), which moves the DSH integration into [dsh-fork#42](https://github.com/magda-io/dsh-fork/pull/42) and revises the page-context representation (sections 4A and 6D).  
 **Target:** Magda v8, `next` branch.  
 **Tracking:** [Epic #4052](https://github.com/magda-io/magda/issues/4052), [Stage 1 #4053](https://github.com/magda-io/magda/issues/4053), [Stage 2 #4054](https://github.com/magda-io/magda/issues/4054). Related: [#4050](https://github.com/magda-io/magda/issues/4050), full-screen Agent Workspace, implemented by [#4057](https://github.com/magda-io/magda/pull/4057).
 
