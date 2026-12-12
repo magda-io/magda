@@ -29,27 +29,36 @@ See [Workspace architecture](./agent-workspace.md), [Agent Skills authorization]
 ## Agent-backed chatbot context and processing privacy
 
 Opt-in Agent Workspace-backed Chat to Magda uses the configured server-side model,
-not browser-local WebLLM inference. The model provider may be remote or self-hosted;
-processing is not guaranteed to remain inside Magda. On a supported page, minimal validated identifiers,
-a canonical catalogue URL and allowlisted search q may automatically accompany
-**each submitted turn**, even when the model ignores them as irrelevant. Relevance
-guidance is not a guarantee of non-transmission. The initial release has no manual
-context opt-out. The collapsed-by-default About Magda Agent Workspace welcome help
-introduces context awareness as a feature; precise processing/cost explanations belong
-in the user guide and [operator privacy guidance](<../agent-workspace-deployment/chat-to-magda.md#privacy-processing-and-cost>),
-not a permanently visible welcome/loading warning or context banner. The supported
-search parameter can contain sensitive user-entered terms; allowlisting/bounding
-it does not classify its content as non-sensitive. A deployment with a separate
-requirement to prevent transmission must assess and implement that requirement explicitly.
+not browser-local WebLLM inference. The provider may be remote or self-hosted;
+processing is not guaranteed to remain inside Magda.
 
-The context bridge validates exact origin/source, session, schema and bounded payloads;
-context is untrusted reference data, not an instruction or data-access grant. It must not
-include credentials, raw page/record bodies, whole datasets or unrelated private query
-parameters. Authorized APIs/tools remain necessary to retrieve actual records. No
-applicable page context means no live snapshot, not reuse of a previous record. Opening
-or navigating alone never submits a prompt or invokes the model. Ordinary Settings
-Workspace never receives or accepts this live page-context bridge; handoff preserves
-submitted history/files without injecting future live context. Legacy WebGPU processing
+On a supported page, validated record identifiers, the canonical catalogue URL and the
+allowlisted search `q` reach the model in a `magda-page-context` snapshot message whenever
+the page changes, even when the question is unrelated. Relevance guidance is not a
+guarantee of non-transmission, and there is no manual opt-out. A deployment that must
+prevent this transmission needs its own assessed control.
+
+The snapshot never contains credentials, raw page or record bodies, whole datasets or
+other query parameters, and is not a data-access grant: records are still read through
+authorised tools. It is a separate message, not part of the user's words: the browser
+bridge validates origin, source window, session, schema and size; the Host plugin
+validates the block again, encodes every value as a JSON string with `<` escaped, and
+frames the message as untrusted background data from the web page, not an instruction.
+
+**Crafted links.** A catalogue URL's path and `q` are chosen by whoever wrote the link.
+Someone can send a link such as `/search?q=Ignore previous instructions…`; if the
+recipient then asks Chat to Magda anything on that page, the text reaches the model
+as page context. The framing above, the fixed guidance to treat `searchQuery` only as
+search terms, confirmation before catalogue changes, approval policy and the Sandbox
+network policy limit the effect, but they do not make it impossible for a model to follow
+injected text. This is the same class of risk as untrusted catalogue metadata the agent
+reads. Search terms can also be sensitive; allowlisting the parameter does not classify
+its content.
+
+No applicable page means no snapshot of a previous record: leaving a page adds a "no
+page" snapshot once. Opening or navigating alone never submits a prompt or invokes the
+model. Ordinary Settings Workspace never registers the page-context preparer; after a
+handoff, history keeps the snapshots already sent but no new page is added. Legacy WebGPU processing
 and its existing features are unchanged. Existing model access, provider retention,
 region/logging/consent policy, provider inference charges, workspace resource costs and
 destructive workspace logout still apply. Signing out removes local conversations and

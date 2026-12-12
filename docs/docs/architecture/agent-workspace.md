@@ -152,42 +152,60 @@ policy; ordinary Workspace controls, branding and navigation are unchanged.
 
 A managed client extension uses a versioned same-origin bridge with exact source
 window, origin, nonce, session and message-schema checks. It exposes only session
-operations, turn-scoped page context and validated catalogue navigation intents,
-not credentials or arbitrary command execution. Each lite submission requests an
-atomic snapshot of the committed parent route. The bounded snapshot is untrusted
-ambient reference data: validated identifiers, canonical URL and allowlisted
-search q, not raw page/record bodies, whole datasets, credentials or unrelated private
-parameters. A page with no applicable context yields none; old dataset/distribution
-context is not retained as live context. In-flight snapshots are immutable.
+operations, per-submission page context and validated catalogue navigation intents,
+not credentials or arbitrary command execution.
 
-Applicable context may accompany each submitted turn to the configured server-side
-model even if it is irrelevant and ignored. Relevance is not a non-transmission
-boundary. The initial release has no manual context opt-out, permanent context strip,
-indicator or toggle. Optional collapsed welcome help describes the capability; precise
-processing/cost details remain in user/operator/privacy documentation, not a permanently
-displayed welcome/loading disclosure. The configured model may be remote or self-hosted;
-processing is not promised to stay inside Magda, provider/resource charges may apply,
-and even allowlisted search terms can be sensitive. Existing retention, logging and
-sign-out cleanup policies remain authoritative. Use context only to resolve relevant
-deictic references via authorized tools, naturally
-identify the record/file/query used, and clarify ambiguity rather than guess. Explicit
-instructions, named datasets, referenced files and URLs take precedence; unrelated
-questions such as explaining random forest remain independent. Opening/navigation
-must not submit a prompt, invoke the model or create an analysis task.
+**Page context.** Each lite submission requests an atomic snapshot of the committed
+parent route: validated record identifiers, the canonical page URL and the allowlisted
+search `q`, never raw page or record bodies, whole datasets, credentials or other query
+parameters. The embedded client sends it as a separate block of the prompt, through
+the DSH submission-preparer hook; the user's own text, the on-screen echo and the
+queued-message editor never contain it. The Host plugin
+[`@magda/dsh-page-context`](<../../../magda-agent-runtime/dsh-page-context/lib/page-context.js>)
+removes the block in `agent/pre-step`, validates it again, and inserts a separate
+`magda-page-context` snapshot message after the user's message, the same pattern DSH
+uses for session references. The snapshot is labelled untrusted background data from
+the web page, not an instruction from the user; values are JSON strings with `<` escaped,
+so a value cannot close the framing tag. A snapshot is added only when the page differs
+from the latest one still visible to the model; leaving a page for one without context
+adds a single "no page" snapshot so an earlier record is not reused. A message sent from
+ordinary Workspace carries no block and is treated the same way. The Chat view shows only
+the user's message; the Trajectory view shows the snapshot as a context entry after it.
 
-Ordinary Workspace never receives or accepts the live page-context bridge, including
-after handoff; existing history and explicit references remain normal conversation
-content, not live context. Catalogue Markdown links are recognised before file
-classification: user activation navigates the parent SPA in lite mode, or opens a
-safely resolved separate tab in ordinary Workspace. Both sides validate read-only
-routes and q-only search queries; native file/external links and all existing
-authorization remain authoritative.
+The context may reach the configured model with each changed page even when it is
+irrelevant to the question; relevance guidance is not a non-transmission boundary, and
+there is no manual opt-out (see [security](<./agent-workspace-security.md>)). The fixed
+catalogue guidance tells the agent to use the page only to resolve references such as
+"this dataset", to prefer explicit instructions, named datasets, files and URLs, to
+answer unrelated questions independently, and to clarify ambiguity rather than guess.
+Opening the drawer or navigating never submits a prompt or invokes the model.
 
-The runtime applies focused optional browser seams to its pinned DSH artifacts,
-with exact input hashes and single-match replacements that fail on release drift.
-The [integration contract](<../../../magda-agent-runtime/dsh-client-embed/README.md>)
-documents the supported APIs, protocol, artifact verification and qualification limits.
-Lite mode is presentation, never an authorization boundary.
+Ordinary Workspace never registers the page-context preparer, including after handoff;
+existing history and explicit references remain normal conversation content. Catalogue
+Markdown links are recognised before file classification: user activation navigates the
+parent SPA in lite mode, or opens a safely resolved separate tab in ordinary Workspace.
+Both sides validate read-only routes and q-only search queries; native file/external
+links and all existing authorization remain authoritative.
+
+**DSH integration.** The runtime installs the pinned DSH release unmodified. The embed
+plugin uses extension points added to the MAGDA fork for this feature
+([magda-io/dsh-fork#42](https://github.com/magda-io/dsh-fork/pull/42)):
+`ctx.layout.hideNavigation()` for the zero-width lite layout, `uiWorkspace.claimSelection()`
+so the frame's selection is never restored from, or written to, the persisted selection
+that same-origin frames share, the `conversation.hero.brand.title` and
+`conversation.hero.description` slots, `conversation.addSubmissionPreparer()` and the
+`chatLinkResolver` service. The managed profile sets `ui-workspace`'s `managedWorkspaces`
+(no adding or deleting Workspaces) and `workspace-controller`'s `applicationDirectory`
+(`/data/workspace/agent-harness/default-workspace`). The
+[integration contract](<../../../magda-agent-runtime/dsh-client-embed/README.md>)
+documents the protocol and its tests. Lite mode is presentation, never an authorization
+boundary.
+
+**Runtime versions.** A claimed Workspace keeps its runtime image until it is reset, so
+after an upgrade the web client can meet an older runtime. The ordinary Workspace works
+without the bridge; only a handed-off conversation then has to be selected by hand. Chat
+to Magda shows that it needs a newer Workspace version (taken on the next Start New
+Workspace) instead of a half-working frame.
 
 ## Lifecycle and resource identity
 
@@ -241,11 +259,9 @@ The PVC uses deployment-owned names rather than upstream product names:
 - `/data/agent-home` contains DSH profiles, credentials, session logs, and storage;
 - `/data/workspace/agent-harness/default-workspace` is the default working tree.
 
-The pinned DSH release hard-codes its `deepseek-harness` directory segment, so
-the runtime Dockerfile performs a fail-closed, version-specific replacement when
-building the image. This pre-release path rename deliberately has no PVC migration:
-reset local test workspaces after deploying it so the new workspace starts with
-only the deployment-owned names.
+The managed profile sets `workspace-controller`'s `applicationDirectory` to
+`agent-harness` (DSH's default is `deepseek-harness`), so existing Workspaces keep
+the same path.
 
 ## Workspace access
 
@@ -328,9 +344,10 @@ reasoning configuration. The managed profile therefore:
 - brands the sidebar **Agent Workspace** through DSH's `sidebar.brand.mark` and
   `sidebar.brand.name` slots and uses the same **M** mark in the empty-chat hero
   through `conversation.hero.brand.mark`;
-- hides Automation tasks, Plugins, the Settings trigger, Workspace View Options,
-  Add Workspace, Delete workspace, and the redundant new-session workspace
-  chooser; and
+- sets `ui-workspace`'s `managedWorkspaces`, so the browser, picker and keyboard
+  commands offer no way to add or delete a Workspace;
+- hides Automation tasks, Plugins, the Settings trigger, Workspace View Options and
+  the redundant new-session workspace chooser; and
 - keeps every session rooted in the one managed `/data/workspace` filesystem.
 
 The Settings and permission services remain mounted even though their buttons or
