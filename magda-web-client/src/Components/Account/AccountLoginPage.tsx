@@ -65,6 +65,7 @@ const makeLoginUrl = (authConfig: AuthPluginConfig, redirectTo?: string) => {
 
 type LoginFormPropsType = {
     authConfig: AuthPluginConfig;
+    redirectTo?: string;
 };
 
 const LoginFormArea: FunctionComponent<LoginFormPropsType> = (props) => {
@@ -102,7 +103,7 @@ const LoginFormArea: FunctionComponent<LoginFormPropsType> = (props) => {
         <div className="col-sm-6 col-md-5">
             <h2>Sign In with {providerName}</h2>
             <form
-                action={makeLoginUrl(authConfig)}
+                action={makeLoginUrl(authConfig, props.redirectTo)}
                 method="post"
                 className="login__form"
             >
@@ -327,7 +328,10 @@ const AccountLoginPage: FunctionComponent<PropsType> = (props) => {
         } else if (isPasswordAuthItem(selectedAuthConfig)) {
             return (
                 <>
-                    <LoginFormArea authConfig={selectedAuthConfig} />
+                    <LoginFormArea
+                        authConfig={selectedAuthConfig}
+                        redirectTo={props.redirectTo}
+                    />
                 </>
             );
         } else if (selectedAuthConfig.authenticationMethod === "QR-CODE") {

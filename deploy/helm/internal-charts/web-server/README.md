@@ -115,6 +115,7 @@ Kubernetes: `>= 1.14.0-0`
 | resources.requests.cpu | string | `"10m"` |  |
 | resources.requests.memory | string | `"30Mi"` |  |
 | service.type | string | `nil` | how to expose serice. Only used when `.Values.global.exposeNodePorts` is not true. @default ClusterIP |
+| showChatbotSignInPrompt | bool | `true` | In the Agent Workspace-backed Chat to Magda, show signed-out visitors a "Sign in to chat" button on the pages where the launcher appears. After signing in they return to the same page; if their account lacks Agent Workspace or LLM model access, a page explains which and asks them to contact the system administrator. Set to false to show nothing to signed-out visitors. |
 | showContactButtonForNoContactPointDataset | bool | `false` | Whether show the "Ask a question about this dataset" button for datasets without contact point info. By default, the "Ask a question about this dataset" button is only shown for datasets has contact point info. For datasets without contact point info, the inquiry will be sent to the default recipient provided by `global.defaultContactEmail`. |
 | showNotificationBanner | bool | `false` |  |
 | sitemapCacheSeconds | int | `86400` | No. of seconds that sitemap result will be cached. By default, 86400 i.e. 1 day. |

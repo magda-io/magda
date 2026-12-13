@@ -270,6 +270,9 @@ enableChatbot: false
 # -- Opt in to Agent Workspace-backed Chat to Magda instead of browser-local WebLLM. Defaults to false to preserve legacy inference, Chrome/extension checks and anonymous access. When enableChatbot is true, requires global.agentWorkspace.enabled=true (otherwise Helm fails). Uses existing workspace/model permissions, provider processing and metered resources; no automatic legacy fallback.
 useAgentWorkspaceForChatbot: false
 
+# -- In the Agent Workspace-backed Chat to Magda, show signed-out visitors a "Sign in to chat" button on the pages where the launcher appears. After signing in they return to the same page; if their account lacks Agent Workspace or LLM model access, a page explains which and asks them to contact the system administrator. Set to false to show nothing to signed-out visitors.
+showChatbotSignInPrompt: true
+
 # -- The extension ID of the web-llm service worker chrome extension plugin.
 # See here for more details: https://github.com/magda-io/magda-llm-service-worker-extension
 llmExtensionId: "ljadmjdilnpmlhopijgimonfackfngmi"

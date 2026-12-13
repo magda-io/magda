@@ -4,6 +4,7 @@ import { useSelector } from "react-redux";
 import { User, UserManagementState } from "reducers/userManagementReducer";
 import Loader from "rsuite/Loader";
 import { StateType } from "reducers/reducer";
+import { CHAT_SIGN_IN_REDIRECT_PATH } from "Components/Chatbot/agentChatSignIn";
 
 type CheckUserFuncType = (user: User) => boolean;
 
@@ -20,7 +21,11 @@ type PropsType = {
     children?: JSX.Element;
 };
 const defaultUserChecker = (user: User) => !!user?.id;
-const exemptPaths = ["/sign-in-redirect", "/account"];
+const exemptPaths = [
+    "/sign-in-redirect",
+    CHAT_SIGN_IN_REDIRECT_PATH,
+    "/account"
+];
 
 const ValidateUser: FunctionComponent<PropsType> = (props) => {
     const checkUserFunc = props?.checkUserFunc

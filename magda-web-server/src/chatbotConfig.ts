@@ -10,6 +10,13 @@ export const chatbotOptions = {
             "Requires enableChatbot and featureFlags.agentWorkspace; no automatic fallback.",
         default: false,
         type: "boolean" as const
+    },
+    showChatbotSignInPrompt: {
+        describe:
+            "In the Agent Workspace-backed Chat to Magda, show signed-out visitors a " +
+            '"Sign in to chat" button on the pages where the launcher appears.',
+        default: true,
+        type: "boolean" as const
     }
 };
 

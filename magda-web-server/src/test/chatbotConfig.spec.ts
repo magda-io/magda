@@ -41,6 +41,18 @@ describe("chatbot runtime configuration", () => {
         }
     }
 
+    it("shows the sign-in prompt unless it is turned off", () => {
+        expect(parseConfig().showChatbotSignInPrompt).to.equal(true);
+        expect(
+            parseConfig({ showChatbotSignInPrompt: false })
+                .showChatbotSignInPrompt
+        ).to.equal(false);
+        expect(
+            parseConfig({}, ["--showChatbotSignInPrompt=false"])
+                .showChatbotSignInPrompt
+        ).to.equal(false);
+    });
+
     it("keeps omitted selector in legacy mode even with workspace enabled", () => {
         expect(
             getChatbotConfig(

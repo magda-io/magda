@@ -17,6 +17,7 @@ jest.mock("../../config", () => ({
     config: {
         enableChatbot: true,
         useAgentWorkspaceForChatbot: true,
+        showChatbotSignInPrompt: true,
         featureFlags: { agentWorkspace: true }
     }
 }));
@@ -86,6 +87,7 @@ describe("Agent Chat stable launcher ownership and access", () => {
         config.enableChatbot = true;
         config.useAgentWorkspaceForChatbot = true;
         config.featureFlags.agentWorkspace = true;
+        config.showChatbotSignInPrompt = true;
         state = {
             userManagement: {
                 user: { id: "user-a", workspaceAccess: true },
@@ -231,6 +233,57 @@ describe("Agent Chat stable launcher ownership and access", () => {
             expect(frame()).toBeNull();
         }
     );
+
+    describe("signed-out visitors", () => {
+        beforeEach(() => {
+            state.userManagement.user = { id: "" };
+        });
+
+        it("offers Sign in to chat and returns to the same page after signing in", async () => {
+            history.push("/search?q=water");
+            render();
+            await flush();
+            expect(container.textContent).toContain("Sign in to chat");
+            click("Sign in to chat");
+            expect(history.location.pathname).toBe("/account");
+            expect(history.location.state).toEqual({
+                redirectTo:
+                    "/sign-in-redirect/chat-to-magda?redirectTo=%2Fsearch%3Fq%3Dwater"
+            });
+            expect(frame()).toBeNull();
+            expect(mockOpenings.size).toBe(0);
+        });
+
+        it.each(["prompt", "route", "loading", "signing-out", "master"])(
+            "shows no sign-in button when %s rules it out",
+            async (condition) => {
+                if (condition === "prompt")
+                    config.showChatbotSignInPrompt = false;
+                if (condition === "route")
+                    history.push("/settings/agent-workspace");
+                if (condition === "loading")
+                    state.userManagement.isFetchingWhoAmI = true;
+                if (condition === "signing-out")
+                    state.userManagement.isSigningOut = true;
+                if (condition === "master") config.enableChatbot = false;
+                render();
+                await flush();
+                expect(container.textContent).not.toContain("Sign in to chat");
+            }
+        );
+
+        it("replaces the sign-in button with the launcher once signed in", async () => {
+            render();
+            await flush();
+            expect(container.textContent).toContain("Sign in to chat");
+            state.userManagement.user = { id: "user-a", workspaceAccess: true };
+            render();
+            await flush();
+            expect(container.textContent).not.toContain("Sign in to chat");
+            expect(container.textContent).toContain("Chat to Magda");
+            expect(frame()).toBeNull();
+        });
+    });
 
     it("immediately disconnects and clears selection on logout without reopening after sign-in", async () => {
         sessionStorage.setItem("magda.agent-chat.session.user-a", "session-a");
