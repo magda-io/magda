@@ -24,6 +24,7 @@ import AgentWorkspaceRuntime, {
 } from "../Settings/AgentWorkspaceRuntime";
 import { catalogueContext } from "./agentCatalogueContext";
 import { isAgentChatbotRoute } from "./agentChatbotRoutes";
+import { agentChatSessionKey } from "./agentChatSession";
 import "./AgentChatBox.scss";
 
 /** RSuite enforces document focus but does not wrap Tab at browser-chrome
@@ -96,7 +97,7 @@ export default function AgentChatBox({
     const handingOff = useRef(false);
     const [handle, setHandle] = useState<AgentRuntimeHandle>();
     const [pending, setPending] = useState(false);
-    const storageKey = `magda.agent-chat.session.${userId}`;
+    const storageKey = agentChatSessionKey(userId);
     // Keep durable selection across READY exits too; toolbar readiness is transient.
     const [rememberedSession, setRememberedSession] = useState(() => {
         try {

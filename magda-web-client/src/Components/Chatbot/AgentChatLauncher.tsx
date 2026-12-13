@@ -17,6 +17,7 @@ import { BsChatRightDotsFill } from "react-icons/bs";
 import { canAccessAgentWorkspace } from "../Settings/agentWorkspaceAccess";
 import { isAgentChatbotRoute } from "./agentChatbotRoutes";
 import { chatSignInLocation } from "./agentChatSignIn";
+import { agentChatSessionKey } from "./agentChatSession";
 import {
     createWorkspaceOpeningPreparation,
     WorkspaceOpeningPreparation
@@ -66,7 +67,7 @@ export default function AgentChatLauncher() {
             if (previousUser.current) {
                 try {
                     sessionStorage.removeItem(
-                        `magda.agent-chat.session.${previousUser.current}`
+                        agentChatSessionKey(previousUser.current)
                     );
                 } catch (_) {
                     /* optional storage */

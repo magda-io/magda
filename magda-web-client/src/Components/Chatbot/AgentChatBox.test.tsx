@@ -337,7 +337,9 @@ describe("Agent Chat drawer lifecycle and continuity", () => {
         expect(onClose).toHaveBeenCalledTimes(1);
     });
 
-    it("forgets a missing or archived chat so reopening starts cleanly", async () => {
+    it("starts a new chat quietly when the remembered one is gone", async () => {
+        // Signing out removes the Workspace's conversations, but the tab
+        // still remembers the last one.
         sessionStorage.setItem("magda.agent-chat.session.user-a", "gone");
         render();
         await flush();
@@ -355,14 +357,30 @@ describe("Agent Chat drawer lifecycle and continuity", () => {
         expect(
             sessionStorage.getItem("magda.agent-chat.session.user-a")
         ).toBeNull();
-        click("Drawer close");
-        expect(container.querySelector('[role="alertdialog"]')).toBeNull();
-        act(() => root.render(null));
+        expect(post).toHaveBeenLastCalledWith(
+            expect.objectContaining({ type: "new-session" }),
+            window.location.origin
+        );
+        expect(container.textContent).not.toContain("missing or archived");
+        event({ type: "session", sessionId: "fresh", busy: false });
+        expect(sessionStorage.getItem("magda.agent-chat.session.user-a")).toBe(
+            "fresh"
+        );
+    });
+
+    it("still reports a chat that disappears while open", async () => {
         render();
         await flush();
-        const reopened = handshake();
-        expect(reopened).toHaveBeenLastCalledWith(
-            expect.not.objectContaining({ sessionId: expect.anything() }),
+        const post = handshake();
+        event({ type: "session", sessionId: "chat-one", busy: false });
+        event({
+            type: "error",
+            code: "session-unavailable",
+            message: "Chat session is missing or archived; start a new chat"
+        });
+        expect(container.textContent).toContain("missing or archived");
+        expect(post).not.toHaveBeenLastCalledWith(
+            expect.objectContaining({ type: "new-session" }),
             window.location.origin
         );
     });

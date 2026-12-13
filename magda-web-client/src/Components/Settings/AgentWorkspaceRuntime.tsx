@@ -105,6 +105,8 @@ export default function AgentWorkspaceRuntime({
     const initialSession = useRef(sessionId);
     const sequence = useRef(0);
     const pending = useRef<string>();
+    // The chat frame's init request when it asked for a remembered Session.
+    const restoring = useRef<string>();
     const sendRef = useRef<
         (type: string, data?: Record<string, unknown>) => void
     >(() => undefined);
@@ -185,6 +187,8 @@ export default function AgentWorkspaceRuntime({
                 callbacks.current.onReady?.({ newChat });
                 pending.current = requestId();
                 callbacks.current.onPending?.(true);
+                if (mode === "chat" && validSessionId(initialSession.current))
+                    restoring.current = pending.current;
                 send("init", {
                     requestId: pending.current,
                     basePath,
@@ -233,6 +237,16 @@ export default function AgentWorkspaceRuntime({
                 if (data.code === "session-unavailable") {
                     selected.current = undefined;
                     callbacks.current.onUnavailable?.();
+                    // A remembered chat can be gone, for example after
+                    // sign-out removed the Workspace: start a new one.
+                    if (
+                        data.requestId &&
+                        data.requestId === restoring.current
+                    ) {
+                        restoring.current = undefined;
+                        newChat();
+                        return;
+                    }
                 }
                 setError(data.message);
             }
