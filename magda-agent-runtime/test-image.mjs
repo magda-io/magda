@@ -69,6 +69,45 @@ const MANAGED = [
     "@magda/dsh-catalogue-guidance",
     "@magda/dsh-agent-skill-tools"
 ];
+// Buttons the managed profile hides by accessible name, in every language DSH
+// ships, with the DSH client package whose bundle defines each label.
+const HIDDEN_CONTROL_LABELS = Object.freeze({
+    "@deepseek-ai/dsh-client-ui-conversation": [
+        "Choose workspace",
+        "选择工作区"
+    ],
+    "@deepseek-ai/dsh-client-ui-workspace": ["View options", "视图选项"],
+    "@deepseek-ai/dsh-client-ui-schedule": ["Automation tasks", "自动化任务"]
+});
+
+/**
+ * Compare the labels the managed profile hides with the installed DSH bundles.
+ * @param {string} profileSource - the managed profile's client.js.
+ * @param {Record<string, string>} bundles - client.js source by package name.
+ * @returns {string[]} problems; empty when every label still matches.
+ */
+function hiddenControlLabelProblems(profileSource, bundles) {
+    const problems = [];
+    const hidden = [
+        ...profileSource.matchAll(/button\[aria-label="([^"]+)"\]/gu)
+    ].map((match) => match[1]);
+    const expected = Object.values(HIDDEN_CONTROL_LABELS).flat();
+    for (const label of expected)
+        if (!hidden.includes(label))
+            problems.push(`managed profile does not hide "${label}"`);
+    for (const label of hidden)
+        if (!expected.includes(label))
+            problems.push(`managed profile hides unlisted "${label}"`);
+    for (const [name, labels] of Object.entries(HIDDEN_CONTROL_LABELS))
+        for (const label of labels)
+            if (
+                !bundles[name]?.includes(`'${label}'`) &&
+                !bundles[name]?.includes(`"${label}"`)
+            )
+                problems.push(`${name} no longer defines "${label}"`);
+    return problems;
+}
+
 const json = async (file) => JSON.parse(await readFile(file, "utf8"));
 const load = async (require, name) =>
     import(pathToFileURL(require.resolve(name)).href);
@@ -584,6 +623,29 @@ async function runImageChecks() {
         );
 
         await check(
+            "managed profile hides DSH controls by labels the installed DSH still uses",
+            async () => {
+                const bundles = {};
+                for (const name of Object.keys(HIDDEN_CONTROL_LABELS))
+                    bundles[name] = await readFile(
+                        path.join(
+                            packageDirectory(requireCLI, name),
+                            "lib/client.js"
+                        ),
+                        "utf8"
+                    );
+                const profile = await readFile(
+                    requireCLI.resolve(`${MANAGED[0]}/client`),
+                    "utf8"
+                );
+                assert.deepEqual(
+                    hiddenControlLabelProblems(profile, bundles),
+                    []
+                );
+            }
+        );
+
+        await check(
             "dsh-qwen38-local-qol (#3998) resolves with DSH's own modules",
             async () => {
                 const name = "dsh-qwen38-local-qol";
@@ -973,6 +1035,42 @@ async function runImageChecks() {
 }
 
 async function selfTest() {
+    await check(
+        "hidden control labels must match the profile and the DSH bundles",
+        async () => {
+            const profile = await readFile(
+                new URL(
+                    "./dsh-client-managed-profile/lib/client.js",
+                    import.meta.url
+                ),
+                "utf8"
+            );
+            const bundles = Object.fromEntries(
+                Object.entries(HIDDEN_CONTROL_LABELS).map(([name, labels]) => [
+                    name,
+                    labels.map((label) => `t('${label}')`).join(";")
+                ])
+            );
+            assert.deepEqual(hiddenControlLabelProblems(profile, bundles), []);
+            assert.deepEqual(
+                hiddenControlLabelProblems(profile, {
+                    ...bundles,
+                    "@deepseek-ai/dsh-client-ui-schedule": "'Automations'"
+                }),
+                [
+                    '@deepseek-ai/dsh-client-ui-schedule no longer defines "Automation tasks"',
+                    '@deepseek-ai/dsh-client-ui-schedule no longer defines "自动化任务"'
+                ]
+            );
+            assert.deepEqual(
+                hiddenControlLabelProblems(
+                    profile.replace('button[aria-label="视图选项"],', ""),
+                    bundles
+                ),
+                ['managed profile does not hide "视图选项"']
+            );
+        }
+    );
     await check(
         "landlock classifications reject missing/corrupt binaries and unknown failures",
         () => {
