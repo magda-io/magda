@@ -32,7 +32,28 @@ Follow the \`magda-mgd\` rules for downloads, and confirm before any change to t
 
 Link catalogue records with app-relative Markdown: /dataset/<encoded-id>, /dataset/<encoded-id>/distribution/<encoded-id>, or /search?q=<encoded-query>. Use actual authorised mgd results, never invented IDs; URL-encode each path segment and serialize search q with URLSearchParams. Search links describe a query, not an exact result snapshot. Chat to Magda navigates the catalogue behind the chat; ordinary Agent Workspace opens catalogue links in a separate tab and has no live page context. Retrieve content through authorised mgd tools.`;
 
+// The opening line of the system prompt. magda.cordis.patch.yml turns off
+// DSH's own opener ("You are an AI agent powered by DeepSeek Harness."), and
+// this takes its place: DSH's HARNESS_IDENTITY order, before each agent
+// preset's persona line ("You are a coding agent powered by the ... model.").
+// A deployment-level personaPrefix would not do: every preset's persona
+// shadows it.
+export const IDENTITY_SECTION_NAME = "magda:identity";
+export const IDENTITY_SECTION_ORDER = -1000;
+export const IDENTITY =
+    "You are the Magda Agent Workspace assistant: an AI agent that helps people find, analyse and publish data in a Magda data catalogue.";
+
 export function apply(ctx) {
+    ctx.effect(
+        () =>
+            ctx.systemPrompt.section({
+                name: IDENTITY_SECTION_NAME,
+                order: IDENTITY_SECTION_ORDER,
+                text: IDENTITY,
+                interpolate: false
+            }),
+        "magda identity"
+    );
     ctx.effect(
         () =>
             ctx.systemPrompt.section({

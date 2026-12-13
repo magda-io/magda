@@ -54,9 +54,23 @@ plugin.apply({
         }
     }
 });
-assert.equal(effects.length, 1);
-assert.equal(sections.length, 1);
-const [section] = sections;
+assert.equal(effects.length, 2);
+assert.equal(sections.length, 2);
+const [identity, section] = sections;
+// Magda's identity opens the prompt in place of DSH's harness identity, which
+// magda.cordis.patch.yml turns off.
+assert.deepEqual(identity, {
+    name: "magda:identity",
+    order: -1000,
+    text:
+        "You are the Magda Agent Workspace assistant: an AI agent that helps people find, analyse and publish data in a Magda data catalogue.",
+    interpolate: false
+});
+assert.match(
+    cordisPatch,
+    /^- id: system-prompt\n  config:\n    includeHarnessIdentity: false\n/m,
+    "DSH's harness identity must be off so Magda's identity opens the prompt"
+);
 assert.equal(section.name, "magda:catalogue-first");
 // The same placement bounds as the workflow-capture section (see
 // test-workflow-capture.mjs), and a slot of its own.

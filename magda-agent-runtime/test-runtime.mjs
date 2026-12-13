@@ -612,6 +612,22 @@ assert.ok(
     ),
     "DSH Web must run at most one Office conversion and no background conversions"
 );
+// DSH's harness identity is off (Magda's identity comes from
+// dsh-catalogue-guidance), and so is its web-surface context (harness source
+// checkout, "this page" = DSH's GUI, GUI rebuild instructions), which is for
+// developing DSH itself.
+assert.ok(
+    profilePatch.includes(
+        "- id: system-prompt\n  config:\n    includeHarnessIdentity: false\n    personaPrefix: You are a coding agent powered by the {{model}} model.\n    personaSuffix: Your working directory is {{cwd}}.\n"
+    ),
+    "DSH's harness identity must be off, with the persona values kept"
+);
+assert.ok(
+    profilePatch.includes(
+        "- id: web-runtime\n  config:\n    openBrowser: !!js ctx.webStartup.openBrowser\n    printUrl: true\n    publicUrl: !!js ctx.webStartup.publicUrl\n    surfaceContext: false\n    trustedHosts: !!js ctx.webStartup.trustedHosts\n"
+    ),
+    "DSH's web-surface prompt context must be off, with the other fields kept"
+);
 const kitWrapper = await readFile(
     new URL("libreoffice-kit-cli.mjs", import.meta.url),
     "utf8"

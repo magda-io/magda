@@ -92,8 +92,9 @@ assert.doesNotMatch(
     /danger-full-access/,
     "The trusted tools must not widen the Bash sandbox or approval policy"
 );
+// system-prompt is patched on purpose (includeHarnessIdentity: false), with
+// DSH's other values restated; test-runtime.mjs pins that row.
 for (const preserved of [
-    "system-prompt",
     "persona",
     "agent-instructions",
     "agent-preset-registry",
