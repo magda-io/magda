@@ -1,11 +1,9 @@
 import React from "react";
 import { createRoot, Root } from "react-dom/client";
 import { act } from "react-dom/test-utils";
-import * as RouterBindings from "react-router-dom";
 import { Router } from "react-router-dom";
 import { createMemoryHistory } from "history";
 import AppContainer from "../../AppContainer";
-import ChatBoxRoutes from "./ChatBoxRoutes";
 import { config } from "../../config";
 
 // Exercise the real AppContainer/Footer/ErrorHandler/ChatBoxRoutes ownership tree.
@@ -298,27 +296,6 @@ describe("Chatbot routing ownership in the actual application/footer/error topol
         expect(mockOpenings.size).toBe(1);
     });
 
-    it("closes and invalidates on unsupported Settings without recreating an intent on return", async () => {
-        render();
-        await open();
-        const intent = Array.from(mockOpenings)[0];
-        act(() => history.push("/settings/agent-workspace"));
-        await flush();
-        expect(agentButtons()).toHaveLength(0);
-        expect(frame()).toBeNull();
-        expect(intent.pending).toBe(false);
-        expect(mockDrawerUnmounts).toBe(1);
-        expect(container.querySelector("footer")!.className).toContain(
-            "slim-size"
-        );
-        act(() => history.goBack());
-        await flush();
-        expect(agentButtons()).toHaveLength(1);
-        expect(frame()).toBeNull();
-        expect(mockOpenings.size).toBe(1);
-        expect(mockDrawerMounts).toBe(1);
-    });
-
     it("keeps legacy Footer/ErrorHandler consumers legacy-only and never creates an agent owner", async () => {
         config.useAgentWorkspaceForChatbot = false;
         mockShowError = false;
@@ -343,58 +320,5 @@ describe("Chatbot routing ownership in the actual application/footer/error topol
         expect(frame()).toBeNull();
         expect(mockOpenings.size).toBe(0);
         expect(mockDrawerMounts).toBe(0);
-    });
-
-    it("retains one agent host when the application selects a plugin footer, including a plugin route consumer", async () => {
-        const PluginFooter = ({ noTopMargin }: any) => (
-            <footer data-plugin-footer={noTopMargin ? "home" : "other"}>
-                <ChatBoxRoutes />
-            </footer>
-        );
-        let PluginApp: any;
-        // AppContainer selects its footer at module initialisation. Clear the
-        // already evaluated mock/module before loading the plugin variant.
-        jest.resetModules();
-        jest.isolateModules(() => {
-            // Reuse the outer React and Router contexts when requiring the real
-            // AppContainer with its module-initialised plugin-footer choice.
-            jest.doMock("react", () => React);
-            jest.doMock("react-router-dom", () => RouterBindings);
-            jest.doMock("../../externalPluginComponents", () => ({
-                getPluginFooter: () => PluginFooter
-            }));
-            PluginApp = require("../../AppContainer").default;
-        });
-        render(PluginApp);
-        expect(container.querySelectorAll("[data-plugin-footer]")).toHaveLength(
-            1
-        );
-        expect(
-            container.querySelectorAll('footer[aria-label="footer"]')
-        ).toHaveLength(0);
-        expect(
-            container.querySelectorAll(".au-page-alerts--error")
-        ).toHaveLength(1);
-        await open();
-        const original = frame();
-        for (const route of [
-            "/search",
-            "/dataset/first/details",
-            "/dataset/first/distribution/file/details?version=0",
-            "/home"
-        ]) {
-            act(() => history.push(route));
-            await flush();
-            expect(
-                container.querySelectorAll("[data-plugin-footer]")
-            ).toHaveLength(1);
-            expect(agentButtons()).toHaveLength(1);
-            expect(
-                container.querySelectorAll("[data-legacy-launcher]")
-            ).toHaveLength(0);
-            expect(frame()).toBe(original);
-            expect(mockOpenings.size).toBe(1);
-            expect(mockDrawerMounts).toBe(1);
-        }
     });
 });

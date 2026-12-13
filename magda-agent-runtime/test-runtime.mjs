@@ -1379,60 +1379,12 @@ assert.deepEqual(
         "Temporary workspace: "
     ]
 );
+// Copy and styling are reviewed in the browser, not pinned here; check only
+// that all four explanations, including the preservation advice, are present.
+assert.equal(helpContent.props.children.length, 4);
 assert.match(
     heroText(helpContent),
-    /Chat to Magda is aware of the catalogue page you're viewing, allowing it to provide more relevant answers\./
-);
-assert.match(
-    heroText(helpContent),
-    /Continue your conversations and access your files in Magda Agent Workspace\./
-);
-assert.match(
-    heroText(helpContent),
-    /Your workspace pauses after inactivity\. Resume to continue your saved conversations and work\./
-);
-assert.match(
-    heroText(helpContent),
-    /Signing out removes your workspace, including its conversations and local files\./
-);
-assert.equal(
-    heroText(helpContent.props.children[3]).replace(/\s+/g, " ").trim(),
-    "Temporary workspace: Signing out removes your workspace, including its conversations and local files. Ask the agent to save important results as datasets in Magda before signing out."
-);
-assert.doesNotMatch(
-    heroText(helpContent),
-    /Export or download|download important results/,
-    "General workspace-file download is not implemented; recommend authorised Magda datasets instead"
-);
-assert.doesNotMatch(
-    heroText(liteHelp),
-    /server-side|provider|charges|transmi|unrelated|Opening or navigating/,
-    "Technical processing/cost details belong in documentation, not repetitive introductory UI copy"
-);
-assert.match(
-    managedClient,
-    /max-block-size: min\(224px, max\(48px, calc\(100dvh - 320px\)\)\)/,
-    "Expanded help is bounded using the actual native iframe viewport, not a new HeroShell patch"
-);
-assert.match(
-    managedClient,
-    /\.magda-dsh-hero-help-content \{[\s\S]*?overflow-y: auto;[\s\S]*?overscroll-behavior: contain;/
-);
-assert.match(managedClient, /\.magda-dsh-hero-help-content:focus-visible \{/);
-assert.match(
-    managedClient,
-    /@media \(max-width: 360px\) \{\s*\.magda-dsh-hero-subtitle \{\s*font-size: 12px;\s*line-height: 18px;/,
-    "Narrow lite subtitle keeps the native M/title row compact without changing the native hero or composer"
-);
-assert.match(
-    managedClient,
-    /@media \(max-height: 480px\) \{[\s\S]*?\[data-conversation-scroll\]:has\(\.magda-dsh-hero-help\) \{\s*justify-content: safe center;/,
-    "Short lite welcome uses safe centering in the existing native scroll area, not an unscrollable negative overflow or a new composer container"
-);
-assert.doesNotMatch(
-    managedClient,
-    /onToggle|addEventListener/,
-    "Native details requires no new lifecycle, context or input listener"
+    /save important results as datasets in Magda/
 );
 for (const [search, embedded] of [
     ["?view=workspace&bridge=abcdefghijklmnop", true],

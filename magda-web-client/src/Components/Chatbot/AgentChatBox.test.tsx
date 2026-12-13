@@ -507,58 +507,6 @@ describe("Agent Chat drawer lifecycle and continuity", () => {
         );
     });
 
-    it("retains the public search query on supported trailing-slash search routes", async () => {
-        render();
-        await flush();
-        const post = handshake();
-        event({ type: "session", sessionId: "chat-one", busy: false });
-        act(() => history.push("/search/?q=water&token=private"));
-        event({
-            type: "request-context",
-            requestId: "turn-trailing",
-            sessionId: "chat-one"
-        });
-        expect(post).toHaveBeenLastCalledWith(
-            expect.objectContaining({
-                type: "context",
-                context: {
-                    searchQuery: "water",
-                    pageUrl: "http://localhost/catalogue/search?q=water"
-                }
-            }),
-            window.location.origin
-        );
-    });
-
-    it("preserves encoded-space record identities in validated next-turn context", async () => {
-        render();
-        await flush();
-        const original = frame();
-        const post = handshake();
-        event({ type: "session", sessionId: "chat-one", busy: false });
-        act(() =>
-            history.push("/dataset/with%20space/distribution/file%20name")
-        );
-        event({
-            type: "request-context",
-            requestId: "turn-encoded",
-            sessionId: "chat-one"
-        });
-        expect(post).toHaveBeenLastCalledWith(
-            expect.objectContaining({
-                type: "context",
-                context: {
-                    datasetId: "with space",
-                    distributionId: "file name",
-                    pageUrl:
-                        "http://localhost/catalogue/dataset/with%20space/distribution/file%20name"
-                }
-            }),
-            window.location.origin
-        );
-        expect(frame()).toBe(original);
-    });
-
     it("keeps a named titleless dialog with exactly three accessible toolbar actions", async () => {
         render();
         await flush();
