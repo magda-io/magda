@@ -78,7 +78,7 @@ jest.mock("../i18n/MagdaDocumentTitle", () => ({ children }: any) => (
 jest.mock("../SQLConsole/SQLConsoleRoutes", () => () => null);
 jest.mock("../../Routes", () => ({
     __esModule: true,
-    default: () => {
+    default: function MockRoutes() {
         const React = require("react");
         const { useLocation } = require("react-router-dom");
         const ErrorHandler = require("../Error/ErrorHandler").default;
@@ -120,7 +120,11 @@ jest.mock("./ChatBoxLaunchButton", () => ({
 }));
 jest.mock("./AgentChatBox", () => ({
     __esModule: true,
-    default: ({ userId, onClose, openingPreparation }: any) => {
+    default: function MockAgentChatBox({
+        userId,
+        onClose,
+        openingPreparation
+    }: any) {
         const React = require("react");
         mockOpenings.add(openingPreparation);
         React.useEffect(() => {
