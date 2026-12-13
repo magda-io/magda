@@ -13,6 +13,7 @@ import stripFiltersFromQuery from "./stripFiltersFromQuery";
 import { withRouter } from "react-router-dom";
 import MagdaNamespacesConsumer from "Components/i18n/MagdaNamespacesConsumer";
 import redirect from "helpers/redirect";
+import { noteSearchBoxQuery } from "helpers/searchBoxQueries";
 
 class SearchBox extends Component {
     constructor(props) {
@@ -76,6 +77,7 @@ class SearchBox extends Component {
             q: text,
             page: undefined
         };
+        noteSearchBoxQuery(text);
 
         this.updateQuery(keepFilters ? query : stripFiltersFromQuery(query));
         this.setState({

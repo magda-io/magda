@@ -168,6 +168,28 @@ test("search text stays quoted data and cannot close the tag", () => {
     );
 });
 
+test("search text says where it came from and the guidance explains both", () => {
+    for (const from of ["search-box", "link"]) {
+        const context = validPageContext({
+            searchQuery: "water",
+            searchQueryFrom: from
+        });
+        assert.deepEqual(context, {
+            searchQuery: "water",
+            searchQueryFrom: from
+        });
+        const text = renderPageContext(context);
+        assert.match(
+            text,
+            new RegExp(`"searchQuery":"water","searchQueryFrom":"${from}"`)
+        );
+        assert.match(text, /"link" means it arrived in a link/);
+    }
+    assert.deepEqual(validPageContext({ searchQuery: "x".repeat(256) }), {
+        searchQuery: "x".repeat(256)
+    });
+});
+
 test("invalid page data is removed and treated as no page", () => {
     for (const bad of [
         "not json",
@@ -177,7 +199,10 @@ test("invalid page data is removed and treated as no page", () => {
         JSON.stringify({ datasetId: "a", searchQuery: "b" }),
         JSON.stringify({ datasetId: "a", pageUrl: "javascript:alert(1)" }),
         JSON.stringify({ datasetId: "a", pageUrl: "https://u:p@x.test/a" }),
-        JSON.stringify({ searchQuery: "x".repeat(1001) }),
+        JSON.stringify({ searchQuery: "x".repeat(257) }),
+        JSON.stringify({ searchQuery: "q", searchQueryFrom: "typed" }),
+        JSON.stringify({ searchQuery: "", searchQueryFrom: "link" }),
+        JSON.stringify({ datasetId: "a", searchQueryFrom: "link" }),
         JSON.stringify({})
     ]) {
         const message = {

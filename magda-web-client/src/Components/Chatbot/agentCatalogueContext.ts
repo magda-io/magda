@@ -1,8 +1,19 @@
+import { enteredInSearchBox } from "helpers/searchBoxQueries";
+
+/** Longest search text sent as page context or followed from a chat link.
+ * Real searches are far shorter; a short limit leaves little room for text
+ * written to steer the model. Keep in sync with the runtime's two copies.
+ */
+export const MAX_SEARCH_QUERY_LENGTH = 256;
+
 export interface CataloguePageContext {
     datasetId?: string;
     distributionId?: string;
     organisationId?: string;
     searchQuery?: string;
+    /** Where non-empty search text came from: Magda's search box in this
+     * tab, or anything else (an opened link, a link on a page, a reload). */
+    searchQueryFrom?: "search-box" | "link";
     pageUrl?: string;
 }
 
@@ -33,7 +44,11 @@ export function cataloguePath(input: unknown): string | undefined {
         const keys = Array.from(params.keys());
         if (keys.length !== 1 || keys[0] !== "q") return;
         const q = params.get("q")!;
-        if (q.length > 1000 || /[\u0000-\u001f\u007f]/.test(q)) return;
+        if (
+            q.length > MAX_SEARCH_QUERY_LENGTH ||
+            /[\u0000-\u001f\u007f]/.test(q)
+        )
+            return;
         return `/search?${new URLSearchParams({ q }).toString()}`;
     }
     if (query !== undefined) return;
@@ -131,9 +146,17 @@ export function catalogueContext(
     const parts = path.split("/");
     const pageUrl = `${baseUrl.replace(/\/+$/, "")}${path}`;
     if (path.startsWith("/search")) {
+        const searchQuery =
+            new URLSearchParams(path.split("?")[1] || "").get("q") || "";
         return {
-            searchQuery:
-                new URLSearchParams(path.split("?")[1] || "").get("q") || "",
+            searchQuery,
+            ...(searchQuery
+                ? {
+                      searchQueryFrom: enteredInSearchBox(searchQuery)
+                          ? "search-box"
+                          : "link"
+                  }
+                : {}),
             pageUrl
         };
     }

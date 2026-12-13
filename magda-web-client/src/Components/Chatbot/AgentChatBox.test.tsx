@@ -639,6 +639,7 @@ describe("Agent Chat drawer lifecycle and continuity", () => {
                 type: "context",
                 context: {
                     searchQuery: "water",
+                    searchQueryFrom: "link",
                     pageUrl: "http://localhost/catalogue/search?q=water"
                 }
             }),

@@ -1,5 +1,8 @@
 (() => {
     const CHANNEL = "magda-agent-workspace";
+    // Longest search text accepted as page context or from a chat link. Keep
+    // in sync with the web client and dsh-page-context.
+    const MAX_SEARCH_QUERY = 256;
     const token = (value, min = 1) =>
         typeof value === "string" &&
         new RegExp(`^[A-Za-z0-9_-]{${min},128}$`).test(value);
@@ -66,7 +69,7 @@
             )
                 return;
             const q = params.get("q");
-            if (q !== "" && !bounded(q, 1000)) return;
+            if (q !== "" && !bounded(q, MAX_SEARCH_QUERY)) return;
             return `/search?${new URLSearchParams({ q }).toString()}`;
         }
         if (query !== undefined) return;
@@ -103,6 +106,7 @@
                 "distributionId",
                 "organisationId",
                 "searchQuery",
+                "searchQueryFrom",
                 "pageUrl"
             ]) ||
             JSON.stringify(value).length > 8192
@@ -123,12 +127,20 @@
         if (value.searchQuery !== undefined) {
             if (
                 (value.searchQuery !== "" &&
-                    !bounded(value.searchQuery, 1000)) ||
+                    !bounded(value.searchQuery, MAX_SEARCH_QUERY)) ||
                 result.datasetId ||
                 result.organisationId
             )
                 throw new Error("Invalid search context");
             result.searchQuery = value.searchQuery;
+        }
+        if (value.searchQueryFrom !== undefined) {
+            if (
+                !["search-box", "link"].includes(value.searchQueryFrom) ||
+                !result.searchQuery
+            )
+                throw new Error("Invalid search context");
+            result.searchQueryFrom = value.searchQueryFrom;
         }
         if (value.pageUrl !== undefined) {
             if (!bounded(value.pageUrl, 4096))

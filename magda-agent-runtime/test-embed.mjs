@@ -514,7 +514,7 @@ test("catalogue recognition precedes file policy without broad relative URL supp
         "/search?q=%FF",
         "/search?q=%00",
         "/search?q=%",
-        "/search?q=" + "x".repeat(1001),
+        "/search?q=" + "x".repeat(257),
         "/data/report.pdf",
         "./report.xlsx",
         "/tmp/chart.png",
@@ -551,6 +551,7 @@ test("per-submit parent roundtrip freezes current context, clears records, never
         revision: 3,
         context: {
             searchQuery: "water",
+            searchQueryFrom: "link",
             pageUrl: `${origin}/catalogue/search?q=water`
         }
     });
@@ -624,6 +625,28 @@ test("a page block accompanies every prompt on a page and never touches the user
     f.cleanup();
 });
 
+test("search text and where it came from reach the page block", async () => {
+    const f = fixture();
+    await f.init({ sessionId: "existing" });
+    const submission = f.prepare("existing");
+    f.send({
+        type: "context",
+        requestId: f.outgoing.at(-1).requestId,
+        revision: 1,
+        context: {
+            searchQuery: "water",
+            searchQueryFrom: "search-box",
+            pageUrl: `${origin}/catalogue/search?q=water`
+        }
+    });
+    const [block] = await submission;
+    assert.match(
+        block.text,
+        /"searchQuery":"water","searchQueryFrom":"search-box"/
+    );
+    f.cleanup();
+});
+
 test("context validates structure, URL, size and revision; cancellation releases submission", async () => {
     const f = fixture();
     await f.init();
@@ -634,7 +657,11 @@ test("context validates structure, URL, size and revision; cancellation releases
         { pageUrl: "https://evil.test/dataset/x" },
         { pageUrl: `${origin}/catalogue/dataset/x?secret=token` },
         { title: "Water" },
-        { datasetId: "x", searchQuery: "q" }
+        { datasetId: "x", searchQuery: "q" },
+        { searchQuery: "x".repeat(257) },
+        { searchQuery: "q", searchQueryFrom: "typed" },
+        { searchQuery: "", searchQueryFrom: "link" },
+        { datasetId: "x", searchQueryFrom: "link" }
     ]) {
         f.send({ type: "context", requestId: "invalid", revision: 1, context });
         assert.equal(f.outgoing.at(-1).type, "error");

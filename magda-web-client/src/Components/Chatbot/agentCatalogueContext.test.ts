@@ -1,4 +1,10 @@
 import { catalogueContext, cataloguePath } from "./agentCatalogueContext";
+import {
+    forgetSearchBoxQueries,
+    noteSearchBoxQuery
+} from "helpers/searchBoxQueries";
+
+afterEach(() => forgetSearchBoxQueries());
 
 describe("catalogue navigation boundary", () => {
     it.each([
@@ -43,7 +49,7 @@ describe("catalogue navigation boundary", () => {
         "/search?q=a&filter=b",
         "/dataset/",
         "/dataset/a b",
-        "/search?q=" + "a".repeat(1001)
+        "/search?q=" + "a".repeat(257)
     ])("rejects unsafe or ambiguous destination %s", (path) =>
         expect(cataloguePath(path)).toBeUndefined()
     );
@@ -75,8 +81,49 @@ describe("catalogue navigation boundary", () => {
             )
         ).toEqual({
             searchQuery: "water quality",
+            searchQueryFrom: "link",
             pageUrl: "https://magda.test/search?q=water+quality"
         });
+    });
+    it("accepts search text up to 256 characters", () => {
+        expect(cataloguePath("/search?q=" + "a".repeat(256))).toBe(
+            "/search?q=" + "a".repeat(256)
+        );
+        expect(
+            catalogueContext(
+                { pathname: "/search", search: "?q=" + "a".repeat(257) },
+                "https://magda.test/"
+            )
+        ).toBeNull();
+    });
+    it("says whether the search text was entered in Magda's search box", () => {
+        const context = () =>
+            catalogueContext(
+                { pathname: "/search", search: "?q=water+quality&page=2" },
+                "https://magda.test/"
+            );
+        expect(context()?.searchQueryFrom).toBe("link");
+        noteSearchBoxQuery("water quality");
+        expect(context()?.searchQueryFrom).toBe("search-box");
+        noteSearchBoxQuery("rain");
+        expect(context()?.searchQueryFrom).toBe("search-box");
+        expect(
+            catalogueContext(
+                { pathname: "/search", search: "?q=" },
+                "https://magda.test/"
+            )
+        ).toEqual({ searchQuery: "", pageUrl: "https://magda.test/search?q=" });
+    });
+    it("remembers only the latest 20 search box entries", () => {
+        for (let i = 0; i <= 20; i++) noteSearchBoxQuery(`q${i}`);
+        const from = (q: string) =>
+            catalogueContext(
+                { pathname: "/search", search: `?q=${q}` },
+                "https://magda.test/"
+            )?.searchQueryFrom;
+        expect(from("q0")).toBe("link");
+        expect(from("q1")).toBe("search-box");
+        expect(from("q20")).toBe("search-box");
     });
     it.each([
         ["/dataset/current/details", "current", undefined],
@@ -132,6 +179,7 @@ describe("catalogue navigation boundary", () => {
             )
         ).toEqual({
             searchQuery: "water",
+            searchQueryFrom: "link",
             pageUrl: "https://magda.test/search?q=water"
         });
         expect(

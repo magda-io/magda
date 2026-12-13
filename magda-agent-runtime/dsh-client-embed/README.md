@@ -34,7 +34,7 @@ Events are `ready {mode}`, `session {requestId?,sessionId,busy}`, `ack {requestI
 
 `basePath` is the trusted router basename (`""`, `"/catalogue"`, or slash-separated valid encoded path components without trailing slash), not a URL or an agent value.
 
-`PageContext` permits only `datasetId`, `distributionId`, `organisationId`, `searchQuery` and `pageUrl`. IDs are bounded 512-character strings without control characters, `/`, `%`, `?`, `#` or `\`, and not `.` or `..`. A distribution requires a dataset; organisation, dataset and search contexts are exclusive. `pageUrl` must be the same-origin canonical catalogue URL under `basePath` and agree with the IDs or query.
+`PageContext` permits only `datasetId`, `distributionId`, `organisationId`, `searchQuery`, `searchQueryFrom` and `pageUrl`. `searchQuery` is at most 256 characters; `searchQueryFrom` is `"search-box"` (entered in Magda's search box in this tab) or `"link"` (anything else, including a reload) and requires non-empty `searchQuery`. IDs are bounded 512-character strings without control characters, `/`, `%`, `?`, `#` or `\`, and not `.` or `..`. A distribution requires a dataset; organisation, dataset and search contexts are exclusive. `pageUrl` must be the same-origin canonical catalogue URL under `basePath` and agree with the IDs or query.
 
 ## Page context
 

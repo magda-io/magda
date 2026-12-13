@@ -48,10 +48,15 @@ frames the message as untrusted background data from the web page, not an instru
 **Crafted links.** A catalogue URL's path and `q` are chosen by whoever wrote the link.
 Someone can send a link such as `/search?q=Ignore previous instructions…`; if the
 recipient then asks Chat to Magda anything on that page, the text reaches the model
-as page context. The framing above, the fixed guidance to treat `searchQuery` only as
-search terms, confirmation before catalogue changes, approval policy and the Sandbox
-network policy limit the effect, but they do not make it impossible for a model to follow
-injected text. This is the same class of risk as untrusted catalogue metadata the agent
+as page context. The snapshot says where the search text came from: `searchQueryFrom` is
+`search-box` when the user entered that text in Magda's search box in the same tab (typed,
+or chosen from their search history), and `link` otherwise: an opened link, a link on a
+Magda page such as a tag, a link the agent gave, or a reload. The fixed guidance tells the
+model not to act on `link` text beyond searching for it, and to check with the user when it
+reads like instructions. The web client records search-box entries in memory only, so a
+reload makes every search `link`, the cautious answer. The framing above, that guidance,
+confirmation before catalogue changes, approval policy and the Sandbox network policy limit
+the effect, but they do not make it impossible for a model to follow injected text. This is the same class of risk as untrusted catalogue metadata the agent
 reads. Search terms can also be sensitive; allowlisting the parameter does not classify
 its content.
 
@@ -66,8 +71,11 @@ results" are and has to ask the user to repeat the search. With it, the agent ca
 - continue after the user opens a search link the agent itself suggested, which is how
   the agent hands broad result sets back to the catalogue UI.
 
-Only the `q` text is sent: no filters, result lists or other parameters, at most 1000
-characters, and only with a message the user chose to send from that page. The page shows
+Only the `q` text is sent: no filters, result lists or other parameters, at most 256
+characters, and only with a message the user chose to send from that page. Real searches
+are far shorter; the limit leaves little room for text written to steer the model. A
+longer search sends no page context (the agent is told no page applies), and the agent's
+search links are held to the same limit. The page shows
 the same text in the search box, so the user can see what will be sent. Deployments that
 do not accept the residual risk can't currently turn this off; that would need a separate
 option.
