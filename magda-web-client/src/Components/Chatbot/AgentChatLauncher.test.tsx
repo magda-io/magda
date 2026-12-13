@@ -17,7 +17,7 @@ jest.mock("../../config", () => ({
     config: {
         enableChatbot: true,
         useAgentWorkspaceForChatbot: true,
-        showChatbotSignInPrompt: true,
+        showChatbotSignInButton: true,
         featureFlags: { agentWorkspace: true }
     }
 }));
@@ -77,6 +77,11 @@ describe("Agent Chat stable launcher ownership and access", () => {
                 .dispatchEvent(new MouseEvent("click", { bubbles: true }));
         });
     const frame = () => container.querySelector("iframe");
+    // The launcher's exact label; "Sign in to Chat to Magda" also contains it.
+    const launcher = () =>
+        Array.from(container.querySelectorAll("button")).some(
+            (button) => button.textContent === "Chat to Magda"
+        );
     beforeAll(() => {
         (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
     });
@@ -87,7 +92,7 @@ describe("Agent Chat stable launcher ownership and access", () => {
         config.enableChatbot = true;
         config.useAgentWorkspaceForChatbot = true;
         config.featureFlags.agentWorkspace = true;
-        config.showChatbotSignInPrompt = true;
+        config.showChatbotSignInButton = true;
         state = {
             userManagement: {
                 user: { id: "user-a", workspaceAccess: true },
@@ -113,7 +118,7 @@ describe("Agent Chat stable launcher ownership and access", () => {
         expect(frame()).toBeNull();
         act(() => history.push("/dataset/first"));
         act(() => history.push("/dataset/first/details?q="));
-        expect(container.textContent).toContain("Chat to Magda");
+        expect(launcher()).toBe(true);
         expect(frame()).toBeNull();
         click("Chat to Magda");
         await flush();
@@ -131,7 +136,7 @@ describe("Agent Chat stable launcher ownership and access", () => {
         ]) {
             act(() => history.push(path));
             await flush();
-            expect(container.textContent).toContain("Chat to Magda");
+            expect(launcher()).toBe(true);
             expect(frame()).toBeNull();
             expect(mockOpenings.size).toBe(0);
         }
@@ -229,7 +234,7 @@ describe("Agent Chat stable launcher ownership and access", () => {
                 state.userManagement.user.workspaceAccess = false;
             render();
             await flush();
-            expect(container.textContent).not.toContain("Chat to Magda");
+            expect(launcher()).toBe(false);
             expect(frame()).toBeNull();
         }
     );
@@ -239,12 +244,12 @@ describe("Agent Chat stable launcher ownership and access", () => {
             state.userManagement.user = { id: "" };
         });
 
-        it("offers Sign in to chat and returns to the same page after signing in", async () => {
+        it("offers Sign in to Chat to Magda and returns to the same page after signing in", async () => {
             history.push("/search?q=water");
             render();
             await flush();
-            expect(container.textContent).toContain("Sign in to chat");
-            click("Sign in to chat");
+            expect(container.textContent).toContain("Sign in to Chat to Magda");
+            click("Sign in to Chat to Magda");
             expect(history.location.pathname).toBe("/account");
             expect(history.location.state).toEqual({
                 redirectTo:
@@ -254,11 +259,11 @@ describe("Agent Chat stable launcher ownership and access", () => {
             expect(mockOpenings.size).toBe(0);
         });
 
-        it.each(["prompt", "route", "loading", "signing-out", "master"])(
+        it.each(["setting", "route", "loading", "signing-out", "master"])(
             "shows no sign-in button when %s rules it out",
             async (condition) => {
-                if (condition === "prompt")
-                    config.showChatbotSignInPrompt = false;
+                if (condition === "setting")
+                    config.showChatbotSignInButton = false;
                 if (condition === "route")
                     history.push("/settings/agent-workspace");
                 if (condition === "loading")
@@ -268,19 +273,23 @@ describe("Agent Chat stable launcher ownership and access", () => {
                 if (condition === "master") config.enableChatbot = false;
                 render();
                 await flush();
-                expect(container.textContent).not.toContain("Sign in to chat");
+                expect(container.textContent).not.toContain(
+                    "Sign in to Chat to Magda"
+                );
             }
         );
 
         it("replaces the sign-in button with the launcher once signed in", async () => {
             render();
             await flush();
-            expect(container.textContent).toContain("Sign in to chat");
+            expect(container.textContent).toContain("Sign in to Chat to Magda");
             state.userManagement.user = { id: "user-a", workspaceAccess: true };
             render();
             await flush();
-            expect(container.textContent).not.toContain("Sign in to chat");
-            expect(container.textContent).toContain("Chat to Magda");
+            expect(container.textContent).not.toContain(
+                "Sign in to Chat to Magda"
+            );
+            expect(launcher()).toBe(true);
             expect(frame()).toBeNull();
         });
     });

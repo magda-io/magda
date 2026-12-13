@@ -57,9 +57,9 @@ export default function AgentChatLauncher() {
     const eligible = chatPage && canAccessAgentWorkspace(user);
     // Signed-out visitors can't know yet whether their account has access;
     // the sign-in landing page checks and explains.
-    const signInPrompt =
+    const signInButton =
         chatPage &&
-        config.showChatbotSignInPrompt &&
+        config.showChatbotSignInButton &&
         !user?.id &&
         !isFetchingWhoAmI;
     useEffect(() => {
@@ -78,7 +78,7 @@ export default function AgentChatLauncher() {
         }
         if (!eligible) close();
     }, [eligible, user?.id, isSigningOut, close]);
-    if (signInPrompt)
+    if (signInButton)
         return (
             <div className="magda-chat-box-outer-container">
                 <ButtonToolbar className="launch-button">
@@ -98,7 +98,9 @@ export default function AgentChatLauncher() {
                             })
                         }
                     >
-                        <span className="heading">Sign in to chat</span>
+                        <span className="heading">
+                            Sign in to Chat to Magda
+                        </span>
                     </IconButton>
                 </ButtonToolbar>
             </div>

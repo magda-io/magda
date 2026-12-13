@@ -14,7 +14,7 @@ import {
 import { chatReturnPath, chatSignInLocation } from "./agentChatSignIn";
 
 /**
- * Landing route for the "Sign in to chat" button. Auth plugins add
+ * Landing route for the "Sign in to Chat to Magda" button. Auth plugins add
  * `result` (and `errorMessage` on failure) to this URL. A failed sign-in goes
  * back to the sign-in page, which returns here on the next attempt. A signed-in
  * account that can use Chat to Magda goes back to its page; otherwise this

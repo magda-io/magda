@@ -41,15 +41,15 @@ describe("chatbot runtime configuration", () => {
         }
     }
 
-    it("shows the sign-in prompt unless it is turned off", () => {
-        expect(parseConfig().showChatbotSignInPrompt).to.equal(true);
+    it("shows the sign-in button unless it is turned off", () => {
+        expect(parseConfig().showChatbotSignInButton).to.equal(true);
         expect(
-            parseConfig({ showChatbotSignInPrompt: false })
-                .showChatbotSignInPrompt
+            parseConfig({ showChatbotSignInButton: false })
+                .showChatbotSignInButton
         ).to.equal(false);
         expect(
-            parseConfig({}, ["--showChatbotSignInPrompt=false"])
-                .showChatbotSignInPrompt
+            parseConfig({}, ["--showChatbotSignInButton=false"])
+                .showChatbotSignInButton
         ).to.equal(false);
     });
 
