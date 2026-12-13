@@ -786,6 +786,13 @@ function check(name, condition, detail) {
                     k.startsWith("magda.agent-chat.session.")
                 )?.[1]
         );
+        // Settings reads ?sessionId once and then removes it, so record the
+        // handoff URL as it is navigated to rather than reading it afterwards.
+        const handoffUrls = [];
+        const recordHandoff = (f) => {
+            if (f === page.mainFrame()) handoffUrls.push(f.url());
+        };
+        page.on("framenavigated", recordHandoff);
         await page
             .getByRole("button", {
                 name: "Open in Agent Workspace",
@@ -798,12 +805,23 @@ function check(name, condition, detail) {
                 exact: true
             })
             .click();
-        await page.waitForURL(/\/settings\/agent-workspace\?sessionId=/);
+        await page.waitForURL(/\/settings\/agent-workspace(?:\?|$)/);
         const full = page.frameLocator('iframe[title="Agent Workspace"]');
         await savedLink(full, "Qualification dataset");
+        page.off("framenavigated", recordHandoff);
+        const handoffIds = handoffUrls
+            .map((u) => new URL(u))
+            .filter((u) => u.pathname.endsWith("/settings/agent-workspace"))
+            .map((u) => u.searchParams.get("sessionId"))
+            .filter(Boolean);
         check(
             "handoff selects exact same session with saved history",
-            new URL(page.url()).searchParams.get("sessionId") === session
+            handoffIds.length > 0 && handoffIds.every((id) => id === session),
+            JSON.stringify(handoffIds)
+        );
+        check(
+            "handoff session id is removed from the Settings URL once read",
+            !new URL(page.url()).searchParams.has("sessionId")
         );
         check(
             "handoff unmounts drawer runtime rather than keeping hidden writer",
