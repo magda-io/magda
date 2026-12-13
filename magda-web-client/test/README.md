@@ -56,7 +56,7 @@ to run it. Destructive lifecycle checks require a disposable test workspace.
 The script exercises real native prompt submission, Markdown catalogue links,
 active-turn iframe/draft continuity across repeated outer fullscreen toggles,
 resize and committed SPA navigation/Back/Forward, no toggle-triggered lifecycle
-writes, active-close warning, automatic per-turn context and search links without a
+writes, active-close warning, automatic page context and search links without a
 permanent banner or manual clear action, same-session handoff, safe separate-tab
 activation of a saved link in ordinary Workspace, compact accessible desktop/mobile
 controls (including 320px wrapping), and active close/reopen with explicit disconnect

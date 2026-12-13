@@ -37,6 +37,7 @@ For non-Helm deployments, the web-server accepts `useAgentWorkspaceForChatbot` a
 
 ## Access and legacy compatibility
 
+- The launcher is hidden for signed-out visitors and for accounts without `agentWorkspace/access` (for example, grant the **Agent Workspace Users** role); unlike legacy mode, there is no anonymous use.
 - Agent mode requires a signed-in account with `agentWorkspace/access` and the existing LLM access profile/model policy. UI visibility is a convenience, not an authorization boundary; the existing Agent Manager, dataset APIs and LLM Services enforce access and revocation.
 - A denied account, unavailable model or failed runtime is **not** a reason to silently switch that user to browser-local inference. Fix the relevant authorization or runtime problem, or deliberately change the deployment selector.
 - Agent mode does not require the WebLLM Chrome extension or a browser-local model download. It uses the native coding agent, authorized `mgd` catalogue access, files, tools and previews. It does not depend on SQLConsole or port the legacy WebGPU analysis tools.
