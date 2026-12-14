@@ -1,9 +1,12 @@
 /**
  * Search text the user entered in Magda's own search box in this tab (typed,
  * or chosen from their search history). Chat to Magda uses it to tell the
- * agent whether the current search came from the user or from a link, which
- * anyone can write. Kept in memory only: after a reload every search counts as
- * coming from a link, which is the cautious answer.
+ * agent who wrote the current search text: "search-box" when the user entered
+ * this exact text, whichever way they reached the page, and "link" otherwise,
+ * since a link's text can be written by anyone. It records the text, not the
+ * navigation: what matters is whether the user wrote the text. Kept in memory
+ * only: after a reload every search counts as "link", the cautious answer.
+ * Either way the agent treats search text as search terms, never instructions.
  */
 const MAX_REMEMBERED = 20;
 const entered: string[] = [];

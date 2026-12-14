@@ -44,16 +44,22 @@ authorised tools. It is a separate message, not part of the user's words: the br
 bridge validates origin, source window, session, schema and size; the Host plugin
 validates the block again, encodes every value as a JSON string with `<` escaped, and
 frames the message as untrusted background data from the web page, not an instruction.
+The client escapes `<` in the block's JSON, and the Host takes only a well-formed block at
+the very end of the prompt, removed whole, so a value can't end the block early and leave
+text in the user's message; markup a user types elsewhere in a message stays intact.
 
 **Crafted links.** A catalogue URL's path and `q` are chosen by whoever wrote the link.
 Someone can send a link such as `/search?q=Ignore previous instructions…`; if the
 recipient then asks Chat to Magda anything on that page, the text reaches the model
-as page context. The snapshot says where the search text came from: `searchQueryFrom` is
-`search-box` when the user entered that text in Magda's search box in the same tab (typed,
-or chosen from their search history), and `link` otherwise: an opened link, a link on a
-Magda page such as a tag, a link the agent gave, or a reload. The fixed guidance tells the
-model not to act on `link` text beyond searching for it, and to check with the user when it
-reads like instructions. The web client records search-box entries in memory only, so a
+as page context. The snapshot says who wrote the search text: `searchQueryFrom` is
+`search-box` when the user entered that exact text in Magda's search box in the same tab
+(typed, or chosen from their search history), and `link` otherwise: an opened link, a link
+on a Magda page such as a tag, a link the agent gave, or a reload. It describes the text,
+not how the page was reached: a link carrying text the user typed earlier counts as
+`search-box`, because the user wrote that text, and a link can't get other text labelled
+that way. All search text stays untrusted page data, to be used only as search terms; the
+fixed guidance also tells the model not to act on `link` text beyond searching for it, and
+to check with the user when it reads like instructions. The web client records search-box entries in memory only, so a
 reload makes every search `link`, the cautious answer. The framing above, that guidance,
 confirmation before catalogue changes, approval policy and the Sandbox network policy limit
 the effect, but they do not make it impossible for a model to follow injected text. This is the same class of risk as untrusted catalogue metadata the agent

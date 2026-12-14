@@ -185,9 +185,12 @@
         return Object.freeze(result);
     }
     // Host-side twin: magda-agent-runtime/dsh-page-context consumes this block.
+    // Escaping `<` keeps every value from spelling the closing tag; the Host
+    // takes only a well-formed block at the very end of the prompt.
     const pageContextBlock = (context) =>
-        `<magda-page-context v="1">${JSON.stringify(
-            context
+        `<magda-page-context v="1">${JSON.stringify(context).replace(
+            /</g,
+            "\\u003c"
         )}</magda-page-context>`;
     window.__ModuleLoader__.load({
         id: "@magda/dsh-client-embed",

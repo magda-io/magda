@@ -11,8 +11,10 @@ export interface CataloguePageContext {
     distributionId?: string;
     organisationId?: string;
     searchQuery?: string;
-    /** Where non-empty search text came from: Magda's search box in this
-     * tab, or anything else (an opened link, a link on a page, a reload). */
+    /** Who wrote non-empty search text: "search-box" when the user entered
+     * this exact text in Magda's search box in this tab, "link" otherwise
+     * (an opened link, a link on a page, a reload). It describes the text,
+     * not how the page was reached. */
     searchQueryFrom?: "search-box" | "link";
     pageUrl?: string;
 }
