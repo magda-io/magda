@@ -12,10 +12,10 @@ ARG DSH_VERSION=0.2.1-alpha.1
 # four from the release and its SHA256SUMS. The archive must record this tag,
 # commit SHA and upstream baseline (verify-dsh-runtime.mjs).
 ARG DSH_SOURCE_REPO=https://github.com/magda-io/dsh-fork.git
-ARG DSH_RELEASE_TAG=magda/0.2.1-alpha.1/1.0.5
-ARG DSH_RELEASE_SHA=a32caf75031439f3a4804abbc321686ab602449f
-ARG DSH_RUNTIME_SHA256_AMD64=f727f1beb5c63b1ab691be25b5df61361188642a3610338f021880d935a9a9c2
-ARG DSH_RUNTIME_SHA256_ARM64=ae5021ab5e78c81e0388ddb35649a0a16ec7a8d2ce7fb2690fd3bbc565328c85
+ARG DSH_RELEASE_TAG=magda/0.2.1-alpha.1/1.0.6
+ARG DSH_RELEASE_SHA=7461432362d0f43d9e5c86615faae4226c145c78
+ARG DSH_RUNTIME_SHA256_AMD64=eda456ce0c0cae07268646ed057a7b1e53a5f448cf3d94fd926cb1bcf971644a
+ARG DSH_RUNTIME_SHA256_ARM64=346762ff0fc780e64f891ca18201866cbddbf952aecfb43b943a8dd7004accf3
 ARG DSH_UPSTREAM_REF=upstream/0.2.1-alpha.1
 ARG DSH_UPSTREAM_SHA=5badb15009ae1756c3afe0ae0cef1faafc290ccc
 # dsh-qwen38-local-qol, the Workspace's support for a Qwen model served locally
@@ -250,18 +250,12 @@ RUN mkdir -p /usr/local/lib/node_modules/@deepseek-ai \
   && printf '#!/bin/sh\nexec node /usr/local/lib/node_modules/@deepseek-ai/dsh/lib/bin.js "$@"\n' > /usr/local/bin/dsh \
   && chmod 0755 /usr/local/bin/dsh \
   && test "$(dsh --version)" = "${DSH_VERSION}"
-# The pinned DSH release hard-codes its first-use directory name. Fail closed if
-# that exact implementation changes, then brand both published entry points.
-RUN set -eu; \
-  package=/usr/local/lib/magda-agent/dsh/node_modules/@deepseek-ai/dsh-api-workspace-controller; \
-  test -d "$package"; \
-  bundled="$package/lib/index.js"; typed="$package/lib/types/default-directory.js"; \
-  test "$(grep -F -c 'paths.join(directory, "deepseek-harness", DEFAULT_WORKSPACE_DIRECTORY)' "$bundled")" = 1; \
-  test "$(grep -F -c "paths.join(directory, 'deepseek-harness', DEFAULT_WORKSPACE_DIRECTORY)" "$typed")" = 1; \
-  sed -i 's/paths.join(directory, "deepseek-harness", DEFAULT_WORKSPACE_DIRECTORY)/paths.join(directory, "agent-harness", DEFAULT_WORKSPACE_DIRECTORY)/' "$bundled"; \
-  sed -i "s/paths.join(directory, 'deepseek-harness', DEFAULT_WORKSPACE_DIRECTORY)/paths.join(directory, 'agent-harness', DEFAULT_WORKSPACE_DIRECTORY)/" "$typed"
 COPY component/dsh-client-managed-profile/ \
   /usr/local/lib/node_modules/@deepseek-ai/dsh/node_modules/@magda/dsh-client-managed-profile/
+COPY component/dsh-client-embed/ \
+  /usr/local/lib/node_modules/@deepseek-ai/dsh/node_modules/@magda/dsh-client-embed/
+COPY component/dsh-page-context/ \
+  /usr/local/lib/node_modules/@deepseek-ai/dsh/node_modules/@magda/dsh-page-context/
 COPY component/dsh-workflow-capture-guidance/ \
   /usr/local/lib/node_modules/@deepseek-ai/dsh/node_modules/@magda/dsh-workflow-capture-guidance/
 COPY component/dsh-catalogue-guidance/ \

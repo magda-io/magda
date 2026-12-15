@@ -20,6 +20,7 @@ The pages in the order of a deployment. The configuration pages come before inst
    - [**Helm configuration**](./agent-workspace-deployment/helm-configuration.md): the chart hierarchy and the values that turn the Agent Workspace and LLM Services on, moving from the earlier split charts, and the Gateway's Content Security Policy for the Workspace;
    - [**LLM Services: backend, access and usage**](./agent-workspace-deployment/llm-services.md): bundled LiteLLM or an external backend, the matching migrations, access profiles and grants, and usage metering and monitoring;
    - [**Models**](./agent-workspace-deployment/models.md): the served models' entries, reasoning efforts, image input, provider route parameters, Qwen models served locally (`qwenLocal`), the Workspace's model, and when a change applies.
+   - [**Chat to Magda**](<./agent-workspace-deployment/chat-to-magda.md>): optionally select Agent Workspace instead of the default browser-local chatbot; settings and validation, processing/privacy, cost, shared sessions, context/link caveats and rollback.
 3. **Configure security and resources:**
    - [**Workspace network access**](./agent-workspace-deployment/network-access.md): the Workspace NetworkPolicy, how Workspaces reach the site, and what to deny;
    - [**Packages, files and storage**](./agent-workspace-deployment/packages-and-storage.md): Python environments and interpreters, R versions and packages, npm, Office documents, attachment size, and the user's PVC.

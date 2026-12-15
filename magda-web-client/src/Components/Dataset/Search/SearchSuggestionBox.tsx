@@ -15,6 +15,7 @@ import recentSearchIcon from "assets/updated.svg";
 import closeIcon from "assets/mobile-menu-close.svg";
 import isEqual from "lodash/isEqual";
 import redirect from "helpers/redirect";
+import { noteSearchBoxQuery } from "helpers/searchBoxQueries";
 
 type SearchDataType = {
     name?: string;
@@ -186,6 +187,7 @@ class SearchSuggestionBox extends Component<Props & any, any> {
 
     executeSearchItem(item: SearchDataType) {
         const searchData = { ...item.data };
+        noteSearchBoxQuery(searchData.q);
         redirect(this.props.history, `/search`, searchData);
         this.setState({
             isMouseOver: false,

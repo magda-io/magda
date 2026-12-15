@@ -17,14 +17,45 @@
 
 To get more room, select **Full screen** in the Workspace toolbar. The Workspace then fills the browser window, without MAGDA's header, Settings navigation and footer; your conversation and any running task carry on as they were. Select **Exit full screen** to return to the normal layout. The page also returns to it by itself when the Workspace is suspended or stops being ready.
 
-The Workspace keeps local files and DSH session history across browser refresh, suspend/resume and Pod replacement as long as its PVC remains. **Reset, terminate and logout deliberately destroy** its local Workspace and unpublished drafts. Publish important data/outputs to a suitable durable MAGDA dataset first.
+The Workspace keeps local files and DSH session history across browser refresh, suspend/resume and Pod replacement as long as its PVC remains. **Reset, terminate and logout deliberately destroy** its local Workspace, including local files, session history and unpublished local drafts. Ask the agent to save important results as datasets in Magda before cleanup, using existing authorised catalogue creation/publication and file-upload operations. Review and confirm the changes and choose appropriate access settings; saving a dataset does not necessarily make it public.
+
+## Chat to Magda and your shared Workspace
+
+Your deployment may opt in to Agent Workspace-backed **Chat to Magda** on catalogue pages. It is distinct from the default browser-local WebGPU/WebLLM chatbot: it needs your signed-in Workspace/model permissions and sends work to the deployment-configured model provider, which may be remote or self-hosted. Processing is not necessarily confined to Magda. Provider inference charges and workspace resource costs may apply. It does not need the WebLLM Chrome extension. Ask your operator about approved data, provider processing/retention, logging and usage charges before submitting sensitive material.
+
+The **Chat to Magda** button sits at the bottom right of the home, search, organisation, dataset, distribution and content pages. It appears only when you are signed in with Agent Workspace access. When you are signed out, the same place shows **Sign in to Chat to Magda**, unless your deployment turned it off: after signing in you return to the page you were on, and if your account can't use Chat to Magda a page says whether it lacks Agent Workspace access or LLM model access, so you know what to ask your administrator for. It never opens the chat by itself; click **Chat to Magda** when you are ready.
+
+Click **Chat to Magda** to open the drawer. If your Workspace isn't running, opening the drawer starts or resumes it, and you see the progress; you don't need to click Start or Resume. Visiting a catalogue page doesn't start anything, and opening the drawer never sends a message to the model.
+
+If your Workspace pauses after inactivity while the drawer is open, click **Resume conversation**; Chat to Magda doesn't keep it running in the background. If something goes wrong, the drawer shows what happened and a way to recover, and doesn't retry by itself. When you close and reopen the drawer, your last chat in this tab opens again; if it no longer exists (for example after signing out), you get a new chat. If the drawer says Agent Workspace is taking longer than usual to connect, your chat is kept: click **Retry**. The **Settings → Agent Workspace** controls described above stay manual.
+
+The drawer's toolbar has **Open in Agent Workspace**, **+ New Chat** and Full screen. A new chat shows **Chat to Magda**, **Powered by Magda Agent Workspace**, and an **About Magda Agent Workspace** section, collapsed until you open it:
+
+- **Context-aware assistance:** Chat to Magda is aware of the catalogue page you're viewing, allowing it to provide more relevant answers.
+- **Shared workspace:** Continue your conversations and access your files in Magda Agent Workspace.
+- **Automatic pause and resume:** Your workspace pauses after inactivity. Resume to continue your saved conversations and work.
+- **Temporary workspace:** Signing out removes your workspace, including its conversations and local files. Ask the agent to save important results as datasets in Magda before signing out.
+
+Saving results as a dataset uses Magda's normal dataset creation and file upload, with your confirmation; a dataset doesn't have to be public, so choose who can access it. Downloading files generated in your Workspace isn't available yet ([#4062](https://github.com/magda-io/magda/issues/4062)). Context awareness works on dataset, distribution, organisation and search pages, and doesn't guarantee correct answers.
+
+The drawer uses your **same Workspace, sessions, files, packages, tools and skills**, not a separate sandbox. **New Chat** creates a fresh conversation, not isolated storage. **Open in Agent Workspace** continues that same selected session in Settings. Full screen expands the same lite drawer; it is not the handoff action. Closing disconnects the drawer but does **not** guarantee cancellation of an active task or immediate release of resources. Reset/termination/logout apply to the shared Workspace and can destroy local work from either view. Do not assume simultaneous writers to the same session in multiple tabs are safe.
+
+On a supported catalogue page, Chat to Magda tells the agent which page you have open: the dataset, distribution or organisation ID, or the search text, with the page URL. It is sent as a separate **Current Magda catalogue page** context entry after your message (visible in the Trajectory tab), never inside your message, and only when the page changed. It goes to the configured server-side model even when your question is unrelated, and there is no option to turn it off; see the [operator privacy guidance](<./agent-workspace-deployment/chat-to-magda.md#privacy-processing-and-cost>). Search text you or a link put in the search box is sent too (at most 256 characters), so be careful with links from others. The agent is told whether you entered the search in Magda's search box or it came from a link, and is more cautious with search text from a link. Opening or navigating alone never sends anything to the model. On a page without a record or search, the agent is told that no page applies.
+
+Use natural references such as “Tell me more about this dataset” or “Plot this file” when you mean the current record. The agent should use the validated IDs with authorized catalogue tools and naturally identify the dataset/file or search query it is using; it should clarify ambiguity or report an unavailable record rather than guess. Explicit instructions, named datasets, referenced files and URLs take precedence over the page. For example, “Explain random forest” is an independent question even while viewing a water-quality dataset, and “Analyse the CSV I uploaded earlier” refers to that file, not the visible page. This guidance affects how the agent answers, not whether the page is sent.
+
+A recognized dataset/search link deliberately clicked in chat navigates the catalogue behind the drawer without discarding the conversation. Search links describe a query, not a fixed list or ordering of results.
+
+The ordinary Settings Workspace never adds page context: the same saved catalogue link opens a separate browser tab/window, keeping your Workspace open. After a handoff, give explicit IDs or URLs if “this dataset” is ambiguous. Full-screen toggles do not change either surface's link/context policy. Native local-file previews and external links keep their existing behavior.
+
+For settings, privacy/cost, retention and rollback details, see [Chat to Magda operations](<./agent-workspace-deployment/chat-to-magda.md>).
 
 ## Work with Word, PowerPoint and Excel files
 
 Attach a `.docx`, `.pptx` or `.xlsx` file with the composer's **+** button and ask about it, or ask the agent to create one. The agent uses the built-in Office skills (`office-docx`, `office-pptx`, `office-xlsx`); you don't need to mention them or install anything.
 
 - **Reading:** ask concrete questions ("What does the footnote on the salinity figure say?", "What is the Summary total and its formula?"). For spreadsheets, the agent distinguishes a formula from its saved (cached) result. If a workbook was saved without calculating a formula, it can recalculate a copy and says that it did.
-- **Creating:** the agent writes the file in your Workspace, checks its structure, renders it to check layout where possible, and offers it to you as a file you can preview and download.
+- **Creating:** the agent writes the file in your Workspace, checks its structure and renders it to check layout where possible. You can preview supported files there. General workspace-file download is not implemented yet ([#4062](https://github.com/magda-io/magda/issues/4062)); to preserve important generated files before cleanup, ask the agent to save them as datasets in Magda through the existing authorised creation/publication and file-upload operations, with your confirmation and appropriate access settings.
 - **Older formats:** Word/Excel/PowerPoint 97–2003 files (`.doc`, `.xls`, `.ppt`) can usually be read, by converting a copy, and previewed. Their full structure (for example formulas or speaker notes) may not survive the conversion, so for detailed work save them as `.docx`, `.xlsx` or `.pptx` first.
 - **Not supported:** password-protected and damaged files. The agent tells you what it found instead of guessing their contents. Save them again without a password, or re-export them, and upload again; renaming a file doesn't convert it. Macros are never run.
 - **Layout checks:** the agent can render pages and slides but may not be able to look at the images, depending on the model your deployment uses. It tells you when it couldn't visually check a layout.
@@ -59,7 +90,7 @@ Python environments can be created on demand inside a purpose-specific, PVC-back
 
 ## Long conversations, images and stopping a turn
 
-- **Long conversations:** when a conversation nears the model's context limit, the Workspace makes room by itself: it first drops old command output, then summarises the earlier part of the conversation. With a self-hosted model, the turn can pause for several minutes meanwhile. The **Trajectory** view marks where a summary replaced earlier messages. Details that appeared only in long command output may have to be produced again, so ask the agent to save important results to files.
+- **Long conversations:** when a conversation nears the model's context limit, the Workspace makes room by itself: it first drops old command output, then summarises the earlier part of the conversation. With a self-hosted model, the turn can pause for several minutes meanwhile. The **Trajectory** view marks where a summary replaced earlier messages. Details that appeared only in long command output may have to be produced again, so local files can help retain working state while the Workspace exists. They are still temporary: ask the agent to save important results as datasets in Magda before sign-out or other destructive cleanup, using your existing permissions, confirmation and chosen access settings.
 - **Images:** you can attach images only if your deployment's model accepts them; otherwise the Workspace says the current model does not support images.
 - **Stop:** the composer's stop button ends the current turn at once. The stopped request still counts towards your usage, as an estimate (see **My Usage**).
 - **Node packages:** the agent installs npm packages into a project's own `node_modules` in your Workspace, where they stay until the Workspace is reset.
@@ -76,6 +107,7 @@ Python environments can be created on demand inside a purpose-specific, PVC-back
 | Python package missing | Check the per-purpose environment and dependency manifest; request a reviewed installation |
 | Project needs another Python version | Ask the agent to run it as declared; it plans the interpreter and packages and asks once. Pre-releases, free-threaded builds and PyPy are not offered, and versions newer than the runtime image's uv need an image upgrade |
 | Old session or draft disappeared | Reset/termination/logout intentionally removed the user's PVC-backed local state |
+| Chat to Magda says Agent Workspace is taking longer than usual to connect | The Workspace's connection did not open the chat within a minute; your chat is kept. Click **Retry**. If it keeps failing, open Agent Workspace settings, where **Start New Workspace** gives you a new Workspace (this deletes its files and conversations) |
 | GKE deployment security uncertain | Do not run untrusted workloads until effective NetworkPolicy and Workload Identity/IAM checks pass |
 
 If the problem is reproducible, report the deployment/runtime version, the expected and observed result, and sanitized error status without exposing keys, private account data or unapproved datasets.

@@ -5,6 +5,8 @@ import HomePage from "Components/Home/HomePage";
 import AccountPage from "Components/Account/AccountPage";
 import AccountLoginPage from "Components/Account/AccountLoginPage";
 import AccountSignInRedirectPage from "Components/Account/AccountSignInRedirectPage";
+import AgentChatSignInRedirectPage from "Components/Chatbot/AgentChatSignInRedirectPage";
+import { CHAT_SIGN_IN_REDIRECT_PATH } from "Components/Chatbot/agentChatSignIn";
 import DatasetsSearchPage from "Components/Dataset/DatasetsSearchPage";
 import DatasetsSearchPageDraftOnly from "Components/Dataset/DatasetsSearchPageDraftOnly";
 import DatasetsSearchPagePublishedOnly from "Components/Dataset/DatasetsSearchPagePublishedOnly";
@@ -132,6 +134,11 @@ const Routes = () => {
                 exact
                 path="/sign-in-redirect"
                 component={withHeader(AccountSignInRedirectPage)}
+            />
+            <Route
+                exact
+                path={CHAT_SIGN_IN_REDIRECT_PATH}
+                component={withHeader(AgentChatSignInRedirectPage)}
             />
             <Route
                 path="/dataset/:datasetId/distribution/:distributionId"

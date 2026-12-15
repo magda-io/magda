@@ -1,0 +1,2 @@
+# Local exact-release qualification inputs, never Docker payloads.
+.qualification/

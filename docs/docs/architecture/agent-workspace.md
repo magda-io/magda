@@ -3,9 +3,11 @@
 ## Status and scope
 
 Agent Workspace is an opt-in Magda capability that gives each authorized user a
-private, browser-based coding and data-analysis agent. The MVP embeds DeepSeek
+private, browser-based coding and data-analysis agent. The full surface embeds DeepSeek
 Harness (DSH) Web under **Settings → Agent Workspace**, bundles the `mgd` CLI,
-and connects the agent to Magda using the current user's authority.
+and connects the agent to Magda using the current user's authority. An independently
+opt-in **Chat to Magda** drawer can expose the same runtime on catalogue pages;
+the existing browser-local WebGPU chatbot remains the default chatbot implementation.
 
 The feature is disabled by default with `global.agentWorkspace.enabled=false`.
 Access requires the grantable `agentWorkspace/access` permission, which is
@@ -49,6 +51,17 @@ credentials remain in the Magda namespace.
   keys. These keys are private, hidden from public key lists, and immutable
   through public key-management routes.
 
+### Full Workspace and Chat to Magda surfaces
+
+The Workspace has two browser surfaces: the full Settings view and, when a deployment
+opts in, the Chat to Magda drawer on catalogue pages. Both share the lifecycle
+controller, the Manager's HTTP/WebSocket proxy, the user's identity, Sandbox and PVC,
+and the same native DSH sessions; the drawer is a lite view of one session, not
+another agent or allocation. The drawer prepares the Workspace only on a deliberate
+open and never keeps it alive, and it adds catalogue page context and catalogue-link
+navigation that the full view does not. See the
+[Chat to Magda architecture](<./chat-to-magda.md>).
+
 ## Lifecycle and resource identity
 
 A user UUID and stable installation ID map deterministically to the claim name
@@ -72,7 +85,7 @@ Provisioning performs these operations:
    returning `READY`.
 
 Idle `READY` workspaces are suspended even if an otherwise idle runtime WebSocket
-remains open. While the workspace iframe is visible, the Settings page continues
+remains open. While a full Workspace or chatbot iframe is visible, its shared controller continues
 polling lifecycle status so suspension replaces the stale iframe with the Resume
 UI. Resume reuses the PVC and Sandbox and renews the deadline. Reset, explicit deletion, and logout revoke the key,
 close sockets, delete the claim and storage, and remove all DSH sessions and
@@ -101,11 +114,9 @@ The PVC uses deployment-owned names rather than upstream product names:
 - `/data/agent-home` contains DSH profiles, credentials, session logs, and storage;
 - `/data/workspace/agent-harness/default-workspace` is the default working tree.
 
-The pinned DSH release hard-codes its `deepseek-harness` directory segment, so
-the runtime Dockerfile performs a fail-closed, version-specific replacement when
-building the image. This pre-release path rename deliberately has no PVC migration:
-reset local test workspaces after deploying it so the new workspace starts with
-only the deployment-owned names.
+The managed profile sets `workspace-controller`'s `applicationDirectory` to
+`agent-harness` (DSH's default is `deepseek-harness`), so existing Workspaces keep
+the same path.
 
 ## Workspace access
 
@@ -188,9 +199,10 @@ reasoning configuration. The managed profile therefore:
 - brands the sidebar **Agent Workspace** through DSH's `sidebar.brand.mark` and
   `sidebar.brand.name` slots and uses the same **M** mark in the empty-chat hero
   through `conversation.hero.brand.mark`;
-- hides Automation tasks, Plugins, the Settings trigger, Workspace View Options,
-  Add Workspace, Delete workspace, and the redundant new-session workspace
-  chooser; and
+- sets `ui-workspace`'s `managedWorkspaces`, so the browser, picker and keyboard
+  commands offer no way to add or delete a Workspace;
+- hides Automation tasks, Plugins, the Settings trigger, Workspace View Options and
+  the redundant new-session workspace chooser; and
 - keeps every session rooted in the one managed `/data/workspace` filesystem.
 
 The Settings and permission services remain mounted even though their buttons or
@@ -489,6 +501,7 @@ open sockets during destructive lifecycle operations.
 - [Workspace security and trust boundaries](./agent-workspace-security.md)
   — protected identities, credentials and **unqualified** GKE network/IAM boundaries.
 - [LLM Services](./llm-services.md) — current facade/allowlist and future model-entitlement separation.
+- [Chat to Magda architecture](./chat-to-magda.md) — the opt-in chatbot drawer: lifecycle preparation, session handoff, host bridge, page context and DSH extension points.
 - [Agent Workspace user guide](../agent-workspace-user-guide.md) — opening, resetting and reusing Workspaces.
 - [Architecture Decision Records](../adrs/) — reasons and alternatives for accepted contracts.
 - [Active Agent Workspace proposals](../../design/agent-workspace/) — explicitly unimplemented features and future work (e.g. observability and audit); the working design discussion is retained in PR #3819. The implemented LLM access profiles design (#3838) is kept there as a labelled historical design; its current behaviour is in [LLM Services](./llm-services.md).
