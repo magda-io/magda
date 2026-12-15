@@ -612,6 +612,22 @@ assert.ok(
     ),
     "DSH Web must run at most one Office conversion and no background conversions"
 );
+// DSH's harness identity is off (Magda's identity comes from
+// dsh-catalogue-guidance), and so is its web-surface context (harness source
+// checkout, "this page" = DSH's GUI, GUI rebuild instructions), which is for
+// developing DSH itself.
+assert.ok(
+    profilePatch.includes(
+        "- id: system-prompt\n  config:\n    includeHarnessIdentity: false\n    personaPrefix: You are a coding agent powered by the {{model}} model.\n    personaSuffix: Your working directory is {{cwd}}.\n"
+    ),
+    "DSH's harness identity must be off, with the persona values kept"
+);
+assert.ok(
+    profilePatch.includes(
+        "- id: web-runtime\n  config:\n    openBrowser: !!js ctx.webStartup.openBrowser\n    printUrl: true\n    publicUrl: !!js ctx.webStartup.publicUrl\n    surfaceContext: false\n    trustedHosts: !!js ctx.webStartup.trustedHosts\n"
+    ),
+    "DSH's web-surface prompt context must be off, with the other fields kept"
+);
 const kitWrapper = await readFile(
     new URL("libreoffice-kit-cli.mjs", import.meta.url),
     "utf8"
@@ -920,10 +936,15 @@ assert.doesNotMatch(
     /python|child_process/,
     "Agent Skill synchronization must use only portable Node.js filesystem APIs"
 );
-assert.match(
+assert.doesNotMatch(
     dockerfile,
-    /deepseek-harness.*agent-harness/s,
-    "The pinned DSH default workspace path must be renamed during the image build"
+    /sed -i|patch-dsh-embed/,
+    "The pinned DSH release is installed unmodified; behaviour comes from configuration and plugins"
+);
+assert.match(
+    await readFile(new URL("magda.cordis.patch.yml", import.meta.url), "utf8"),
+    /- id: workspace-controller\n\s+config:\n(?:\s+.*\n)*?\s+applicationDirectory: agent-harness\n/,
+    "The default Workspace must stay at /data/workspace/agent-harness/default-workspace"
 );
 assert.doesNotMatch(
     dockerfile,
@@ -1175,7 +1196,6 @@ assert.match(
 );
 for (const hiddenWorkspaceControl of [
     "Choose workspace",
-    "Add workspace",
     "View options",
     "Automation tasks"
 ]) {
@@ -1186,19 +1206,14 @@ for (const hiddenWorkspaceControl of [
     );
 }
 assert.match(
-    managedClient,
-    /item\.textContent\?\.trim\(\) === "Delete workspace"/,
-    "The managed UI must hide DSH's destructive workspace action"
+    cordisPatch,
+    /- id: ui-workspace\n\s+config:\n\s+managedWorkspaces: true/,
+    "ui-workspace's managedWorkspaces option removes adding and deleting Workspaces, including Mod+O"
 );
 assert.doesNotMatch(
     managedClient,
-    /querySelectorAll\("span"\)|Into the Unknown|element\.textContent\s*=/,
-    "Native hero slots replace broad cosmetic DOM scans and text rewriting"
-);
-assert.equal(
-    (managedClient.match(/new MutationObserver\(/g) || []).length,
-    1,
-    "Branding must not add another observer to the existing menu filtering"
+    /Add workspace|Delete workspace|MutationObserver|querySelectorAll\("span"\)|Into the Unknown|element\.textContent\s*=/,
+    "Workspace management is configuration, not label-keyed styles or DOM scans"
 );
 let loadedManagedModule;
 const managedWindow = {
@@ -1380,60 +1395,12 @@ assert.deepEqual(
         "Temporary workspace: "
     ]
 );
+// Copy and styling are reviewed in the browser, not pinned here; check only
+// that all four explanations, including the preservation advice, are present.
+assert.equal(helpContent.props.children.length, 4);
 assert.match(
     heroText(helpContent),
-    /Chat to Magda is aware of the catalogue page you're viewing, allowing it to provide more relevant answers\./
-);
-assert.match(
-    heroText(helpContent),
-    /Continue your conversations and access your files in Magda Agent Workspace\./
-);
-assert.match(
-    heroText(helpContent),
-    /Your workspace pauses after inactivity\. Resume to continue your saved conversations and work\./
-);
-assert.match(
-    heroText(helpContent),
-    /Signing out removes your workspace, including its conversations and local files\./
-);
-assert.equal(
-    heroText(helpContent.props.children[3]).replace(/\s+/g, " ").trim(),
-    "Temporary workspace: Signing out removes your workspace, including its conversations and local files. Ask the agent to save important results as datasets in Magda before signing out."
-);
-assert.doesNotMatch(
-    heroText(helpContent),
-    /Export or download|download important results/,
-    "General workspace-file download is not implemented; recommend authorised Magda datasets instead"
-);
-assert.doesNotMatch(
-    heroText(liteHelp),
-    /server-side|provider|charges|transmi|unrelated|Opening or navigating/,
-    "Technical processing/cost details belong in documentation, not repetitive introductory UI copy"
-);
-assert.match(
-    managedClient,
-    /max-block-size: min\(224px, max\(48px, calc\(100dvh - 320px\)\)\)/,
-    "Expanded help is bounded using the actual native iframe viewport, not a new HeroShell patch"
-);
-assert.match(
-    managedClient,
-    /\.magda-dsh-hero-help-content \{[\s\S]*?overflow-y: auto;[\s\S]*?overscroll-behavior: contain;/
-);
-assert.match(managedClient, /\.magda-dsh-hero-help-content:focus-visible \{/);
-assert.match(
-    managedClient,
-    /@media \(max-width: 360px\) \{\s*\.magda-dsh-hero-subtitle \{\s*font-size: 12px;\s*line-height: 18px;/,
-    "Narrow lite subtitle keeps the native M/title row compact without changing the native hero or composer"
-);
-assert.match(
-    managedClient,
-    /@media \(max-height: 480px\) \{[\s\S]*?\[data-conversation-scroll\]:has\(\.magda-dsh-hero-help\) \{\s*justify-content: safe center;/,
-    "Short lite welcome uses safe centering in the existing native scroll area, not an unscrollable negative overflow or a new composer container"
-);
-assert.doesNotMatch(
-    managedClient,
-    /onToggle|addEventListener/,
-    "Native details requires no new lifecycle, context or input listener"
+    /save important results as datasets in Magda/
 );
 for (const [search, embedded] of [
     ["?view=workspace&bridge=abcdefghijklmnop", true],

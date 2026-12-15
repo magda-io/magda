@@ -1,5 +1,5 @@
-import React, { useEffect, useId, useMemo, useRef, useState } from "react";
-import { Prompt, useHistory, useLocation } from "react-router-dom";
+import React, { useEffect, useId, useRef, useState } from "react";
+import { Link, Prompt, useHistory } from "react-router-dom";
 import Button from "rsuite/Button";
 import Drawer from "rsuite/Drawer";
 import IconButton from "rsuite/IconButton";
@@ -24,6 +24,7 @@ import AgentWorkspaceRuntime, {
 } from "../Settings/AgentWorkspaceRuntime";
 import { catalogueContext } from "./agentCatalogueContext";
 import { isAgentChatbotRoute } from "./agentChatbotRoutes";
+import { agentChatSessionKey } from "./agentChatSession";
 import "./AgentChatBox.scss";
 
 /** RSuite enforces document focus but does not wrap Tab at browser-chrome
@@ -86,17 +87,17 @@ export default function AgentChatBox({
         invalidate
     } = workspace;
     const history = useHistory();
-    const location = useLocation();
     const [expanded, setExpanded] = useState(false);
     const [confirmation, setConfirmation] = useState<
         "close" | "handoff" | "new"
     >();
     const [sessionId, setSessionId] = useState<string>();
-    const [busy, setBusy] = useState(true);
+    // undefined until the runtime reports the selected session's activity.
+    const [busy, setBusy] = useState<boolean>();
     const handingOff = useRef(false);
     const [handle, setHandle] = useState<AgentRuntimeHandle>();
     const [pending, setPending] = useState(false);
-    const storageKey = `magda.agent-chat.session.${userId}`;
+    const storageKey = agentChatSessionKey(userId);
     // Keep durable selection across READY exits too; toolbar readiness is transient.
     const [rememberedSession, setRememberedSession] = useState(() => {
         try {
@@ -112,10 +113,6 @@ export default function AgentChatBox({
         window.location.origin
     ).toString();
     const dialogLabelId = useId();
-    const context = useMemo(() => catalogueContext(location, baseUrl), [
-        location,
-        baseUrl
-    ]);
     // Ambient context is automatic. Submission reads committed history directly,
     // so even a follow-up before the next render cannot receive the prior page.
     // An inapplicable page returns null, never a retained record/distribution.
@@ -125,9 +122,19 @@ export default function AgentChatBox({
             setExpanded(false);
             setSessionId(undefined);
             setHandle(undefined);
-            setBusy(true);
+            setBusy(undefined);
         }
     }, [running]);
+    const forgetSession = () => {
+        setSessionId(undefined);
+        setRememberedSession(undefined);
+        setBusy(false);
+        try {
+            sessionStorage.removeItem(storageKey);
+        } catch (_) {
+            /* optional storage */
+        }
+    };
     const perform = (operation: "close" | "handoff" | "new") => {
         setConfirmation(undefined);
         if (operation === "close") {
@@ -148,7 +155,7 @@ export default function AgentChatBox({
         if (operation === "new") handle?.newChat();
     };
     const request = (operation: "close" | "handoff" | "new") => {
-        if (running && busy) setConfirmation(operation);
+        if (running && busy === true) setConfirmation(operation);
         else perform(operation);
     };
     const fullScreen = running && expanded;
@@ -156,7 +163,7 @@ export default function AgentChatBox({
     return (
         <>
             <Prompt
-                when={running && busy}
+                when={running && busy === true}
                 message={(next) =>
                     handingOff.current || isAgentChatbotRoute(next.pathname)
                         ? true
@@ -240,13 +247,32 @@ export default function AgentChatBox({
                             <AgentWorkspaceRuntime
                                 mode="chat"
                                 sessionId={rememberedSession}
-                                context={context}
                                 getContext={getContext}
                                 onPending={setPending}
-                                onUnavailable={() => {
-                                    setSessionId(undefined);
-                                    setBusy(false);
-                                }}
+                                // A missing or archived chat is not reopened
+                                // again from this tab; New Chat starts afresh.
+                                onUnavailable={forgetSession}
+                                // Starting a new Workspace deletes its files and
+                                // conversations, so it stays in Settings, behind
+                                // its confirmation, never in this drawer.
+                                notReadyHelp={
+                                    <p>
+                                        Retry, or if it keeps failing, open{" "}
+                                        <Link
+                                            to="/settings/agent-workspace"
+                                            onClick={() => {
+                                                invalidate();
+                                                onClose();
+                                            }}
+                                        >
+                                            Agent Workspace settings
+                                        </Link>
+                                        , where you can start a new Workspace
+                                        (this deletes its files and
+                                        conversations).
+                                    </p>
+                                }
+                                onUnsupported={() => setBusy(false)}
                                 onReady={(next) => setHandle(next)}
                                 onSession={(id, active) => {
                                     setSessionId(id);

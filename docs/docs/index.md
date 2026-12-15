@@ -5,6 +5,7 @@
 - [Agent Workspace user guide](./agent-workspace-user-guide.md)
 - [Agent Workspace architecture](./architecture/agent-workspace.md)
 - [Workspace security and trust boundaries](./architecture/agent-workspace-security.md)
+- [Chat to Magda architecture](./architecture/chat-to-magda.md)
 - [Agent Skills architecture](./architecture/agent-skills.md)
 - [Agent Skills authorization and sharing](./architecture/agent-skills-authorization.md)
 - [Agent Skill synchronization and provenance](./architecture/agent-skills-sync.md)

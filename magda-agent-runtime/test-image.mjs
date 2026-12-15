@@ -2,8 +2,6 @@
 // Run INSIDE the finished image, without its bootstrap entrypoint or credentials:
 // docker run --rm --network none --entrypoint node \
 //   IMAGE /usr/local/lib/magda-agent/qualification/test-image.mjs
-// To test edited host copies, mount both this file and patch-dsh-embed.mjs
-// into the same directory; the verifier imports its exact patch normalizer.
 // Host-only regression checks for this test's fail-closed helpers:
 // node magda-agent-runtime/test-image.mjs --self-test
 import assert from "node:assert/strict";
@@ -25,7 +23,6 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { originalEmbedBytes } from "./patch-dsh-embed.mjs";
 
 // The Dockerfile's build arguments are the one place a release is pinned. The
 // image build passes them in; provenance must record exactly those values.
@@ -67,20 +64,50 @@ const OFFICE_KIT_REPOSITORY = "https://github.com/magda-io/dsh-libreoffice-kit";
 const MANAGED = [
     "@magda/dsh-client-managed-profile",
     "@magda/dsh-client-embed",
+    "@magda/dsh-page-context",
     "@magda/dsh-workflow-capture-guidance",
     "@magda/dsh-catalogue-guidance",
     "@magda/dsh-agent-skill-tools"
 ];
-const RENAMES = new Map([
-    [
-        "lib/index.js",
-        'paths.join(directory, "agent-harness", DEFAULT_WORKSPACE_DIRECTORY)'
+// Buttons the managed profile hides by accessible name, in every language DSH
+// ships, with the DSH client package whose bundle defines each label.
+const HIDDEN_CONTROL_LABELS = Object.freeze({
+    "@deepseek-ai/dsh-client-ui-conversation": [
+        "Choose workspace",
+        "选择工作区"
     ],
-    [
-        "lib/types/default-directory.js",
-        "paths.join(directory, 'agent-harness', DEFAULT_WORKSPACE_DIRECTORY)"
-    ]
-]);
+    "@deepseek-ai/dsh-client-ui-workspace": ["View options", "视图选项"],
+    "@deepseek-ai/dsh-client-ui-schedule": ["Automation tasks", "自动化任务"]
+});
+
+/**
+ * Compare the labels the managed profile hides with the installed DSH bundles.
+ * @param {string} profileSource - the managed profile's client.js.
+ * @param {Record<string, string>} bundles - client.js source by package name.
+ * @returns {string[]} problems; empty when every label still matches.
+ */
+function hiddenControlLabelProblems(profileSource, bundles) {
+    const problems = [];
+    const hidden = [
+        ...profileSource.matchAll(/button\[aria-label="([^"]+)"\]/gu)
+    ].map((match) => match[1]);
+    const expected = Object.values(HIDDEN_CONTROL_LABELS).flat();
+    for (const label of expected)
+        if (!hidden.includes(label))
+            problems.push(`managed profile does not hide "${label}"`);
+    for (const label of hidden)
+        if (!expected.includes(label))
+            problems.push(`managed profile hides unlisted "${label}"`);
+    for (const [name, labels] of Object.entries(HIDDEN_CONTROL_LABELS))
+        for (const label of labels)
+            if (
+                !bundles[name]?.includes(`'${label}'`) &&
+                !bundles[name]?.includes(`"${label}"`)
+            )
+                problems.push(`${name} no longer defines "${label}"`);
+    return problems;
+}
+
 const json = async (file) => JSON.parse(await readFile(file, "utf8"));
 const load = async (require, name) =>
     import(pathToFileURL(require.resolve(name)).href);
@@ -94,34 +121,12 @@ async function check(name, body) {
     }
 }
 
-// Reverse only fingerprint-checked embed patches and the two directory branding
-// edits when comparing the release digest. Unexpected artifact drift still fails.
-function sourceBytes(name, relative, bytes) {
-    bytes = originalEmbedBytes(name, relative, bytes);
-    const branded = name === WORKSPACE && RENAMES.get(relative);
-    if (!branded) return bytes;
-    const upstream = branded.replace("agent-harness", "deepseek-harness");
-    const text = bytes.toString("utf8");
-    assert.equal(
-        text.split(branded).length - 1,
-        1,
-        `Expected exactly one branded expression in ${name}/${relative}`
-    );
-    assert.equal(
-        text.split(upstream).length - 1,
-        0,
-        `Unpatched workspace expression in ${name}/${relative}`
-    );
-    return Buffer.from(text.replace(branded, upstream));
-}
-
 // Same traversal and byte framing as dsh-fork's magda/runtime/deploy-runtime.mjs,
 // which records these digests in the runtime archive. package.json is intentionally
 // excluded upstream because pnpm rewrites workspace ranges during deployment.
 async function artifactDigest(directory, name) {
     const hash = createHash("sha256");
     let files = 0;
-    const seen = new Set();
     async function walk(folder, relative = "") {
         for (const entry of (
             await readdir(folder, { withFileTypes: true })
@@ -140,18 +145,12 @@ async function artifactDigest(directory, name) {
                 assert(info.isFile(), `Not a regular artifact: ${file}`);
                 hash.update(nameInPackage)
                     .update("\0")
-                    .update(
-                        sourceBytes(name, nameInPackage, await readFile(file))
-                    );
-                seen.add(nameInPackage);
+                    .update(await readFile(file));
                 files++;
             }
         }
     }
     await walk(directory);
-    if (name === WORKSPACE)
-        for (const file of RENAMES.keys())
-            assert(seen.has(file), `Missing workspace entry point: ${file}`);
     return { files, sha256: hash.digest("hex") };
 }
 
@@ -624,6 +623,29 @@ async function runImageChecks() {
         );
 
         await check(
+            "managed profile hides DSH controls by labels the installed DSH still uses",
+            async () => {
+                const bundles = {};
+                for (const name of Object.keys(HIDDEN_CONTROL_LABELS))
+                    bundles[name] = await readFile(
+                        path.join(
+                            packageDirectory(requireCLI, name),
+                            "lib/client.js"
+                        ),
+                        "utf8"
+                    );
+                const profile = await readFile(
+                    requireCLI.resolve(`${MANAGED[0]}/client`),
+                    "utf8"
+                );
+                assert.deepEqual(
+                    hiddenControlLabelProblems(profile, bundles),
+                    []
+                );
+            }
+        );
+
+        await check(
             "dsh-qwen38-local-qol (#3998) resolves with DSH's own modules",
             async () => {
                 const name = "dsh-qwen38-local-qol";
@@ -770,15 +792,9 @@ async function runImageChecks() {
         );
 
         await check(
-            "strict bundled and typed workspace-directory branding",
+            "managed default Workspace directory through configuration",
             async () => {
                 const directory = packageDirectory(requireCLI, WORKSPACE);
-                for (const relative of RENAMES.keys())
-                    sourceBytes(
-                        WORKSPACE,
-                        relative,
-                        await readFile(path.join(directory, relative))
-                    );
                 const typed = await import(
                     pathToFileURL(
                         path.join(directory, "lib/types/default-directory.js")
@@ -787,9 +803,17 @@ async function runImageChecks() {
                 assert.equal(
                     await typed.defaultWorkspaceDirectory(
                         "/tmp/magda-documents",
+                        "agent-harness",
                         new AbortController().signal
                     ),
                     "/tmp/magda-documents/agent-harness/default-workspace"
+                );
+                assert.match(
+                    await readFile(
+                        "/etc/magda-agent/magda.cordis.patch.yml",
+                        "utf8"
+                    ),
+                    /- id: workspace-controller\n\s+config:\n(?:\s+.*\n)*?\s+applicationDirectory: agent-harness\n/
                 );
             }
         );
@@ -1012,31 +1036,39 @@ async function runImageChecks() {
 
 async function selfTest() {
     await check(
-        "branding normalization rejects missing, old and repeated replacements",
-        () => {
-            for (const [relative, branded] of RENAMES) {
-                const upstream = branded.replace(
-                    "agent-harness",
-                    "deepseek-harness"
-                );
-                assert.equal(
-                    sourceBytes(
-                        WORKSPACE,
-                        relative,
-                        Buffer.from(branded)
-                    ).toString(),
-                    upstream
-                );
-                for (const invalid of [
-                    "",
-                    upstream,
-                    branded + branded,
-                    branded + upstream
+        "hidden control labels must match the profile and the DSH bundles",
+        async () => {
+            const profile = await readFile(
+                new URL(
+                    "./dsh-client-managed-profile/lib/client.js",
+                    import.meta.url
+                ),
+                "utf8"
+            );
+            const bundles = Object.fromEntries(
+                Object.entries(HIDDEN_CONTROL_LABELS).map(([name, labels]) => [
+                    name,
+                    labels.map((label) => `t('${label}')`).join(";")
                 ])
-                    assert.throws(() =>
-                        sourceBytes(WORKSPACE, relative, Buffer.from(invalid))
-                    );
-            }
+            );
+            assert.deepEqual(hiddenControlLabelProblems(profile, bundles), []);
+            assert.deepEqual(
+                hiddenControlLabelProblems(profile, {
+                    ...bundles,
+                    "@deepseek-ai/dsh-client-ui-schedule": "'Automations'"
+                }),
+                [
+                    '@deepseek-ai/dsh-client-ui-schedule no longer defines "Automation tasks"',
+                    '@deepseek-ai/dsh-client-ui-schedule no longer defines "自动化任务"'
+                ]
+            );
+            assert.deepEqual(
+                hiddenControlLabelProblems(
+                    profile.replace('button[aria-label="视图选项"],', ""),
+                    bundles
+                ),
+                ['managed profile does not hide "视图选项"']
+            );
         }
     );
     await check(

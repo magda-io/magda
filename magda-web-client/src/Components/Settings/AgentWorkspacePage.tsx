@@ -1,4 +1,5 @@
 import React, { FunctionComponent, useEffect, useRef, useState } from "react";
+import { useHistory } from "react-router-dom";
 import Button from "rsuite/Button";
 import ButtonToolbar from "rsuite/ButtonToolbar";
 import Loader from "rsuite/Loader";
@@ -416,6 +417,19 @@ export const AgentWorkspaceReady: FunctionComponent<{
                 ids.length > 1 || (ids.length === 1 && !validSessionId(ids[0]))
         };
     });
+    const history = useHistory();
+    useEffect(() => {
+        // The handoff is read once; a reload or later visit restores the
+        // Workspace's own selection instead of reopening this conversation.
+        const params = new URLSearchParams(history?.location.search ?? "");
+        if (!params.has("sessionId")) return;
+        params.delete("sessionId");
+        const search = params.toString();
+        history.replace({
+            ...history.location,
+            search: search ? `?${search}` : ""
+        });
+    }, [history]);
     const recentSuccess = useNewSkillSyncSuccess(skillSync);
     useEffect(() => {
         // A newly completed sync is shown again even if details were hidden.

@@ -70,6 +70,31 @@
     # The main-turn effort (reasoningEffort).
     reasoningEffort: !!js JSON.parse(process.env.MAGDA_LLM_MODEL_CONFIG).reasoningEffort || undefined
 
+# Drop DSH's "You are an AI agent powered by DeepSeek Harness." opener: users
+# meet Magda Agent Workspace, and the model may not be DeepSeek.
+# @magda/dsh-catalogue-guidance puts Magda's identity in its place. Each agent
+# preset's own persona shadows personaPrefix/personaSuffix; patching a row
+# replaces its whole config, so they repeat the dsh-web-app bundle's values.
+- id: system-prompt
+  config:
+    includeHarnessIdentity: false
+    personaPrefix: You are a coding agent powered by the {{model}} model.
+    personaSuffix: Your working directory is {{cwd}}.
+
+# DSH's web-surface context is for developing DSH itself: it names the harness
+# source checkout, tells the model that "this page" means DSH's own GUI (in
+# Chat to Magda it means the catalogue page), and explains how to rebuild and
+# reload that GUI. DSH turns it off for deployments with their own persona.
+# This also drops the DSH_WEB_URL shell variable, which nothing in Magda uses.
+# The other fields repeat the dsh-web-app bundle's values.
+- id: web-runtime
+  config:
+    openBrowser: !!js ctx.webStartup.openBrowser
+    printUrl: true
+    publicUrl: !!js ctx.webStartup.publicUrl
+    surfaceContext: false
+    trustedHosts: !!js ctx.webStartup.trustedHosts
+
 # The managed deployment exposes only confined presets. Per-action approval is
 # retained and defaults to ask.
 - id: permission
@@ -129,6 +154,10 @@
     # separate row, so it can be disabled independently.
     - id: magda-catalogue-guidance
       name: "@magda/dsh-catalogue-guidance"
+    # Turns Chat to Magda's per-prompt page-context block into a sourced,
+    # untrusted snapshot message after the user's message.
+    - id: magda-page-context
+      name: "@magda/dsh-page-context"
     # Typed Agent Skill tools run `mgd agent-skill publish|delete|sync|pull`
     # from the host process with fixed arguments, so publishing needs only the
     # user's publishing decision, not a generic Bash sandbox escalation.
@@ -165,4 +194,11 @@
 - id: workspace-controller
   config:
     documentsDirectory: /data/workspace
+    # The default Workspace lives at /data/workspace/agent-harness/default-workspace.
+    applicationDirectory: agent-harness
     documentsLookupTimeoutMs: 10000
+
+# Magda provisions one managed Workspace per user: no adding or deleting Workspaces.
+- id: ui-workspace
+  config:
+    managedWorkspaces: true

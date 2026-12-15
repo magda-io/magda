@@ -6,7 +6,7 @@ import React, {
     useRef,
     useState
 } from "react";
-import { useLocation } from "react-router-dom";
+import { useHistory, useLocation } from "react-router-dom";
 import { useSelector } from "react-redux";
 import { StateType } from "../../reducers/reducer";
 import { config } from "../../config";
@@ -16,6 +16,8 @@ import Loader from "rsuite/Loader";
 import { BsChatRightDotsFill } from "react-icons/bs";
 import { canAccessAgentWorkspace } from "../Settings/agentWorkspaceAccess";
 import { isAgentChatbotRoute } from "./agentChatbotRoutes";
+import { chatSignInLocation } from "./agentChatSignIn";
+import { agentChatSessionKey } from "./agentChatSession";
 import {
     createWorkspaceOpeningPreparation,
     WorkspaceOpeningPreparation
@@ -30,7 +32,8 @@ const AgentChatBox = lazy(() =>
  */
 export default function AgentChatLauncher() {
     const location = useLocation();
-    const { user, isSigningOut } = useSelector(
+    const history = useHistory();
+    const { user, isSigningOut, isFetchingWhoAmI } = useSelector(
         (state: StateType) => state.userManagement
     );
     const [opening, setOpening] = useState<{
@@ -45,19 +48,26 @@ export default function AgentChatLauncher() {
     }, []);
     useEffect(() => () => openingRef.current?.preparation.invalidate(), []);
     const previousUser = useRef(user?.id);
-    const eligible =
+    const chatPage =
         config.enableChatbot &&
         config.useAgentWorkspaceForChatbot &&
         config.featureFlags.agentWorkspace &&
         !isSigningOut &&
-        canAccessAgentWorkspace(user) &&
         isAgentChatbotRoute(location.pathname);
+    const eligible = chatPage && canAccessAgentWorkspace(user);
+    // Signed-out visitors can't know yet whether their account has access;
+    // the sign-in landing page checks and explains.
+    const signInButton =
+        chatPage &&
+        config.showChatbotSignInButton &&
+        !user?.id &&
+        !isFetchingWhoAmI;
     useEffect(() => {
         if (previousUser.current !== user?.id || isSigningOut) {
             if (previousUser.current) {
                 try {
                     sessionStorage.removeItem(
-                        `magda.agent-chat.session.${previousUser.current}`
+                        agentChatSessionKey(previousUser.current)
                     );
                 } catch (_) {
                     /* optional storage */
@@ -68,6 +78,33 @@ export default function AgentChatLauncher() {
         }
         if (!eligible) close();
     }, [eligible, user?.id, isSigningOut, close]);
+    if (signInButton)
+        return (
+            <div className="magda-chat-box-outer-container">
+                <ButtonToolbar className="launch-button">
+                    <IconButton
+                        appearance="primary"
+                        icon={<BsChatRightDotsFill />}
+                        onClick={() =>
+                            history.push({
+                                pathname: "/account",
+                                state: {
+                                    redirectTo: history.createHref(
+                                        chatSignInLocation(
+                                            location.pathname + location.search
+                                        )
+                                    )
+                                }
+                            })
+                        }
+                    >
+                        <span className="heading">
+                            Sign in to Chat to Magda
+                        </span>
+                    </IconButton>
+                </ButtonToolbar>
+            </div>
+        );
     if (!eligible) return null;
     return (
         <div className="magda-chat-box-outer-container">

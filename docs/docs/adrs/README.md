@@ -36,3 +36,7 @@ wondering "why was it done this way?".
 - [0014 — Translate one caller invoke decision into profile SQL](./0014-translate-llm-invoke-decisions-to-profile-sql.md)
 - [0015 — Explicit `mgd publisher` commands, with the agent skill owning the publisher question](./0015-explicit-mgd-publisher-commands.md)
 - [0016 — Delegated org unit management: scope from the org unit record, local integrity checks, fail-closed resource references](./0016-delegated-org-unit-management.md)
+- [0017 — Agent-backed Chat to Magda is a deployment-wide opt-in, with no silent fallback](./0017-chat-to-magda-deployment-wide-opt-in.md)
+- [0018 — Chat to Magda prepares the Workspace on a deliberate open and never keeps it alive](./0018-chat-to-magda-prepare-on-open-not-keepalive.md)
+- [0019 — Chat to Magda page context is an untrusted snapshot message, sent when the page changes](./0019-chat-to-magda-page-context-snapshot.md)
+- [0020 — Integrate DSH through fork extension points and install its releases unmodified](./0020-integrate-dsh-through-fork-extension-points.md)

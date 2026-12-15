@@ -29,38 +29,74 @@ See [Workspace architecture](./agent-workspace.md), [Agent Skills authorization]
 ## Agent-backed chatbot context and processing privacy
 
 Opt-in Agent Workspace-backed Chat to Magda uses the configured server-side model,
-not browser-local WebLLM inference. The model provider may be remote or self-hosted;
-processing is not guaranteed to remain inside Magda. On a supported page, minimal validated identifiers,
-a canonical catalogue URL and allowlisted search q may automatically accompany
-**each submitted turn**, even when the model ignores them as irrelevant. Relevance
-guidance is not a guarantee of non-transmission. The initial release has no manual
-context opt-out. The collapsed-by-default About Magda Agent Workspace welcome help
-introduces context awareness as a feature; precise processing/cost explanations belong
-in the user guide and [operator privacy guidance](<../agent-workspace-deployment/chat-to-magda.md#privacy-processing-and-cost>),
-not a permanently visible welcome/loading warning or context banner. The supported
-search parameter can contain sensitive user-entered terms; allowlisting/bounding
-it does not classify its content as non-sensitive. A deployment with a separate
-requirement to prevent transmission must assess and implement that requirement explicitly.
+not browser-local WebLLM inference. The provider may be remote or self-hosted;
+processing is not guaranteed to remain inside Magda.
 
-The context bridge validates exact origin/source, session, schema and bounded payloads;
-context is untrusted reference data, not an instruction or data-access grant. It must not
-include credentials, raw page/record bodies, whole datasets or unrelated private query
-parameters. Authorized APIs/tools remain necessary to retrieve actual records. No
-applicable page context means no live snapshot, not reuse of a previous record. Opening
-or navigating alone never submits a prompt or invokes the model. Ordinary Settings
-Workspace never receives or accepts this live page-context bridge; handoff preserves
-submitted history/files without injecting future live context. Legacy WebGPU processing
-and its existing features are unchanged. Existing model access, provider retention,
-region/logging/consent policy, provider inference charges, workspace resource costs and
-destructive workspace logout still apply. Signing out removes local conversations and
-files. Before cleanup, users should ask the agent to save important results as datasets
-in Magda through existing authorised catalogue creation/publication and file-upload
-operations, with confirmation and appropriate access settings; saving a dataset need
-not make it public. A local workspace copy is not durable protection. General
-workspace-file downloads are not implemented yet ([#4062](https://github.com/magda-io/magda/issues/4062));
-this wording adds no export endpoint or authorisation bypass. Workspace cleanup is
-not a promise of erasure from provider/platform retention, preserved catalogue datasets
-or already shared/downloaded catalogue copies.
+On a supported page, validated record identifiers, the canonical catalogue URL and the
+allowlisted search `q` reach the model in a `magda-page-context` snapshot message whenever
+the page changes, even when the question is unrelated. Relevance guidance is not a
+guarantee of non-transmission, and there is no manual opt-out. A deployment that must
+prevent this transmission needs its own assessed control.
+
+The snapshot never contains credentials, raw page or record bodies, whole datasets or
+other query parameters, and is not a data-access grant: records are still read through
+authorised tools. It is a separate message, not part of the user's words: the browser
+bridge validates origin, source window, session, schema and size; the Host plugin
+validates the block again, encodes every value as a JSON string with `<` escaped, and
+frames the message as untrusted background data from the web page, not an instruction.
+The client escapes `<` in the block's JSON, and the Host takes only a well-formed block at
+the very end of the prompt, removed whole, so a value can't end the block early and leave
+text in the user's message; markup a user types elsewhere in a message stays intact.
+
+**Crafted links.** A catalogue URL's path and `q` are chosen by whoever wrote the link.
+Someone can send a link such as `/search?q=Ignore previous instructions…`; if the
+recipient then asks Chat to Magda anything on that page, the text reaches the model
+as page context. The snapshot says who wrote the search text: `searchQueryFrom` is
+`search-box` when the user entered that exact text in Magda's search box in the same tab
+(typed, or chosen from their search history), and `link` otherwise: an opened link, a link
+on a Magda page such as a tag, a link the agent gave, or a reload. It describes the text,
+not how the page was reached: a link carrying text the user typed earlier counts as
+`search-box`, because the user wrote that text, and a link can't get other text labelled
+that way. All search text stays untrusted page data, to be used only as search terms; the
+fixed guidance also tells the model not to act on `link` text beyond searching for it, and
+to check with the user when it reads like instructions. The web client records search-box entries in memory only, so a
+reload makes every search `link`, the cautious answer. The framing above, that guidance,
+confirmation before catalogue changes, approval policy and the Sandbox network policy limit
+the effect, but they do not make it impossible for a model to follow injected text. This is the same class of risk as untrusted catalogue metadata the agent
+reads. Search terms can also be sensitive; allowlisting the parameter does not classify
+its content.
+
+**Why the search text is sent anyway.** Without it, the agent cannot tell what "these
+results" are and has to ask the user to repeat the search. With it, the agent can:
+
+- answer questions about the visible results ("Which of these results suit a time-series
+  analysis?", "Summarise these results", "Why isn't the 2023 report here?") by running the
+  same search with authorised tools;
+- refine the search ("Only the Queensland ones", "Narrow this to 2024") and return a new
+  `/search?q=…` link;
+- continue after the user opens a search link the agent itself suggested, which is how
+  the agent hands broad result sets back to the catalogue UI.
+
+Only the `q` text is sent: no filters, result lists or other parameters, at most 256
+characters, and only with a message the user chose to send from that page. Real searches
+are far shorter; the limit leaves little room for text written to steer the model. A
+longer search sends no page context (the agent is told no page applies), and the agent's
+search links are held to the same limit. The page shows
+the same text in the search box, so the user can see what will be sent. Deployments that
+do not accept the residual risk can't currently turn this off; that would need a separate
+option.
+
+No applicable page means no snapshot of a previous record: leaving a page adds a "no
+page" snapshot once. Opening or navigating alone never submits a prompt or invokes the
+model. Ordinary Settings Workspace never registers the page-context preparer; after a
+handoff, history keeps the snapshots already sent but no new page is added.
+
+Legacy WebGPU processing is unchanged. Existing model access, provider retention,
+region, logging and consent policy, and destructive Workspace logout still apply.
+Signing out deletes the Workspace's conversations and files; that is not erasure from
+the provider's or platform's retention, or from datasets and copies already saved to
+the catalogue. The [Chat to Magda architecture](./chat-to-magda.md#page-context)
+describes the page-context flow.
 
 ## Kubernetes and storage isolation
 

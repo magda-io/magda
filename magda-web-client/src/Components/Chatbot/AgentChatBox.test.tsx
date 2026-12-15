@@ -34,8 +34,11 @@ jest.mock("rsuite/Whisper", () => ({ children }: any) => children);
 jest.mock("rsuite/Tooltip", () => ({ children }: any) => (
     <span>{children}</span>
 ));
-jest.mock("rsuite/Message", () => ({ children, ...props }: any) => (
-    <div {...props}>{children}</div>
+jest.mock("rsuite/Message", () => ({ children, header, ...props }: any) => (
+    <div {...props}>
+        {header}
+        {children}
+    </div>
 ));
 jest.mock("rsuite/Drawer", () => {
     const Part = ({ children }: any) => <div>{children}</div>;
@@ -328,6 +331,133 @@ describe("Agent Chat drawer lifecycle and continuity", () => {
         expect(onClose).toHaveBeenCalledTimes(1);
     });
 
+    it("closes without a warning before the runtime reports the session's activity", async () => {
+        render();
+        await flush();
+        handshake();
+        click("Drawer close");
+        expect(container.querySelector('[role="alertdialog"]')).toBeNull();
+        expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it("starts a new chat quietly when the remembered one is gone", async () => {
+        // Signing out removes the Workspace's conversations, but the tab
+        // still remembers the last one.
+        sessionStorage.setItem("magda.agent-chat.session.user-a", "gone");
+        render();
+        await flush();
+        const post = handshake();
+        expect(post).toHaveBeenLastCalledWith(
+            expect.objectContaining({ type: "init", sessionId: "gone" }),
+            window.location.origin
+        );
+        event({
+            type: "error",
+            requestId: "host-1",
+            code: "session-unavailable",
+            message: "Session is missing or archived; start a new chat"
+        });
+        expect(
+            sessionStorage.getItem("magda.agent-chat.session.user-a")
+        ).toBeNull();
+        expect(post).toHaveBeenLastCalledWith(
+            expect.objectContaining({ type: "new-session" }),
+            window.location.origin
+        );
+        expect(container.textContent).not.toContain("missing or archived");
+        event({ type: "session", sessionId: "fresh", busy: false });
+        expect(sessionStorage.getItem("magda.agent-chat.session.user-a")).toBe(
+            "fresh"
+        );
+    });
+
+    it("keeps the remembered chat when the Workspace is slow to connect", async () => {
+        sessionStorage.setItem("magda.agent-chat.session.user-a", "slow");
+        render();
+        await flush();
+        const post = handshake();
+        const before = frame();
+        event({
+            type: "error",
+            requestId: "host-1",
+            code: "workspace-not-ready",
+            message: "Workspace is not ready"
+        });
+        expect(sessionStorage.getItem("magda.agent-chat.session.user-a")).toBe(
+            "slow"
+        );
+        expect(post).not.toHaveBeenLastCalledWith(
+            expect.objectContaining({ type: "new-session" }),
+            window.location.origin
+        );
+        expect(container.textContent).toContain(
+            "taking longer than usual to connect"
+        );
+        expect(container.textContent).toContain("start a new Workspace");
+        // No reset in the drawer: only Settings starts a new Workspace.
+        expect(button("Start New Workspace")).toBeUndefined();
+        click("Retry");
+        expect(frame()).not.toBe(before);
+        const retried = handshake();
+        expect(retried).toHaveBeenLastCalledWith(
+            expect.objectContaining({ type: "init", sessionId: "slow" }),
+            window.location.origin
+        );
+        event({
+            type: "session",
+            requestId: "host-2",
+            sessionId: "slow",
+            busy: false
+        });
+        expect(container.textContent).not.toContain("longer than usual");
+        expect(button("Open in Agent Workspace").disabled).toBe(false);
+    });
+
+    it("links a slow Workspace to Agent Workspace settings and closes the drawer", async () => {
+        sessionStorage.setItem("magda.agent-chat.session.user-a", "slow");
+        render();
+        await flush();
+        handshake();
+        event({
+            type: "error",
+            requestId: "host-1",
+            code: "workspace-not-ready",
+            message: "Workspace is not ready"
+        });
+        const link = Array.from(container.querySelectorAll("a")).find(
+            (node) => node.textContent === "Agent Workspace settings"
+        )!;
+        expect(link.getAttribute("href")).toBe("/settings/agent-workspace");
+        act(() => {
+            link.dispatchEvent(
+                new MouseEvent("click", { bubbles: true, button: 0 })
+            );
+        });
+        expect(onClose).toHaveBeenCalledTimes(1);
+        expect(history.location.pathname).toBe("/settings/agent-workspace");
+        expect(history.location.search).toBe("");
+        expect(sessionStorage.getItem("magda.agent-chat.session.user-a")).toBe(
+            "slow"
+        );
+    });
+
+    it("still reports a chat that disappears while open", async () => {
+        render();
+        await flush();
+        const post = handshake();
+        event({ type: "session", sessionId: "chat-one", busy: false });
+        event({
+            type: "error",
+            code: "session-unavailable",
+            message: "Chat session is missing or archived; start a new chat"
+        });
+        expect(container.textContent).toContain("missing or archived");
+        expect(post).not.toHaveBeenLastCalledWith(
+            expect.objectContaining({ type: "new-session" }),
+            window.location.origin
+        );
+    });
+
     it("hands off the exact active session only after confirmation", async () => {
         render();
         await flush();
@@ -468,58 +598,6 @@ describe("Agent Chat drawer lifecycle and continuity", () => {
         );
     });
 
-    it("retains the public search query on supported trailing-slash search routes", async () => {
-        render();
-        await flush();
-        const post = handshake();
-        event({ type: "session", sessionId: "chat-one", busy: false });
-        act(() => history.push("/search/?q=water&token=private"));
-        event({
-            type: "request-context",
-            requestId: "turn-trailing",
-            sessionId: "chat-one"
-        });
-        expect(post).toHaveBeenLastCalledWith(
-            expect.objectContaining({
-                type: "context",
-                context: {
-                    searchQuery: "water",
-                    pageUrl: "http://localhost/catalogue/search?q=water"
-                }
-            }),
-            window.location.origin
-        );
-    });
-
-    it("preserves encoded-space record identities in validated next-turn context", async () => {
-        render();
-        await flush();
-        const original = frame();
-        const post = handshake();
-        event({ type: "session", sessionId: "chat-one", busy: false });
-        act(() =>
-            history.push("/dataset/with%20space/distribution/file%20name")
-        );
-        event({
-            type: "request-context",
-            requestId: "turn-encoded",
-            sessionId: "chat-one"
-        });
-        expect(post).toHaveBeenLastCalledWith(
-            expect.objectContaining({
-                type: "context",
-                context: {
-                    datasetId: "with space",
-                    distributionId: "file name",
-                    pageUrl:
-                        "http://localhost/catalogue/dataset/with%20space/distribution/file%20name"
-                }
-            }),
-            window.location.origin
-        );
-        expect(frame()).toBe(original);
-    });
-
     it("keeps a named titleless dialog with exactly three accessible toolbar actions", async () => {
         render();
         await flush();
@@ -652,6 +730,7 @@ describe("Agent Chat drawer lifecycle and continuity", () => {
                 type: "context",
                 context: {
                     searchQuery: "water",
+                    searchQueryFrom: "link",
                     pageUrl: "http://localhost/catalogue/search?q=water"
                 }
             }),

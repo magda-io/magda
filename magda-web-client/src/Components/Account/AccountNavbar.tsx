@@ -4,6 +4,7 @@ import { NavLink, withRouter, RouteComponentProps } from "react-router-dom";
 import { User } from "reducers/userManagementReducer";
 import { config } from "../../config";
 import urijs from "urijs";
+import { forgetAgentChatSessions } from "Components/Chatbot/agentChatSession";
 
 type PropsType = {
     user: User;
@@ -13,6 +14,9 @@ type PropsType = {
 class AccountNavbar extends React.Component<PropsType & RouteComponentProps> {
     signOut(event: SyntheticEvent) {
         event.preventDefault();
+        // This leaves the app without the sign-out action, so forget the
+        // remembered chat here: sign-out removes the Workspace's chats.
+        forgetAgentChatSessions();
         const authApiUri = urijs(config.authApiBaseUrl);
         const authApiSeqments = authApiUri
             .segmentCoded()

@@ -83,6 +83,7 @@ describe("chatbot public server-config seam", function () {
                 expect(config.useAgentWorkspaceForChatbot).to.equal(
                     mode === "agent" || mode === "master-off"
                 );
+                expect(config.showChatbotSignInButton).to.equal(true);
                 expect(config.llmExtensionId).to.equal(
                     "ljadmjdilnpmlhopijgimonfackfngmi"
                 );

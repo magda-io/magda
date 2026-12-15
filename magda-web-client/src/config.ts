@@ -715,6 +715,8 @@ export interface ConfigDataType {
 
     /** Opt-in server-side Agent Workspace implementation; never a user fallback. */
     useAgentWorkspaceForChatbot: boolean;
+    /** Agent mode: show signed-out visitors a "Sign in to Chat to Magda" button. */
+    showChatbotSignInButton: boolean;
 
     /**
      * The extension ID of the web-llm service worker chrome extension plugin.
@@ -1149,6 +1151,7 @@ export const config: ConfigDataType = {
             : true,
     useAgentWorkspaceForChatbot:
         serverConfig?.useAgentWorkspaceForChatbot === true,
+    showChatbotSignInButton: serverConfig?.showChatbotSignInButton !== false,
     llmExtensionId: serverConfig?.llmExtensionId
         ? serverConfig.llmExtensionId
         : // this is the ID of the default extension allow access from domain magda.io

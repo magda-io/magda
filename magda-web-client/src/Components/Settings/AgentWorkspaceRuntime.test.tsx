@@ -8,9 +8,18 @@ jest.mock("react", () =>
         require.resolve("react", { paths: [require.resolve("react-dom")] })
     )
 );
-jest.mock("rsuite/Message", () => ({ children }: any) => (
-    <div role="alert">{children}</div>
+jest.mock("rsuite/Message", () => ({ children, header }: any) => (
+    <div role="alert">
+        {header}
+        {children}
+    </div>
 ));
+jest.mock(
+    "rsuite/Button",
+    () => ({ children, appearance, size, ...props }: any) => (
+        <button {...props}>{children}</button>
+    )
+);
 jest.mock("../../config", () => ({
     config: { baseUrl: "http://localhost/api", uiBaseUrl: "/catalogue/" }
 }));
@@ -87,36 +96,6 @@ describe("Agent Workspace host bridge", () => {
             }),
             window.location.origin
         );
-    });
-    it("neither sends nor serves live page context in ordinary Workspace even if a caller supplies it", () => {
-        act(() => root.unmount());
-        post.mockRestore();
-        root = createRoot(container);
-        props.mode = "workspace";
-        props.context = { datasetId: "must-not-leak" };
-        render();
-        frame = container.querySelector("iframe")!;
-        post = jest
-            .spyOn(frame.contentWindow!, "postMessage")
-            .mockImplementation(() => undefined);
-        event({ type: "ready", mode: "workspace" });
-        event({ type: "session", sessionId: "session-1", busy: false });
-        event({
-            type: "request-context",
-            requestId: "forbidden",
-            sessionId: "session-1"
-        });
-        props.context = { datasetId: "also-private" };
-        render();
-        expect(new URL(frame.src).searchParams.get("view")).toBe("workspace");
-        expect(props.getContext).not.toHaveBeenCalled();
-        expect(
-            post.mock.calls.some(
-                ([message]) =>
-                    ["context", "set-context"].includes(message.type) ||
-                    message.context !== undefined
-            )
-        ).toBe(false);
     });
     it("rejects cross-origin, wrong source, version and nonce messages", () => {
         event({ type: "ready", mode: "chat" }, { origin: "https://evil.test" });
@@ -223,14 +202,103 @@ describe("Agent Workspace host bridge", () => {
         expect(props.onNavigate).not.toHaveBeenCalled();
         expect(post).not.toHaveBeenCalled();
     });
-    it("keeps iframe/source when context or surrounding layout rerenders", () => {
+    it("keeps iframe/source when the surrounding layout rerenders and sends no unsolicited context", () => {
         const src = frame.src;
-        props.context = { datasetId: "b" };
+        event({ type: "ready", mode: "chat" });
+        post.mockClear();
+        props.getContext = jest.fn(() => ({ datasetId: "b" }));
         render();
-        props.context = null;
         render();
+        expect(post).not.toHaveBeenCalled();
         expect(container.querySelector("iframe")).toBe(frame);
         expect(frame.src).toBe(src);
+    });
+    const clickButton = (label: string) =>
+        act(() => {
+            Array.from(container.querySelectorAll("button"))
+                .find((node) => node.textContent === label)!
+                .dispatchEvent(new MouseEvent("click", { bubbles: true }));
+        });
+    it("forgets a chat that is gone", () => {
+        props.onUnavailable = jest.fn();
+        render();
+        event({ type: "ready", mode: "chat" });
+        event({
+            type: "error",
+            requestId: "host-1",
+            code: "session-unavailable",
+            message: "Session is missing or archived; start a new chat"
+        });
+        expect(props.onUnavailable).toHaveBeenCalledTimes(1);
+        expect(post).toHaveBeenLastCalledWith(
+            expect.objectContaining({ type: "new-session" }),
+            window.location.origin
+        );
+    });
+    it("keeps the chat when the Workspace is slow and retries with a new frame", () => {
+        props.onUnavailable = jest.fn();
+        props.onPending = jest.fn();
+        render();
+        event({ type: "ready", mode: "chat" });
+        post.mockClear();
+        event({
+            type: "error",
+            requestId: "host-1",
+            code: "workspace-not-ready",
+            message: "Workspace is not ready"
+        });
+        expect(props.onUnavailable).not.toHaveBeenCalled();
+        expect(post).not.toHaveBeenCalled();
+        expect(props.onPending).toHaveBeenLastCalledWith(false);
+        expect(container.textContent).toContain(
+            "taking longer than usual to connect"
+        );
+        expect(container.textContent).not.toContain("Workspace is not ready");
+        const before = frame;
+        const src = frame.src;
+        clickButton("Retry");
+        expect(container.textContent).not.toContain("longer than usual");
+        frame = container.querySelector("iframe")!;
+        expect(frame).not.toBe(before);
+        expect(frame.src).toBe(src);
+        post.mockRestore();
+        post = jest
+            .spyOn(frame.contentWindow!, "postMessage")
+            .mockImplementation(() => undefined);
+        // The old frame's late messages are ignored.
+        const stale = frame;
+        frame = before;
+        event({ type: "session", sessionId: "session-1", busy: false });
+        frame = stale;
+        expect(props.onSession).not.toHaveBeenCalled();
+        event({ type: "ready", mode: "chat" });
+        expect(post).toHaveBeenLastCalledWith(
+            expect.objectContaining({ type: "init", sessionId: "session-1" }),
+            window.location.origin
+        );
+        event({
+            type: "session",
+            requestId: post.mock.calls.at(-1)[0].requestId,
+            sessionId: "session-1",
+            busy: false
+        });
+        expect(props.onSession).toHaveBeenLastCalledWith("session-1", false);
+        expect(props.onPending).toHaveBeenLastCalledWith(false);
+    });
+    it("shows the host's guidance beside Retry", () => {
+        props.notReadyHelp = <p>Open settings to start a new Workspace.</p>;
+        render();
+        event({ type: "ready", mode: "chat" });
+        event({
+            type: "error",
+            requestId: "host-1",
+            code: "workspace-not-ready",
+            message: "Workspace is not ready"
+        });
+        expect(container.textContent).toContain(
+            "Open settings to start a new Workspace."
+        );
+        expect(container.textContent).not.toContain("Retry to connect again.");
     });
     it("removes bridge and iframe on intentional unmount", () => {
         act(() => root.unmount());
@@ -243,5 +311,62 @@ describe("Agent Workspace host bridge", () => {
         });
         expect(props.onNavigate).not.toHaveBeenCalled();
         expect(container.querySelector("iframe")).toBeNull();
+    });
+});
+
+describe("Agent Workspace runtime without the bridge", () => {
+    let container: HTMLDivElement;
+    let root: Root;
+    const mount = (props: any) => {
+        act(() => root.render(<AgentWorkspaceRuntime {...props} />));
+        const frame = container.querySelector("iframe");
+        if (frame)
+            jest.spyOn(frame.contentWindow!, "postMessage").mockImplementation(
+                () => undefined
+            );
+    };
+    beforeAll(() => {
+        Object.defineProperty(window, "crypto", {
+            configurable: true,
+            value: require("crypto").webcrypto
+        });
+        (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+    });
+    beforeEach(() => {
+        jest.useFakeTimers();
+        container = document.createElement("div");
+        document.body.appendChild(container);
+        root = createRoot(container);
+    });
+    afterEach(() => {
+        act(() => root.unmount());
+        container.remove();
+        jest.useRealTimers();
+    });
+    it("leaves the ordinary Workspace untouched by an older runtime", () => {
+        mount({ mode: "workspace" });
+        act(() => jest.advanceTimersByTime(60000));
+        expect(container.querySelector('[role="alert"]')).toBeNull();
+        expect(container.querySelector("iframe")).not.toBeNull();
+    });
+    it("tells the user when a handed-off conversation could not be opened", () => {
+        mount({ mode: "workspace", sessionId: "session-1" });
+        act(() => jest.advanceTimersByTime(30000));
+        expect(container.textContent).toContain(
+            "Select it from the conversation list"
+        );
+        expect(container.querySelector("iframe")).not.toBeNull();
+    });
+    it("explains an older runtime in Chat to Magda instead of showing the full Workspace", () => {
+        const onUnsupported = jest.fn();
+        mount({ mode: "chat", onUnsupported });
+        act(() => jest.advanceTimersByTime(29999));
+        expect(onUnsupported).not.toHaveBeenCalled();
+        act(() => jest.advanceTimersByTime(1));
+        expect(onUnsupported).toHaveBeenCalledTimes(1);
+        expect(container.querySelector("iframe")).toBeNull();
+        expect(container.textContent).toContain(
+            "Chat to Magda needs a newer version of your Agent Workspace"
+        );
     });
 });
