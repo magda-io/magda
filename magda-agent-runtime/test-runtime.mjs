@@ -612,6 +612,22 @@ assert.ok(
     ),
     "DSH Web must run at most one Office conversion and no background conversions"
 );
+// DSH's harness identity is off (Magda's identity comes from
+// dsh-catalogue-guidance), and so is its web-surface context (harness source
+// checkout, "this page" = DSH's GUI, GUI rebuild instructions), which is for
+// developing DSH itself.
+assert.ok(
+    profilePatch.includes(
+        "- id: system-prompt\n  config:\n    includeHarnessIdentity: false\n    personaPrefix: You are a coding agent powered by the {{model}} model.\n    personaSuffix: Your working directory is {{cwd}}.\n"
+    ),
+    "DSH's harness identity must be off, with the persona values kept"
+);
+assert.ok(
+    profilePatch.includes(
+        "- id: web-runtime\n  config:\n    openBrowser: !!js ctx.webStartup.openBrowser\n    printUrl: true\n    publicUrl: !!js ctx.webStartup.publicUrl\n    surfaceContext: false\n    trustedHosts: !!js ctx.webStartup.trustedHosts\n"
+    ),
+    "DSH's web-surface prompt context must be off, with the other fields kept"
+);
 const kitWrapper = await readFile(
     new URL("libreoffice-kit-cli.mjs", import.meta.url),
     "utf8"
@@ -920,10 +936,15 @@ assert.doesNotMatch(
     /python|child_process/,
     "Agent Skill synchronization must use only portable Node.js filesystem APIs"
 );
-assert.match(
+assert.doesNotMatch(
     dockerfile,
-    /deepseek-harness.*agent-harness/s,
-    "The pinned DSH default workspace path must be renamed during the image build"
+    /sed -i|patch-dsh-embed/,
+    "The pinned DSH release is installed unmodified; behaviour comes from configuration and plugins"
+);
+assert.match(
+    await readFile(new URL("magda.cordis.patch.yml", import.meta.url), "utf8"),
+    /- id: workspace-controller\n\s+config:\n(?:\s+.*\n)*?\s+applicationDirectory: agent-harness\n/,
+    "The default Workspace must stay at /data/workspace/agent-harness/default-workspace"
 );
 assert.doesNotMatch(
     dockerfile,
@@ -1175,7 +1196,6 @@ assert.match(
 );
 for (const hiddenWorkspaceControl of [
     "Choose workspace",
-    "Add workspace",
     "View options",
     "Automation tasks"
 ]) {
@@ -1186,30 +1206,27 @@ for (const hiddenWorkspaceControl of [
     );
 }
 assert.match(
-    managedClient,
-    /item\.textContent\?\.trim\(\) === "Delete workspace"/,
-    "The managed UI must hide DSH's destructive workspace action"
+    cordisPatch,
+    /- id: ui-workspace\n\s+config:\n\s+managedWorkspaces: true/,
+    "ui-workspace's managedWorkspaces option removes adding and deleting Workspaces, including Mod+O"
 );
-assert.match(
+assert.doesNotMatch(
     managedClient,
-    /element\.textContent = "Agent Workspace"/,
-    "The managed UI must preserve the Agent Workspace hero branding"
-);
-assert.match(
-    managedClient,
-    /element\.textContent\?\.trim\(\) !== "Agent Workspace"/,
-    "Hero branding must not create a MutationObserver feedback loop"
+    /Add workspace|Delete workspace|MutationObserver|querySelectorAll\("span"\)|Into the Unknown|element\.textContent\s*=/,
+    "Workspace management is configuration, not label-keyed styles or DOM scans"
 );
 let loadedManagedModule;
-runInNewContext(managedClient, {
-    window: {
-        __ModuleLoader__: {
-            load(value) {
-                loadedManagedModule = value;
-            }
+const managedWindow = {
+    location: { search: "" },
+    parent: undefined,
+    __ModuleLoader__: {
+        load(value) {
+            loadedManagedModule = value;
         }
     }
-});
+};
+managedWindow.parent = managedWindow;
+runInNewContext(managedClient, { window: managedWindow, URLSearchParams });
 assert.equal(
     loadedManagedModule?.id,
     "@magda/dsh-client-managed-profile",
@@ -1222,7 +1239,8 @@ const managedPlugin = loadedManagedModule.factory((id) => {
         throw new Error(`Unexpected managed client dependency: ${id}`);
     }
     return {
-        jsx: (type, props) => ({ type, props })
+        jsx: (type, props) => ({ type, props }),
+        jsxs: (type, props) => ({ type, props })
     };
 });
 assert.deepEqual(requiredModules, ["react/jsx-runtime"]);
@@ -1255,6 +1273,8 @@ managedPlugin.apply({
 assert.deepEqual(slotInjections, [
     "sidebar.brand.mark",
     "conversation.hero.brand.mark",
+    "conversation.hero.brand.title",
+    "conversation.hero.description",
     "sidebar.brand.name",
     "sidebar.settings"
 ]);
@@ -1263,14 +1283,21 @@ assert.deepEqual(
     [
         { name: "sidebar.brand.mark", priority: -100 },
         { name: "conversation.hero.brand.mark", priority: -100 },
+        { name: "conversation.hero.brand.title", priority: -100 },
+        { name: "conversation.hero.description", priority: -100 },
         { name: "sidebar.brand.name", priority: -100 },
         { name: "sidebar.settings", priority: -100 }
     ]
 );
 assert.deepEqual(serviceInjections, [["commandUi"]]);
-const [brandMark, heroBrandMark, brandName, settings] = slotRegistrations.map(
-    ({ component }) => component
-);
+const [
+    brandMark,
+    heroBrandMark,
+    heroTitle,
+    heroHelp,
+    brandName,
+    settings
+] = slotRegistrations.map(({ component }) => component);
 assert.deepEqual(JSON.parse(JSON.stringify(brandMark({ size: 24 }))), {
     type: "span",
     props: {
@@ -1288,6 +1315,107 @@ assert.deepEqual(JSON.parse(JSON.stringify(heroBrandMark())), {
         children: "M"
     }
 });
+const heroText = (tree) =>
+    tree == null
+        ? ""
+        : typeof tree === "string"
+        ? tree
+        : Array.isArray(tree)
+        ? tree.map(heroText).join(" ")
+        : heroText(tree.props?.children);
+assert.deepEqual(
+    JSON.parse(JSON.stringify(heroTitle({ className: "native-title-group" }))),
+    {
+        type: "span",
+        props: {
+            className: "native-title-group",
+            children: { type: "span", props: { children: "Agent Workspace" } }
+        }
+    }
+);
+assert.equal(
+    heroHelp(),
+    null,
+    "Ordinary Workspace must not gain live-context help"
+);
+managedWindow.parent = {};
+managedWindow.location.search = "?view=chat&bridge=abcdefghijklmnop";
+const liteTitle = heroTitle({ className: "native-title-group" });
+assert.match(
+    liteTitle.props.className,
+    /native-title-group magda-dsh-hero-title/
+);
+assert.equal(
+    heroText(liteTitle),
+    "Chat to Magda Powered by Magda Agent Workspace"
+);
+assert.equal(liteTitle.props.children[0].props.role, "heading");
+assert.equal(liteTitle.props.children[0].props["aria-level"], 1);
+assert.equal(heroText(heroBrandMark()), "M");
+const liteHelp = heroHelp();
+assert.equal(
+    liteHelp.props.children.type,
+    "details",
+    "Every explanatory paragraph belongs inside one native disclosure"
+);
+const disclosure = liteHelp.props.children;
+assert.equal(
+    disclosure.props.open,
+    undefined,
+    "Native details starts collapsed without a JS state or lifecycle listener"
+);
+assert.equal(disclosure.props.children.length, 2);
+assert.equal(disclosure.props.children[0].type, "summary");
+assert.equal(
+    heroText(disclosure.props.children[0]),
+    "About Magda Agent Workspace"
+);
+const helpContent = disclosure.props.children[1];
+assert.equal(helpContent.type, "div");
+assert.equal(helpContent.props.className, "magda-dsh-hero-help-content");
+assert.equal(helpContent.props.role, "region");
+assert.equal(helpContent.props["aria-label"], "Magda Agent Workspace features");
+assert.equal(
+    helpContent.props.tabIndex,
+    0,
+    "Expanded bounded help remains independently keyboard-scrollable"
+);
+assert.deepEqual(
+    Array.from(helpContent.props.children, (item) => item.type),
+    ["p", "p", "p", "p"]
+);
+assert.deepEqual(
+    Array.from(helpContent.props.children, (item) =>
+        heroText(item.props.children[0])
+    ),
+    [
+        "Context-aware assistance: ",
+        "Shared workspace: ",
+        "Automatic pause and resume: ",
+        "Temporary workspace: "
+    ]
+);
+// Copy and styling are reviewed in the browser, not pinned here; check only
+// that all four explanations, including the preservation advice, are present.
+assert.equal(helpContent.props.children.length, 4);
+assert.match(
+    heroText(helpContent),
+    /save important results as datasets in Magda/
+);
+for (const [search, embedded] of [
+    ["?view=workspace&bridge=abcdefghijklmnop", true],
+    ["?view=chat&bridge=short", true],
+    ["?view=chat", true],
+    ["?view=chat&bridge=abcdefghijklmnop", false]
+]) {
+    managedWindow.location.search = search;
+    managedWindow.parent = embedded ? {} : managedWindow;
+    assert.equal(
+        heroText(heroTitle({ className: "native-title-group" })),
+        "Agent Workspace"
+    );
+    assert.equal(heroHelp(), null);
+}
 assert.deepEqual(JSON.parse(JSON.stringify(brandName())), {
     type: "span",
     props: {

@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="840" viewBox="0 0 1440 840" role="img" aria-labelledby="title desc">
+<title id="title">Proposed Chat to Magda drawer powered by Agent Workspace</title>
+<desc id="desc">A dimmed catalogue search page behind a right-hand single-session agent conversation, with a compact title-free header, no context banner, and three toolbar actions: Open in Agent Workspace, New Chat and an icon-only Full screen toggle, plus native DSH right preview control, file result and composer. Illustrative design, not an implemented screenshot.</desc>
+<defs><clipPath id="drawer"><rect x="616" y="0" width="824" height="840"/></clipPath><filter id="shadow"><feDropShadow dx="-5" dy="0" stdDeviation="9" flood-opacity=".15"/></filter></defs>
+<style>text{font-family:system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;fill:#20242b} .small{font-size:20px;fill:#667085}.nav{font-size:22px;fill:#51275e}.body{font-size:24px}.heading{font-size:28px;font-weight:600}.line{stroke:#e1e4e9;stroke-width:2}.blue{fill:#3478cd}.white{fill:white}</style>
+<rect width="1440" height="840" fill="#fff"/>
+<text x="40" y="62" font-size="50" font-weight="800" letter-spacing="3" fill="#2986d8" style="fill:#2986d8">MAGDA</text>
+<text x="320" y="55" class="nav">Datasets     Organisations     About</text>
+<rect y="98" width="1440" height="188" fill="#30103c"/>
+<text x="44" y="192" font-size="34" class="white">Search for data</text><path d="M44 218H552" stroke="#fff" stroke-width="2"/>
+<circle cx="529" cy="186" r="14" fill="none" stroke="white" stroke-width="3"/><path d="m539 197 13 13" stroke="white" stroke-width="3"/>
+<text x="42" y="354" font-size="25" style="fill:#5a286f">Agricultural production statistics</text><rect x="42" y="378" width="475" height="10" rx="4" fill="#ddd"/><rect x="42" y="400" width="390" height="10" rx="4" fill="#e4e4e4"/><path d="M42 455H570" class="line"/>
+<text x="42" y="508" font-size="25" style="fill:#5a286f">Environmental monitoring datasets</text><rect x="42" y="532" width="475" height="10" rx="4" fill="#ddd"/><rect x="42" y="554" width="390" height="10" rx="4" fill="#e4e4e4"/><path d="M42 609H570" class="line"/>
+<text x="42" y="662" font-size="25" style="fill:#5a286f">Regional land use data</text><rect x="42" y="686" width="475" height="10" rx="4" fill="#ddd"/><rect x="42" y="708" width="390" height="10" rx="4" fill="#e4e4e4"/><path d="M42 763H570" class="line"/>
+<rect width="1440" height="840" fill="#000" opacity=".28"/>
+<rect x="616" width="824" height="840" fill="white" filter="url(#shadow)"/>
+<g clip-path="url(#drawer)">
+<rect x="644" y="17" width="285" height="48" rx="8" stroke="#3478cd" stroke-width="2" fill="#fff"/>
+<path d="M662 35h12v-8m-12 8 14-14m0 16v10h-18V33" transform="translate(0 4)" fill="none" stroke="#3478cd" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="686" y="47" font-size="18" class="blue">Open in Agent Workspace</text>
+<rect x="939" y="17" width="135" height="48" rx="8" stroke="#3478cd" stroke-width="2" fill="#fff"/>
+<text x="1006" y="47" font-size="19" text-anchor="middle" class="blue">+ New Chat</text>
+<g><title>Full screen</title><rect x="1084" y="17" width="56" height="48" rx="8" stroke="#3478cd" stroke-width="2" fill="#fff"/><path d="M1101 36v-7h7m8 0h7v7m0 10v7h-7m-8 0h-7v-7" fill="none" stroke="#3478cd" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g><title>Close Chat to Magda</title><path d="m1384 30 21 21m0-21-21 21" stroke="#333" stroke-width="2.4"/></g>
+<path d="M616 82H1440" class="line"/>
+<g transform="translate(0 -67)">
+<text x="648" y="189" class="heading">Find agricultural datasets</text><text x="1327" y="189" font-size="25" fill="#667085">⋯</text><g><title>Open native DSH right preview sidebar</title><rect x="1370" y="166" width="26" height="24" rx="3" fill="none" stroke="#667085" stroke-width="2"/><path d="M1386 166v24" stroke="#667085" stroke-width="2"/></g>
+<text x="648" y="225" font-size="21" class="blue">Chat</text><text x="721" y="225" class="small">Trajectory</text><path d="M646 236h48" stroke="#3478cd" stroke-width="3"/><path d="M616 240H1440" class="line"/>
+<rect x="876" y="263" width="518" height="80" rx="18" fill="#edf1fc"/>
+<text x="898" y="295" class="body">Find datasets related to</text><text x="898" y="325" class="body">agricultural production.</text>
+<text x="661" y="384" class="small">›_ Search Magda catalogue</text><text x="661" y="423" class="small">›_ Analyse dataset metadata</text>
+<text x="661" y="474" class="body">I found three relevant datasets.</text><text x="661" y="505" class="body">Here are their metadata and source links.</text>
+<rect x="657" y="530" width="733" height="114" rx="14" fill="#f7f8fa" stroke="#e3e6eb" stroke-width="2"/>
+<rect x="676" y="550" width="62" height="73" rx="9" fill="#e7ebf2"/><text x="707" y="592" text-anchor="middle" font-size="21" font-weight="600" style="fill:#536781">CSV</text>
+<text x="759" y="575" font-size="25" font-weight="600">agriculture-datasets.csv</text><text x="759" y="610" class="small">Relevant datasets and links</text>
+</g>
+<rect x="642" y="683" width="772" height="113" rx="26" fill="#fff" stroke="#d8dce3" stroke-width="2"/>
+<text x="664" y="718" class="small">Message or run a task...</text>
+<circle cx="681" cy="762" r="18" fill="#f1f3f5"/><path d="M671 762h20m-10-10v20" stroke="#333" stroke-width="2"/>
+<circle cx="1378" cy="762" r="23" fill="#4379dd"/><path d="M1378 774v-24m-11 11 11-11 11 11" fill="none" stroke="#fff" stroke-width="3"/>
+<text x="1028" y="824" class="small" text-anchor="middle">1 turn · 4 steps · Agent Workspace</text></g>
+</svg>

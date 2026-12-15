@@ -12,6 +12,10 @@ That release's page on the fork's
 [Releases page](https://github.com/magda-io/dsh-fork/releases) lists what it
 changes from the official upstream source.
 It is installed at `/usr/local/share/magda-agent/THIRD_PARTY_SOURCES.md`.
+
+The image installs that release unmodified; Chat to Magda uses extension points
+the release provides, configured through MAGDA's own plugins and configuration.
+
 Source is available from the upstream locations below; no separate release-specific
 source manifest is needed to use these references.
 

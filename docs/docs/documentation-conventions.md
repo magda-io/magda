@@ -47,6 +47,8 @@ Write an ADR when future engineers will reasonably ask *why did we choose this?*
 
 The [LLM access profiles design](../design/agent-workspace/llm-access-profiles.md) is kept the same way: implemented in v8, labelled historical, and preserved at a stable path because code comments, ADRs and issues cite its numbered requirements (e.g. AUTH-8). Its current behaviour is in the [LLM Services architecture](./architecture/llm-services.md). The [dataset publishing organisation design](../design/agent-workspace/dataset-publisher-elicitation.md) (#3905) is also kept as a labelled historical record of the interaction design. Its current behaviour is in the bundled `mgd` [`publisher.md`](../../packages/mgd/skills/publisher.md) skill and [ADR 0015](./adrs/0015-explicit-mgd-publisher-commands.md).
 
+The [Chat to Magda design](../design/agent-workspace/chat-to-magda.md) (#4052) is also kept as a labelled historical record, with its mock-ups and UI copy. Its current behaviour is in the [Chat to Magda architecture](./architecture/chat-to-magda.md).
+
 The [Data Understanding Layer design](../design/data-understanding-layer-design.md) similarly covers the broader architectural direction and deferred extensions; [dataset usage](../design/dataset-usage-design.md) remains explicitly deferred. Refer to [ADRs 0010–0011](./adrs/README.md) for why the v7 core uses separate descriptive aspects with provenance-aware validation.
 
 ## Documentation PR checklist

@@ -13,6 +13,7 @@ jest.mock("react", () =>
     )
 );
 
+jest.mock("../../config", () => ({ config: { baseUrl: "http://localhost/" } }));
 jest.mock("rsuite/Button", () => {
     const { createElement, forwardRef } = require("react");
     return forwardRef(
@@ -58,6 +59,14 @@ jest.mock("../../api-clients/AgentWorkspaceApis", () => ({
     startAgentWorkspaceStatusPolling: jest.fn()
 }));
 
+beforeAll(() => {
+    Object.defineProperty(window, "crypto", {
+        configurable: true,
+        value: require("crypto").webcrypto
+    });
+    (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+});
+
 const failedSync = {
     status: "failed" as const,
     attemptedAt: "2026-10-15T00:00:00.000Z",
@@ -94,6 +103,39 @@ describe("AgentWorkspaceReady", () => {
         );
         expect(html).toContain('title="Agent Workspace"');
         expect(html).not.toContain("Workspace remains available");
+    });
+});
+
+describe("AgentWorkspaceReady handoff URL", () => {
+    it("reads the handed-off conversation once and removes it from the address", () => {
+        Object.defineProperty(window, "crypto", {
+            configurable: true,
+            value: require("crypto").webcrypto
+        });
+        (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+        const { Router } = require("react-router-dom");
+        const { createMemoryHistory } = require("history");
+        const history = createMemoryHistory({
+            initialEntries: [
+                "/settings/agent-workspace?tab=a&sessionId=chat-one"
+            ]
+        });
+        const container = document.createElement("div");
+        document.body.appendChild(container);
+        const root = createRoot(container);
+        act(() =>
+            root.render(
+                <Router history={history}>
+                    <AgentWorkspaceReady />
+                </Router>
+            )
+        );
+        expect(history.location.pathname).toBe("/settings/agent-workspace");
+        expect(history.location.search).toBe("?tab=a");
+        expect(history.action).toBe("REPLACE");
+        expect(container.querySelector("iframe")).not.toBeNull();
+        act(() => root.unmount());
+        container.remove();
     });
 });
 

@@ -6,6 +6,7 @@ import { bindActionCreators } from "redux";
 
 import Banner from "./Components/Common/Banner";
 import Footer from "./Components/Footer/Footer";
+import AgentChatLauncher from "./Components/Chatbot/AgentChatLauncher";
 
 import { requestWhoAmI } from "./actions/userManagementActions";
 import { fetchContent } from "./actions/contentActions";
@@ -122,6 +123,10 @@ class AppContainer extends React.Component {
                             />
                         </Switch>
                     )}
+
+                    {!isPopUp && config.useAgentWorkspaceForChatbot ? (
+                        <AgentChatLauncher />
+                    ) : null}
 
                     {this.props.topNotification.visible ? (
                         <Notification

@@ -57,7 +57,7 @@ assert.match(
 );
 assert.match(
     entrypoint,
-    /for managed_plugin in dsh-client-managed-profile dsh-workflow-capture-guidance dsh-catalogue-guidance dsh-agent-skill-tools; do/,
+    /for managed_plugin in dsh-client-managed-profile dsh-client-embed dsh-page-context dsh-workflow-capture-guidance dsh-catalogue-guidance dsh-agent-skill-tools; do/,
     "The deployment-owned DSH plugins must be linked into the Web profile"
 );
 const includes = new Set(packageJson.config.docker.include.split(" "));
@@ -92,8 +92,9 @@ assert.doesNotMatch(
     /danger-full-access/,
     "The trusted tools must not widen the Bash sandbox or approval policy"
 );
+// system-prompt is patched on purpose (includeHarnessIdentity: false), with
+// DSH's other values restated; test-runtime.mjs pins that row.
 for (const preserved of [
-    "system-prompt",
     "persona",
     "agent-instructions",
     "agent-preset-registry",
