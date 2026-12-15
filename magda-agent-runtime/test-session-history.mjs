@@ -637,6 +637,89 @@ try {
     );
     assert.equal(result.status, 1);
     assert.match(result.stderr, /above the 1000-byte limit/);
+
+    // --- Chat to Magda page context (#4052), shaped like a real log: the
+    // submitted message is spliced with the raw <magda-page-context v="1">
+    // block, the Host plugin keeps only the typed text in the user's message
+    // and adds the page as a separate magda-page-context snapshot. Workflow
+    // capture sees the typed requests only, never the block or the snapshot.
+    const pageId = "magda-ds-1d015518-4cd1-441f-9dcd-1a393182cbd9";
+    const rawBlock = `<magda-page-context v="1">${JSON.stringify({
+        datasetId: pageId,
+        pageUrl: `https://example.test/dataset/${pageId}`
+    })}</magda-page-context>`;
+    const request = "Tell me this dataset's title in one sentence.";
+    const userSource = { kind: "user", rpcId: "rpc-1" };
+    writeSession("page-context", [
+        header("page-context"),
+        event(0, "agent/inbox/spliced", {
+            target: "next-turn",
+            start: 0,
+            inserted: [
+                {
+                    content: [...text(request), ...text(rawBlock)],
+                    source: userSource,
+                    role: "user"
+                }
+            ]
+        }),
+        event(1, "turn/start", { turn: 1 }),
+        event(2, "user/message", {
+            content: text(request),
+            source: userSource,
+            role: "user"
+        }),
+        event(3, "user/message", {
+            content: text(
+                "## Current Magda catalogue page\n\n<magda-page-context>\n" +
+                    JSON.stringify({ page: "dataset", datasetId: pageId }) +
+                    "\n</magda-page-context>"
+            ),
+            source: { kind: "magda-page-context", form: "snapshot" },
+            role: "user"
+        }),
+        event(4, "tool/call", {
+            turn: 1,
+            name: "bash",
+            arguments: JSON.stringify({ command: `mgd dataset ${pageId}` })
+        }),
+        event(5, "assistant/message", {
+            turn: 1,
+            message: { content: text("It is the coastal dataset.") }
+        }),
+        event(6, "turn/end", { turn: 1, reason: { kind: "completed" } })
+    ]);
+    result = query(["events", "--session", "page-context", "--json"]);
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(
+        result.json().events.map((e) => [e.seq, e.kind]),
+        [
+            [2, "user"],
+            [4, "tool-call"],
+            [5, "assistant"],
+            [6, "turn-end"]
+        ],
+        "Neither the spliced block nor the page snapshot is an event"
+    );
+    assert.equal(result.json().events[0].text, request);
+    assert.doesNotMatch(result.stdout, /magda-page-context|Current Magda/);
+    result = query([
+        "events",
+        "--session",
+        "page-context",
+        "--grep",
+        "magda-page-context",
+        "--json"
+    ]);
+    assert.deepEqual(result.json().events, [], "--grep cannot find the block");
+    result = query(["outline", "--session", "page-context", "--json"]);
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(
+        result.json().turns.map((t) => t.request),
+        [request],
+        "The outline request is the typed text only"
+    );
+    assert.doesNotMatch(result.stdout, /magda-page-context|Current Magda/);
 } finally {
     await rm(home, { recursive: true, force: true });
 }
