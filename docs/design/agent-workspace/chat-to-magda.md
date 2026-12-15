@@ -1,6 +1,6 @@
 # Chat to Magda powered by Agent Workspace
 
-**Status:** Implemented in [#4060](https://github.com/magda-io/magda/pull/4060) and its follow-up [#4068](https://github.com/magda-io/magda/pull/4068) (both targeting `next`), which moves the DSH integration into [dsh-fork#42](https://github.com/magda-io/dsh-fork/pull/42) and revises the page-context representation (sections 4A and 6D).  
+**Status:** Implemented in [#4060](https://github.com/magda-io/magda/pull/4060) and its stacked follow-up [#4068](https://github.com/magda-io/magda/pull/4068), which moves the DSH integration into [dsh-fork#42](https://github.com/magda-io/dsh-fork/pull/42) and revises the page-context representation (sections 4A and 6D). This is now the historical design record: the maintained behaviour is in the [Agent Workspace architecture](../../docs/architecture/agent-workspace.md#full-workspace-and-chat-to-magda-surfaces), [security](../../docs/architecture/agent-workspace-security.md#agent-backed-chatbot-context-and-processing-privacy), [deployment guide](../../docs/agent-workspace-deployment/chat-to-magda.md) and [user guide](../../docs/agent-workspace-user-guide.md#chat-to-magda-and-your-shared-workspace). Sections still describe the proposal as written; implementation decisions and notes record where the delivered feature differs.  
 **Target:** Magda v8, `next` branch.  
 **Tracking:** [Epic #4052](https://github.com/magda-io/magda/issues/4052), [Stage 1 #4053](https://github.com/magda-io/magda/issues/4053), [Stage 2 #4054](https://github.com/magda-io/magda/issues/4054). Related: [#4050](https://github.com/magda-io/magda/issues/4050), full-screen Agent Workspace, implemented by [#4057](https://github.com/magda-io/magda/pull/4057).
 
@@ -513,7 +513,13 @@ The route returns only to a page where the launcher appears, on this site. Unlik
 
 **Runtime versions (implementation note).** A claimed Workspace keeps its runtime image until it is reset, so after an upgrade the web client often meets an older runtime. The ordinary Workspace treats the bridge as optional (an error only when a handed-off conversation could not be opened), and Chat to Magda shows that it needs a newer Workspace version instead of a half-working frame.
 
+**Remembered chat (implementation note).** The drawer remembers its chat per user in the browser tab (`sessionStorage`), and **Open in Agent Workspace** hands it off as `/settings/agent-workspace?sessionId=<id>`. Signing out removes the Workspace and its conversations, so Sign Out also forgets every remembered chat in the tab. A remembered chat that no longer exists when the drawer opens (for example after a Workspace reset) is replaced by a new chat without an error; it is never replaced by another existing conversation (section 5). A chat archived while the drawer is open is still reported.
+
+**Slow Workspace connection (implementation note).** The embed waits up to 60 seconds for the Workspace's sessions and workspaces to arrive over its WebSocket. A timeout is reported as `workspace-not-ready`, separate from `session-unavailable` (missing, archived or foreign Session). The drawer then keeps the remembered chat and says Agent Workspace is taking longer than usual to connect, with **Retry** (a new runtime frame, so a new connection, reopening the same chat) and a link to Agent Workspace settings, where **Start New Workspace** stays behind its confirmation. The drawer offers no reset: starting a new Workspace deletes its files and conversations (section 7B: no destructive controls in the lite drawer). Earlier, a 15-second timeout was reported as a missing chat, so the drawer forgot the chat and tried a new one, which timed out the same way. DSH itself abandons a WebSocket that has not opened after about 15 seconds and reconnects, so the 60-second wait spans several attempts.
+
 ## 9. Delivery and verification
+
+The acceptance criteria below are the plan as proposed and are left unticked here. Qualification results are recorded in the #4060 and #4068 descriptions, and the maintained checks are the [Chat to Magda E2E cases](../../docs/e2e-test-cases/agent-workspace.md#chat-to-magda-opening-intent-checks) and the opt-in [browser runner](../../../magda-web-client/test/README.md).
 
 ### Stage 1 — Agent Workspace-powered chatbot ([#4053](https://github.com/magda-io/magda/issues/4053))
 
@@ -560,6 +566,17 @@ Acceptance criteria:
 
 Reusing the launcher, drawer and iframe should be straightforward. Removing multiple selectable widths reduces Magda-owned layout state; the single full-screen toggle can use the existing drawer size capability. Moving same-session handoff to Stage 1 adds qualification work there. The greater engineering work lies in shared lifecycle, explicit session selection, reliable sidebar-free embedding, contextual integration and concurrent-client/resource behaviour. The original source-based rough estimates were 1–2 engineering days for a basic prototype and 4–7 for a production-ready implementation; these are not measured commitments. Significant Agent Manager, Kubernetes provisioning, OPA, database or LLM Services changes are not expected, but qualification may reveal required adjustments. A focused DSH fork update may be appropriate.
 
-Open decisions include the exact Helm key and inconsistent-config policy, the supported embed/layout seam, the initial blank-session strategy, session identity storage and handoff transport, normal responsive drawer width and toolbar wrapping, and context representation. Keep implementation choices flexible, but treat backwards compatibility, per-user resource identity, authorisation, visible session continuity and bounded resource usage as requirements.
+The open decisions were resolved during implementation:
 
-This proposal belongs under the open [Agent Workspace designs](./README.md). Once implemented, reconcile maintained architecture, deployment, user documentation and tests, and archive or remove superseded proposal material according to that directory's conventions.
+| Decision | Outcome |
+| --- | --- |
+| Helm key and inconsistent configuration | `web-server.useAgentWorkspaceForChatbot` (default `false`); with `enableChatbot` true and `global.agentWorkspace.enabled` false, Helm rendering and web-server startup fail rather than fall back (section 8D). |
+| Embed/layout seam | Optional extension points in the MAGDA DSH fork, with the release installed unmodified (section 4A). |
+| Blank-session strategy | Every new chat is a fresh `sessions.create` in the managed Workspace; native blank-session reuse is never used. |
+| Session identity and handoff | Per user in the browser tab (`sessionStorage`); handoff through `/settings/agent-workspace?sessionId=<id>` and the bridge's `init` (section 8D notes). |
+| Drawer width and toolbar | 680px desktop drawer, one compact header row, full viewport width on mobile (section 1A). |
+| Context representation | A separate Host-inserted snapshot message when the page changes (section 6D); structured submission annotations are the follow-up [#4069](https://github.com/magda-io/magda/issues/4069). |
+
+Backwards compatibility, per-user resource identity, authorisation, visible session continuity and bounded resource usage remained requirements throughout.
+
+This document is kept at a stable path as historical design under [Agent Workspace designs](./README.md); the maintained architecture, deployment, user documentation and tests are listed in the status line at the top.
