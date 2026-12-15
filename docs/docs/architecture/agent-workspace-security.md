@@ -89,18 +89,14 @@ option.
 No applicable page means no snapshot of a previous record: leaving a page adds a "no
 page" snapshot once. Opening or navigating alone never submits a prompt or invokes the
 model. Ordinary Settings Workspace never registers the page-context preparer; after a
-handoff, history keeps the snapshots already sent but no new page is added. Legacy WebGPU processing
-and its existing features are unchanged. Existing model access, provider retention,
-region/logging/consent policy, provider inference charges, workspace resource costs and
-destructive workspace logout still apply. Signing out removes local conversations and
-files. Before cleanup, users should ask the agent to save important results as datasets
-in Magda through existing authorised catalogue creation/publication and file-upload
-operations, with confirmation and appropriate access settings; saving a dataset need
-not make it public. A local workspace copy is not durable protection. General
-workspace-file downloads are not implemented yet ([#4062](https://github.com/magda-io/magda/issues/4062));
-this wording adds no export endpoint or authorisation bypass. Workspace cleanup is
-not a promise of erasure from provider/platform retention, preserved catalogue datasets
-or already shared/downloaded catalogue copies.
+handoff, history keeps the snapshots already sent but no new page is added.
+
+Legacy WebGPU processing is unchanged. Existing model access, provider retention,
+region, logging and consent policy, and destructive Workspace logout still apply.
+Signing out deletes the Workspace's conversations and files; that is not erasure from
+the provider's or platform's retention, or from datasets and copies already saved to
+the catalogue. The [Chat to Magda architecture](./chat-to-magda.md#page-context)
+describes the page-context flow.
 
 ## Kubernetes and storage isolation
 

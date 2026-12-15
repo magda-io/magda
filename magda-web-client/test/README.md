@@ -35,11 +35,10 @@ when Playwright and its default Chromium are installed normally. The script
 trusts the supplied test site's TLS certificate, permitting a self-signed local
 minikube deployment. Never use this setting for arbitrary production sites.
 
-The launcher alone must make no lifecycle write. On deliberate drawer opening,
-the runner expects automatic one-shot Start/Resume according to the first confirmed
-status (READY and existing provisioning require no write); it never clicks an
-initial Start/Resume button to make a failing implementation pass. Opening itself
-must not submit a prompt or initiate inference.
+The runner checks that the launcher alone makes no lifecycle write and that opening
+the drawer starts or resumes the Workspace at most once, according to its first
+status ([opening policy](<../../docs/docs/architecture/chat-to-magda.md#opening-preparation-not-keepalive>)).
+It never clicks an initial Start/Resume button to make a failing implementation pass.
 
 For a disposable or non-destructively resumable test workspace, set
 `MAGDA_E2E_IDLE_SUSPEND_TIMEOUT_MS` to an explicit bounded wait longer than the
@@ -53,33 +52,25 @@ this phase or intentionally allow a correspondingly longer wait (maximum one hou
 Do not shorten production inactivity policy or reset an existing user's files just
 to run it. Destructive lifecycle checks require a disposable test workspace.
 
-The script exercises real native prompt submission, Markdown catalogue links,
-active-turn iframe/draft continuity across repeated outer fullscreen toggles,
-resize and committed SPA navigation/Back/Forward, no toggle-triggered lifecycle
-writes, active-close warning, automatic page context and search links without a
-permanent banner or manual clear action, same-session handoff, safe separate-tab
-activation of a saved link in ordinary Workspace, compact accessible desktop/mobile
-controls (including 320px wrapping), and active close/reopen with explicit disconnect
-and idle-close focus restoration. A native PNG preview stays open across outer
-fullscreen changes without a new iframe or image source. It checks native blank lite branding and blank full
-Workspace branding, and that active conversations keep native title/tabs. The lite
-welcome subtitle is **Powered by Magda Agent Workspace**. All four feature/lifecycle
-explanations are inside **About Magda Agent Workspace**, collapsed by default.
-The temporary-workspace copy asks the agent to save important results as Magda
-datasets before signing out, not to download generated workspace files (general
-workspace-file download is not yet implemented; [#4062](https://github.com/magda-io/magda/issues/4062)).
-These presentation assertions do not create datasets; real catalogue mutations
-still require existing permissions, publication rules, access settings and user
-confirmation. Saving a dataset does not imply public access. Existing catalogue
-dataset/distribution downloads are unaffected.
-Mouse and Enter/Space expansion/collapse, keyboard scrolling of expanded help,
-390px/320px/short-view reflow, usable native composer and unchanged iframe/no-prompt
-behavior are checked before any model turn. Detailed processing/cost/context-transmission
-facts remain in the user/deployment/privacy documentation; removing repetitive UI
-copy is not a change to actual processing or a transmission opt-out. Representative
-model turns cover deictic dataset reference, an unrelated random-forest question with
-no tools, an explicit different dataset, and an explicitly uploaded CSV. Ignored ambient
-context is still admitted in the native turn; this is not a transmission opt-out.
+The script covers:
+
+- native prompt submission, Markdown catalogue and search links, and automatic page
+  context with no banner or manual clear action;
+- iframe, draft and native preview continuity during an active turn across full-screen
+  toggles, resizing and SPA navigation including Back/Forward, with no lifecycle
+  writes from any of them;
+- the active-close warning, close/reopen, idle-close focus restoration and
+  same-session handoff;
+- separate-tab opening of a saved catalogue link in the ordinary Workspace;
+- the compact toolbar at desktop and mobile widths, down to 320px;
+- lite and full Workspace branding, and the **About Magda Agent Workspace**
+  disclosure (collapsed by default, pointer and keyboard, 390px, 320px and short
+  views), all before any model turn;
+- representative model turns: a "this dataset" question, an unrelated question with
+  no tools, an explicitly named other dataset and an uploaded CSV. An answer that
+  ignores the page does not mean the page was not sent.
+
+It creates no datasets.
 
 The output includes loading (when an opening lifecycle panel is shown), default
 collapsed welcome, expanded About help, expanded mobile help, active-conversation,

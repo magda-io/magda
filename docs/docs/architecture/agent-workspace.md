@@ -53,159 +53,14 @@ credentials remain in the Magda namespace.
 
 ### Full Workspace and Chat to Magda surfaces
 
-`web-server.useAgentWorkspaceForChatbot` selects the agent-backed chatbot only when
-`enableChatbot` and `global.agentWorkspace.enabled` are also enabled. Inconsistent
-active combinations are rejected, not silently downgraded to browser-local inference.
-See the [chatbot deployment guide](<../agent-workspace-deployment/chat-to-magda.md>)
-for configuration, privacy, costs and rollback.
-
-The full Settings view and lightweight drawer share a lifecycle controller and the
-same existing Manager HTTP/WebSocket proxy, user identity and storage. Rendering a
-launcher performs no lifecycle request, provisioning or inference. Only a deliberate
-eligible closed-to-open launcher click creates the chatbot's one-time opening intent;
-ordinary Settings retains its manual Start/Resume controls and the shared controller's
-default manual behavior. Opening itself never submits a prompt or initiates inference.
-
-Using current confirmed authorised status, initial `ABSENT` starts once and initial
-`SUSPENDED` resumes once, consuming the intent **before** dispatch. Initial `READY`
-reuses the workspace with zero lifecycle writes and consumes the intent. Observing an
-existing `ALLOCATING`, `BOOTSTRAPPING` or `RESUMING` operation also consumes it without
-a duplicate write. Only initial `SUSPENDING` may retain the same valid intent while
-waiting for that specific transition to reach confirmed `SUSPENDED`, then resume once.
-Show accessible preparation progress and existing warnings, not a redundant initial
-Start/Resume click. Everyday help introduces context-aware assistance, the shared
-workspace, automatic idle pause and explicit later resumption, and temporary
-retention/sign-out cleanup. Keep detailed
-model processing and provider/resource costs in user/operator/security documentation,
-not repetitive welcome/loading warnings; these facts and policies remain unchanged.
-
-`DELETING`/destructive transitions, `FAILED`, `DEGRADED`, status-request or mutation
-errors, denied/revoked access, identity change and logout invalidate pending preparation.
-Close, unmount, handoff and unsupported navigation do likewise. Request-generation,
-lifetime and single-flight guards must reject stale responses and duplicate writes;
-the Manager remains authoritative for concurrent operations and per-user resources.
-An invalidated intent must never recreate a workspace when deletion later reaches
-`ABSENT`. Closing during an already-dispatched mutation does not promise its cancellation,
-justify a destructive compensating request or permit a closed drawer to reconnect.
-
-This is preparation, not keepalive: later `SUSPENDED`/`ABSENT` requires explicit
-Resume/Start (the lite resume button is labelled Resume conversation). Renders/effect
-replay, polling, visibility, supported navigation, resizing,
-fullscreen and iframe reconnect cannot create opening intents or automatic retries.
-A genuine close followed by a new launcher click creates a fresh intent. User-activated
-recovery after an uncertain result reconciles status before one new attempt, rather
-than blindly repeating a POST. No DSH, backend inactivity/foreground/disconnect-grace,
-authorization, model-policy, resource-allocation or Helm changes are needed for this
-chat-specific policy. Closing or handing off disconnects the frame without terminating
-the workspace; active tasks require confirmation, and disconnect must not be described
-as guaranteed cancellation.
-
-Legacy chatbot UI routes retain their original Switch/Route definitions in ChatBoxRoutes.
-Agent UI visibility has its own simple React Router path list and read-only-view exclusions
-in agentChatbotRoutes, independent of legacy route formats, page-context extraction and
-strict untrusted catalogue-link validation. The agent launcher and navigation prompt use
-that agent-only policy. One stable application-level agent host remains outside
-interchangeable footer/error branches; legacy footer/error placement stays unchanged.
-Route selection therefore does not create another agent owner or opening intent.
-
-Magda owns the stable route-independent drawer, compact toolbar, lifecycle and
-fullscreen dimensions. The normal desktop header has no separate visible title row:
-Open in Agent Workspace, + New Chat, icon-only Full screen/Exit full screen and close
-share one row; narrow layouts adapt without removing needed actions. The actual
-dialog retains the accessible name Chat to Magda, keyboard access, focus trapping and
-launcher-focus return. Presentation changes do not remount/reparent the runtime.
-
-DSH owns native conversation, composer, mode selection, tools, approvals and right-hand
-previews. Lite mode removes only the left navigation, including its collapsed rail.
-Its native blank-session hero uses the existing Magda M mark, Chat to Magda heading
-and Powered by Magda Agent Workspace subtitle. All explanatory copy is inside the
-keyboard-accessible About Magda Agent Workspace disclosure, collapsed by default:
-context-aware assistance, shared workspace, automatic idle pause with explicit later
-resumption, and temporary workspace retention/sign-out cleanup. There is no always-visible context sentence,
-cost warning or technical preamble outside it. Expanded help reflows/scrolls while
-keeping the native composer reachable. Active conversations retain native session
-titles and Chat/Trajectory. Branding is
-scoped to the trusted lite mode, not session state or viewport width; ordinary
-Workspace keeps its Agent Workspace welcome and navigation. Native session selection
-is isolated from ordinary Workspace restoration. A per-user/tab session identity
-drives fresh-chat, reopen and exact-session handoff through native session APIs,
-without blank-session reuse or another sandbox/PVC/key.
-
-The chatbot lifecycle body has one centered, accessible state-specific primary heading
-and a Magda-blue indeterminate RSuite Loader only for genuine activity, or a pause/error
-icon for recovery. Resume explains restoration of saved conversations/files; suspension
-and deletion are accurately described, without fabricated progress or ETAs. Secondary
-About Magda Agent Workspace information Messages use the same concise feature/lifecycle
-ideas, including removal of local conversations/files on sign-out: “Signing out removes
-your workspace, including its conversations and local files. Ask the agent to save
-important results as datasets in Magda before signing out.” Preservation uses existing
-authorised catalogue creation/publication and file-upload operations, with user confirmation
-and appropriate access settings; it need not make a dataset public. Another local workspace
-file is not durable preservation. General workspace-file downloads are not implemented yet
-([#4062](https://github.com/magda-io/magda/issues/4062)); this wording introduces no new UI,
-workflow or export endpoint. Sanitized error/warning Messages retain
-actionable backend/model/skill diagnostics and deployment-required warnings. Short/narrow
-screens keep recovery and close accessible. A transient status error with a usable READY
-iframe stays an inline warning rather than causing a presentation-only disconnect. This
-hierarchy changes neither the opening intent nor mutations, polling, retries or activity
-policy; ordinary Workspace controls, branding and navigation are unchanged.
-
-A managed client extension uses a versioned same-origin bridge with exact source
-window, origin, nonce, session and message-schema checks. It exposes only session
-operations, per-submission page context and validated catalogue navigation intents,
-not credentials or arbitrary command execution.
-
-**Page context.** Each lite submission requests an atomic snapshot of the committed
-parent route: validated record identifiers, the canonical page URL and the allowlisted
-search `q`, never raw page or record bodies, whole datasets, credentials or other query
-parameters. The embedded client sends it as a separate block of the prompt, through
-the DSH submission-preparer hook; the user's own text, the on-screen echo and the
-queued-message editor never contain it. The Host plugin
-[`@magda/dsh-page-context`](<../../../magda-agent-runtime/dsh-page-context/lib/page-context.js>)
-removes the block in `agent/pre-step`, validates it again, and inserts a separate
-`magda-page-context` snapshot message after the user's message, the same pattern DSH
-uses for session references. The snapshot is labelled untrusted background data from
-the web page, not an instruction from the user; values are JSON strings with `<` escaped,
-so a value cannot close the framing tag. A snapshot is added only when the page differs
-from the latest one still visible to the model; leaving a page for one without context
-adds a single "no page" snapshot so an earlier record is not reused. A message sent from
-ordinary Workspace carries no block and is treated the same way. The Chat view shows only
-the user's message; the Trajectory view shows the snapshot as a context entry after it.
-
-The context may reach the configured model with each changed page even when it is
-irrelevant to the question; relevance guidance is not a non-transmission boundary, and
-there is no manual opt-out (see [security](<./agent-workspace-security.md>)). The fixed
-catalogue guidance tells the agent to use the page only to resolve references such as
-"this dataset", to prefer explicit instructions, named datasets, files and URLs, to
-answer unrelated questions independently, and to clarify ambiguity rather than guess.
-Opening the drawer or navigating never submits a prompt or invokes the model.
-
-Ordinary Workspace never registers the page-context preparer, including after handoff;
-existing history and explicit references remain normal conversation content. Catalogue
-Markdown links are recognised before file classification: user activation navigates the
-parent SPA in lite mode, or opens a safely resolved separate tab in ordinary Workspace.
-Both sides validate read-only routes and q-only search queries; native file/external
-links and all existing authorization remain authoritative.
-
-**DSH integration.** The runtime installs the pinned DSH release unmodified. The embed
-plugin uses extension points added to the MAGDA fork for this feature
-([magda-io/dsh-fork#42](https://github.com/magda-io/dsh-fork/pull/42)):
-`ctx.layout.hideNavigation()` for the zero-width lite layout, `uiWorkspace.claimSelection()`
-so the frame's selection is never restored from, or written to, the persisted selection
-that same-origin frames share, the `conversation.hero.brand.title` and
-`conversation.hero.description` slots, `conversation.addSubmissionPreparer()` and the
-`chatLinkResolver` service. The managed profile sets `ui-workspace`'s `managedWorkspaces`
-(no adding or deleting Workspaces) and `workspace-controller`'s `applicationDirectory`
-(`/data/workspace/agent-harness/default-workspace`). The
-[integration contract](<../../../magda-agent-runtime/dsh-client-embed/README.md>)
-documents the protocol and its tests. Lite mode is presentation, never an authorization
-boundary.
-
-**Runtime versions.** A claimed Workspace keeps its runtime image until it is reset, so
-after an upgrade the web client can meet an older runtime. The ordinary Workspace works
-without the bridge; only a handed-off conversation then has to be selected by hand. Chat
-to Magda shows that it needs a newer Workspace version (taken on the next Start New
-Workspace) instead of a half-working frame.
+The Workspace has two browser surfaces: the full Settings view and, when a deployment
+opts in, the Chat to Magda drawer on catalogue pages. Both share the lifecycle
+controller, the Manager's HTTP/WebSocket proxy, the user's identity, Sandbox and PVC,
+and the same native DSH sessions; the drawer is a lite view of one session, not
+another agent or allocation. The drawer prepares the Workspace only on a deliberate
+open and never keeps it alive, and it adds catalogue page context and catalogue-link
+navigation that the full view does not. See the
+[Chat to Magda architecture](<./chat-to-magda.md>).
 
 ## Lifecycle and resource identity
 
@@ -646,6 +501,7 @@ open sockets during destructive lifecycle operations.
 - [Workspace security and trust boundaries](./agent-workspace-security.md)
   — protected identities, credentials and **unqualified** GKE network/IAM boundaries.
 - [LLM Services](./llm-services.md) — current facade/allowlist and future model-entitlement separation.
+- [Chat to Magda architecture](./chat-to-magda.md) — the opt-in chatbot drawer: lifecycle preparation, session handoff, host bridge, page context and DSH extension points.
 - [Agent Workspace user guide](../agent-workspace-user-guide.md) — opening, resetting and reusing Workspaces.
 - [Architecture Decision Records](../adrs/) — reasons and alternatives for accepted contracts.
 - [Active Agent Workspace proposals](../../design/agent-workspace/) — explicitly unimplemented features and future work (e.g. observability and audit); the working design discussion is retained in PR #3819. The implemented LLM access profiles design (#3838) is kept there as a labelled historical design; its current behaviour is in [LLM Services](./llm-services.md).

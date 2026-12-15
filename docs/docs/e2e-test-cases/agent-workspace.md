@@ -191,7 +191,7 @@ continues to use the **direct magda-core** values shape and is not a
 
 For deployments selecting agent-backed Chat to Magda, qualify the matching web client
 and runtime using the [browser runner instructions](<../../../magda-web-client/test/README.md>)
-and the [one-time opening policy](<../agent-workspace-deployment/chat-to-magda.md#one-time-opening-preparation-not-automatic-keepalive>).
+and the [opening policy](<../architecture/chat-to-magda.md#opening-preparation-not-keepalive>).
 Use an authorised disposable test account/workspace for destructive cases, or controlled
 lifecycle responses for unsafe/error races; never reset an existing user's analysis files
 merely to create a test state. Record lifecycle status and mutation counts separately,
@@ -212,17 +212,7 @@ plus the claim/PVC/key identity, session identity and inference activity.
 | Genuinely close, then click the eligible launcher again | Create a fresh opening intent; automatically prepare once if needed and reopen the selected conversation when it still exists. A remembered chat that no longer exists is replaced by a new chat, never by another existing conversation. |
 | Open ordinary Settings Workspace or select legacy WebGPU mode | Settings keeps its manual Start/Resume behavior (including step 3 above). Legacy browser requirements, local inference and existing controls stay unchanged. |
 
-Also check that progress/optional first-use help introduces the four agreed features:
-context-aware assistance, shared workspace, automatic idle pause with explicit later
-resumption, and temporary retention/sign-out cleanup. Model processing, charges and page-context
-transmission remain documented, not repeated as normal welcome/loading warnings; existing
-actionable access/diagnostic notices remain.
-No keepalive/inactivity, foreground activity, disconnect-grace, authorization, model-policy,
-resource-allocation or Helm change is part of this opening policy. Native lite branding
-and context guidance are scoped client presentation/extensions, not new lifecycle policy. Continue the
-existing active-task continuity, preview, close/reopen, same-session handoff, context and
-catalogue-link qualification; the new automatic initial preparation is not proof of those
-properties or permission to retry later lifecycle transitions automatically.
+Model processing, charges and page-context transmission are documented, not repeated as loading or welcome warnings; check the welcome and lifecycle screens with the presentation cases below.
 
 ## Chat to Magda presentation and ambient-context checks
 
@@ -256,7 +246,7 @@ uses that context; an answer that ignores the page does not prove it was not tra
 | Search page snapshot: search box versus link | Typing a search in Magda's search box (or choosing one from search history), then asking a question, records `"searchQueryFrom":"search-box"` in the snapshot. Opening a `/search?q=` link directly, following a tag or agent link, or reloading records `"link"`. A `q` over 256 characters records no search page ("no page" snapshot) and the agent's longer search links are not followed. |
 | Workspace hidden buttons in a Chinese browser (`locale` zh-CN) | DSH shows Chinese, and the Choose workspace (选择工作区) chip, View options (视图选项) and Automation tasks (自动化任务) buttons stay hidden, as in English. `test-image.mjs` fails when the pinned DSH no longer uses one of these labels. |
 | Chat, Sign Out from the header, sign in again in the same tab, reopen Chat to Magda | Sign-out removed the Workspace and its conversations, and the tab no longer remembers the old chat: the drawer opens a new chat with a usable composer and no "missing or archived" error. A remembered chat that is gone for another reason (for example a reset Workspace) is also replaced by a new chat without an error; a chat archived while open still reports it. |
-| Slow Workspace connection: delay the runtime WebSocket (for example Playwright `routeWebSocket` on `/agent/runtime/`) and reopen a remembered chat | A 40 s delay opens the remembered chat. A 90 s delay shows "Agent Workspace is taking longer than usual to connect" with **Retry** and a link to Agent Workspace settings, keeps the remembered chat (no new chat, no "missing or archived" error) and has no reset in the drawer. **Retry** after the delay is removed reopens the same chat; the settings link closes the drawer and opens `/settings/agent-workspace`. |
+| Slow Workspace connection: make the runtime WebSocket unreachable for a set time and reopen a remembered chat (for example Playwright `routeWebSocket` on `/agent/runtime/` holding every connection until a deadline; DSH abandons an unopened WebSocket after about 15 s and reconnects, so a per-connection delay over 15 s never connects) | A 40 s outage opens the remembered chat. A 90 s outage shows "Agent Workspace is taking longer than usual to connect" with **Retry** and a link to Agent Workspace settings, keeps the remembered chat (no new chat, no "missing or archived" error) and has no reset in the drawer. **Retry** after the outage reopens the same chat; the settings link closes the drawer and opens `/settings/agent-workspace`. |
 | Handoff/reopen, concurrent tabs, full-screen ordinary Settings Workspace and legacy mode | Ordinary Workspace sends no page context; its first message after a handoff records that no page applies. Reopened Chat to Magda uses its current page. Link activation, manual Settings lifecycle and legacy mode are unchanged. |
 
 ## On-demand Python dependency checks
