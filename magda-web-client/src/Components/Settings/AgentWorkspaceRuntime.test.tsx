@@ -8,9 +8,18 @@ jest.mock("react", () =>
         require.resolve("react", { paths: [require.resolve("react-dom")] })
     )
 );
-jest.mock("rsuite/Message", () => ({ children }: any) => (
-    <div role="alert">{children}</div>
+jest.mock("rsuite/Message", () => ({ children, header }: any) => (
+    <div role="alert">
+        {header}
+        {children}
+    </div>
 ));
+jest.mock(
+    "rsuite/Button",
+    () => ({ children, appearance, size, ...props }: any) => (
+        <button {...props}>{children}</button>
+    )
+);
 jest.mock("../../config", () => ({
     config: { baseUrl: "http://localhost/api", uiBaseUrl: "/catalogue/" }
 }));
@@ -203,6 +212,93 @@ describe("Agent Workspace host bridge", () => {
         expect(post).not.toHaveBeenCalled();
         expect(container.querySelector("iframe")).toBe(frame);
         expect(frame.src).toBe(src);
+    });
+    const clickButton = (label: string) =>
+        act(() => {
+            Array.from(container.querySelectorAll("button"))
+                .find((node) => node.textContent === label)!
+                .dispatchEvent(new MouseEvent("click", { bubbles: true }));
+        });
+    it("forgets a chat that is gone", () => {
+        props.onUnavailable = jest.fn();
+        render();
+        event({ type: "ready", mode: "chat" });
+        event({
+            type: "error",
+            requestId: "host-1",
+            code: "session-unavailable",
+            message: "Session is missing or archived; start a new chat"
+        });
+        expect(props.onUnavailable).toHaveBeenCalledTimes(1);
+        expect(post).toHaveBeenLastCalledWith(
+            expect.objectContaining({ type: "new-session" }),
+            window.location.origin
+        );
+    });
+    it("keeps the chat when the Workspace is slow and retries with a new frame", () => {
+        props.onUnavailable = jest.fn();
+        props.onPending = jest.fn();
+        render();
+        event({ type: "ready", mode: "chat" });
+        post.mockClear();
+        event({
+            type: "error",
+            requestId: "host-1",
+            code: "workspace-not-ready",
+            message: "Workspace is not ready"
+        });
+        expect(props.onUnavailable).not.toHaveBeenCalled();
+        expect(post).not.toHaveBeenCalled();
+        expect(props.onPending).toHaveBeenLastCalledWith(false);
+        expect(container.textContent).toContain(
+            "taking longer than usual to connect"
+        );
+        expect(container.textContent).not.toContain("Workspace is not ready");
+        const before = frame;
+        const src = frame.src;
+        clickButton("Retry");
+        expect(container.textContent).not.toContain("longer than usual");
+        frame = container.querySelector("iframe")!;
+        expect(frame).not.toBe(before);
+        expect(frame.src).toBe(src);
+        post.mockRestore();
+        post = jest
+            .spyOn(frame.contentWindow!, "postMessage")
+            .mockImplementation(() => undefined);
+        // The old frame's late messages are ignored.
+        const stale = frame;
+        frame = before;
+        event({ type: "session", sessionId: "session-1", busy: false });
+        frame = stale;
+        expect(props.onSession).not.toHaveBeenCalled();
+        event({ type: "ready", mode: "chat" });
+        expect(post).toHaveBeenLastCalledWith(
+            expect.objectContaining({ type: "init", sessionId: "session-1" }),
+            window.location.origin
+        );
+        event({
+            type: "session",
+            requestId: post.mock.calls.at(-1)[0].requestId,
+            sessionId: "session-1",
+            busy: false
+        });
+        expect(props.onSession).toHaveBeenLastCalledWith("session-1", false);
+        expect(props.onPending).toHaveBeenLastCalledWith(false);
+    });
+    it("shows the host's guidance beside Retry", () => {
+        props.notReadyHelp = <p>Open settings to start a new Workspace.</p>;
+        render();
+        event({ type: "ready", mode: "chat" });
+        event({
+            type: "error",
+            requestId: "host-1",
+            code: "workspace-not-ready",
+            message: "Workspace is not ready"
+        });
+        expect(container.textContent).toContain(
+            "Open settings to start a new Workspace."
+        );
+        expect(container.textContent).not.toContain("Retry to connect again.");
     });
     it("removes bridge and iframe on intentional unmount", () => {
         act(() => root.unmount());

@@ -413,6 +413,77 @@ test("missing/archived identity fails closed but New Chat recovers", async () =>
     }
 });
 
+test("missing/archived identity reports session-unavailable", async () => {
+    const f = fixture();
+    await f.init({ sessionId: "missing" });
+    assert.equal(f.outgoing.at(-1).type, "error");
+    assert.equal(f.outgoing.at(-1).code, "session-unavailable");
+    assert.equal(f.outgoing.at(-1).requestId, "init");
+    f.cleanup();
+});
+
+test("a Workspace that never becomes ready reports workspace-not-ready after 60 seconds", async () => {
+    const realSetTimeout = setTimeout;
+    const realClearTimeout = clearTimeout;
+    const timers = new Map();
+    let next = 0;
+    globalThis.setTimeout = (fn, ms) => {
+        timers.set(++next, { fn, ms });
+        return next;
+    };
+    globalThis.clearTimeout = (id) => timers.delete(id);
+    try {
+        const f = fixture();
+        f.setRows({ ids: [], byId: {}, phase: "loading" });
+        await f.init({ sessionId: "existing" });
+        assert.equal(
+            f.outgoing.some((event) => event.type === "error"),
+            false,
+            "no error while the Workspace is still connecting"
+        );
+        const wait = [...timers.values()].find((timer) => timer.ms === 60000);
+        assert.ok(wait, "the readiness wait is 60 seconds");
+        wait.fn();
+        await tick();
+        const error = f.outgoing.at(-1);
+        assert.equal(error.type, "error");
+        assert.equal(error.code, "workspace-not-ready");
+        assert.equal(error.requestId, "init");
+        assert.equal(f.opened.length, 0);
+        assert.equal(f.created.length, 0);
+        f.cleanup();
+    } finally {
+        globalThis.setTimeout = realSetTimeout;
+        globalThis.clearTimeout = realClearTimeout;
+    }
+});
+
+test("a fresh chat whose membership never arrives reports workspace-not-ready", async () => {
+    const realSetTimeout = setTimeout;
+    const realClearTimeout = clearTimeout;
+    const timers = new Map();
+    let next = 0;
+    globalThis.setTimeout = (fn, ms) => {
+        timers.set(++next, { fn, ms });
+        return next;
+    };
+    globalThis.clearTimeout = (id) => timers.delete(id);
+    try {
+        const f = fixture("chat", { delayedMembership: true });
+        await f.init();
+        assert.equal(f.created.length, 1);
+        const wait = [...timers.values()].find((timer) => timer.ms === 60000);
+        assert.ok(wait);
+        wait.fn();
+        await tick();
+        assert.equal(f.outgoing.at(-1).code, "workspace-not-ready");
+        f.cleanup();
+    } finally {
+        globalThis.setTimeout = realSetTimeout;
+        globalThis.clearTimeout = realClearTimeout;
+    }
+});
+
 test("full handoff opens exact session; ordinary full initialization preserves native restoration", async () => {
     const handoff = fixture("workspace");
     assert.equal(handoff.claims.active, 1, "held until the host initializes");

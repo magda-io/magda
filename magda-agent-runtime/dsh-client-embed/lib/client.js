@@ -3,6 +3,9 @@
     // Longest search text accepted as page context or from a chat link. Keep
     // in sync with the web client and dsh-page-context.
     const MAX_SEARCH_QUERY = 256;
+    // How long a command waits for the Workspace's sessions and workspaces
+    // to arrive over its WebSocket before reporting workspace-not-ready.
+    const READY_TIMEOUT_MS = 60000;
     const token = (value, min = 1) =>
         typeof value === "string" &&
         new RegExp(`^[A-Za-z0-9_-]{${min},128}$`).test(value);
@@ -291,8 +294,12 @@
                                 };
                                 const timeout = setTimeout(() => {
                                     cleanup();
-                                    reject(new Error(message));
-                                }, 15000);
+                                    // A slow Workspace connection is not a lost chat:
+                                    // the host keeps the chat and offers a retry.
+                                    const error = new Error(message);
+                                    error.code = "workspace-not-ready";
+                                    reject(error);
+                                }, READY_TIMEOUT_MS);
                                 lifetime.signal.addEventListener(
                                     "abort",
                                     abort,
@@ -655,7 +662,10 @@
                                 sequence = operation.catch((error) =>
                                     emit("error", {
                                         requestId: data.requestId,
-                                        code: "session-unavailable",
+                                        code:
+                                            error.code === "workspace-not-ready"
+                                                ? error.code
+                                                : "session-unavailable",
                                         message: error.message
                                     })
                                 );

@@ -32,6 +32,12 @@ Except `hello`, commands have a `requestId` of 1–128 ASCII letters/digits/unde
 
 Events are `ready {mode}`, `session {requestId?,sessionId,busy}`, `ack {requestId,revision?}`, `error {requestId?,code,message}`, `navigate-catalogue {path,sessionId}` and `request-context {requestId,sessionId}`. The full view reports no Session changes after a handoff; the user's selection there is the Workspace's own.
 
+Error codes:
+
+- `session-unavailable`: the requested Session is missing, archived or outside the managed Workspace, or the chat could not be opened. The host forgets that Session; New Chat recovers.
+- `workspace-not-ready`: the Workspace's sessions and workspaces did not arrive over its connection within 60 seconds. The chat is not lost: the host keeps it and can retry with a fresh frame, which opens a new connection. Runtimes before this code report the timeout as `session-unavailable`.
+- `invalid-command`: the command was rejected (wrong mode, not initialized, invalid fields).
+
 `basePath` is the trusted router basename (`""`, `"/catalogue"`, or slash-separated valid encoded path components without trailing slash), not a URL or an agent value.
 
 `PageContext` permits only `datasetId`, `distributionId`, `organisationId`, `searchQuery`, `searchQueryFrom` and `pageUrl`. `searchQuery` is at most 256 characters; `searchQueryFrom` is `"search-box"` (the user entered this exact text in Magda's search box in this tab) or `"link"` (anything else, including a reload); it describes the text, not the navigation and requires non-empty `searchQuery`. IDs are bounded 512-character strings without control characters, `/`, `%`, `?`, `#` or `\`, and not `.` or `..`. A distribution requires a dataset; organisation, dataset and search contexts are exclusive. `pageUrl` must be the same-origin canonical catalogue URL under `basePath` and agree with the IDs or query.

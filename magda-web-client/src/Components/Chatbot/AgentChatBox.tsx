@@ -1,5 +1,5 @@
 import React, { useEffect, useId, useRef, useState } from "react";
-import { Prompt, useHistory } from "react-router-dom";
+import { Link, Prompt, useHistory } from "react-router-dom";
 import Button from "rsuite/Button";
 import Drawer from "rsuite/Drawer";
 import IconButton from "rsuite/IconButton";
@@ -252,6 +252,26 @@ export default function AgentChatBox({
                                 // A missing or archived chat is not reopened
                                 // again from this tab; New Chat starts afresh.
                                 onUnavailable={forgetSession}
+                                // Starting a new Workspace deletes its files and
+                                // conversations, so it stays in Settings, behind
+                                // its confirmation, never in this drawer.
+                                notReadyHelp={
+                                    <p>
+                                        Retry, or if it keeps failing, open{" "}
+                                        <Link
+                                            to="/settings/agent-workspace"
+                                            onClick={() => {
+                                                invalidate();
+                                                onClose();
+                                            }}
+                                        >
+                                            Agent Workspace settings
+                                        </Link>
+                                        , where you can start a new Workspace
+                                        (this deletes its files and
+                                        conversations).
+                                    </p>
+                                }
                                 onUnsupported={() => setBusy(false)}
                                 onReady={(next) => setHandle(next)}
                                 onSession={(id, active) => {

@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import Button from "rsuite/Button";
 import Message from "rsuite/Message";
 import { AGENT_WORKSPACE_RUNTIME_URL } from "../../api-clients/AgentWorkspaceApis";
 import { config } from "../../config";
@@ -56,6 +57,8 @@ interface Props {
     onReady?: (handle: AgentRuntimeHandle) => void;
     onPending?: (pending: boolean) => void;
     onUnavailable?: () => void;
+    /** Extra guidance under "taking longer than usual to connect", beside Retry. */
+    notReadyHelp?: React.ReactNode;
     /** The runtime never answered the bridge: it predates Chat to Magda. */
     onUnsupported?: () => void;
 }
@@ -75,12 +78,17 @@ export default function AgentWorkspaceRuntime({
     onReady,
     onPending,
     onUnavailable,
+    notReadyHelp,
     onUnsupported
 }: Props) {
     const iframe = useRef<HTMLIFrameElement>(null);
     const [identity] = useState(nonce);
     const [error, setError] = useState<string>();
     const [unsupported, setUnsupported] = useState(false);
+    // The Workspace's connection was too slow to open the chat; the chat is
+    // kept and Retry rebuilds the frame with a fresh connection.
+    const [notReady, setNotReady] = useState(false);
+    const [generation, setGeneration] = useState(0);
     const callbacks = useRef({
         getContext,
         onSession,
@@ -204,6 +212,7 @@ export default function AgentWorkspaceRuntime({
             ) {
                 selected.current = data.sessionId;
                 setError(undefined);
+                setNotReady(false);
                 callbacks.current.onSession?.(data.sessionId, data.busy);
                 finishPending(data.requestId);
                 callbacks.current.onReady?.({ newChat });
@@ -234,6 +243,13 @@ export default function AgentWorkspaceRuntime({
                 data.message.length <= 2000
             ) {
                 finishPending(data.requestId);
+                if (data.code === "workspace-not-ready") {
+                    // Slow, not gone: keep the remembered chat for Retry.
+                    restoring.current = undefined;
+                    setError(undefined);
+                    setNotReady(true);
+                    return;
+                }
                 if (data.code === "session-unavailable") {
                     selected.current = undefined;
                     callbacks.current.onUnavailable?.();
@@ -276,7 +292,20 @@ export default function AgentWorkspaceRuntime({
             window.removeEventListener("message", listener);
             sendRef.current = () => undefined;
         };
-    }, [identity, mode, src]);
+    }, [identity, mode, src, generation]);
+    const retry = () => {
+        // A stuck WebSocket does not recover by sending init again: a new
+        // frame opens a new connection and reopens the same chat.
+        if (validSessionId(selected.current))
+            initialSession.current = selected.current;
+        selected.current = undefined;
+        pending.current = undefined;
+        restoring.current = undefined;
+        callbacks.current.onPending?.(false);
+        setNotReady(false);
+        setError(undefined);
+        setGeneration((value) => value + 1);
+    };
     if (unsupported)
         return (
             <Message type="warning" showIcon role="alert">
@@ -293,7 +322,21 @@ export default function AgentWorkspaceRuntime({
                     {error}
                 </Message>
             ) : null}
+            {notReady ? (
+                <Message
+                    type="warning"
+                    showIcon
+                    role="alert"
+                    header="Agent Workspace is taking longer than usual to connect."
+                >
+                    {notReadyHelp ?? <p>Retry to connect again.</p>}
+                    <Button appearance="primary" size="sm" onClick={retry}>
+                        Retry
+                    </Button>
+                </Message>
+            ) : null}
             <iframe
+                key={generation}
                 ref={iframe}
                 className="agent-workspace-runtime"
                 src={src}

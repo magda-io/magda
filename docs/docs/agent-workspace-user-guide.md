@@ -109,6 +109,7 @@ Python environments can be created on demand inside a purpose-specific, PVC-back
 | Python package missing | Check the per-purpose environment and dependency manifest; request a reviewed installation |
 | Project needs another Python version | Ask the agent to run it as declared; it plans the interpreter and packages and asks once. Pre-releases, free-threaded builds and PyPy are not offered, and versions newer than the runtime image's uv need an image upgrade |
 | Old session or draft disappeared | Reset/termination/logout intentionally removed the user's PVC-backed local state |
+| Chat to Magda says Agent Workspace is taking longer than usual to connect | The Workspace's connection did not open the chat within a minute; your chat is kept. Click **Retry**. If it keeps failing, open Agent Workspace settings, where **Start New Workspace** gives you a new Workspace (this deletes its files and conversations) |
 | GKE deployment security uncertain | Do not run untrusted workloads until effective NetworkPolicy and Workload Identity/IAM checks pass |
 
 If the problem is reproducible, report the deployment/runtime version, the expected and observed result, and sanitized error status without exposing keys, private account data or unapproved datasets.

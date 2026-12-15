@@ -34,8 +34,11 @@ jest.mock("rsuite/Whisper", () => ({ children }: any) => children);
 jest.mock("rsuite/Tooltip", () => ({ children }: any) => (
     <span>{children}</span>
 ));
-jest.mock("rsuite/Message", () => ({ children, ...props }: any) => (
-    <div {...props}>{children}</div>
+jest.mock("rsuite/Message", () => ({ children, header, ...props }: any) => (
+    <div {...props}>
+        {header}
+        {children}
+    </div>
 ));
 jest.mock("rsuite/Drawer", () => {
     const Part = ({ children }: any) => <div>{children}</div>;
@@ -365,6 +368,76 @@ describe("Agent Chat drawer lifecycle and continuity", () => {
         event({ type: "session", sessionId: "fresh", busy: false });
         expect(sessionStorage.getItem("magda.agent-chat.session.user-a")).toBe(
             "fresh"
+        );
+    });
+
+    it("keeps the remembered chat when the Workspace is slow to connect", async () => {
+        sessionStorage.setItem("magda.agent-chat.session.user-a", "slow");
+        render();
+        await flush();
+        const post = handshake();
+        const before = frame();
+        event({
+            type: "error",
+            requestId: "host-1",
+            code: "workspace-not-ready",
+            message: "Workspace is not ready"
+        });
+        expect(sessionStorage.getItem("magda.agent-chat.session.user-a")).toBe(
+            "slow"
+        );
+        expect(post).not.toHaveBeenLastCalledWith(
+            expect.objectContaining({ type: "new-session" }),
+            window.location.origin
+        );
+        expect(container.textContent).toContain(
+            "taking longer than usual to connect"
+        );
+        expect(container.textContent).toContain("start a new Workspace");
+        // No reset in the drawer: only Settings starts a new Workspace.
+        expect(button("Start New Workspace")).toBeUndefined();
+        click("Retry");
+        expect(frame()).not.toBe(before);
+        const retried = handshake();
+        expect(retried).toHaveBeenLastCalledWith(
+            expect.objectContaining({ type: "init", sessionId: "slow" }),
+            window.location.origin
+        );
+        event({
+            type: "session",
+            requestId: "host-2",
+            sessionId: "slow",
+            busy: false
+        });
+        expect(container.textContent).not.toContain("longer than usual");
+        expect(button("Open in Agent Workspace").disabled).toBe(false);
+    });
+
+    it("links a slow Workspace to Agent Workspace settings and closes the drawer", async () => {
+        sessionStorage.setItem("magda.agent-chat.session.user-a", "slow");
+        render();
+        await flush();
+        handshake();
+        event({
+            type: "error",
+            requestId: "host-1",
+            code: "workspace-not-ready",
+            message: "Workspace is not ready"
+        });
+        const link = Array.from(container.querySelectorAll("a")).find(
+            (node) => node.textContent === "Agent Workspace settings"
+        )!;
+        expect(link.getAttribute("href")).toBe("/settings/agent-workspace");
+        act(() => {
+            link.dispatchEvent(
+                new MouseEvent("click", { bubbles: true, button: 0 })
+            );
+        });
+        expect(onClose).toHaveBeenCalledTimes(1);
+        expect(history.location.pathname).toBe("/settings/agent-workspace");
+        expect(history.location.search).toBe("");
+        expect(sessionStorage.getItem("magda.agent-chat.session.user-a")).toBe(
+            "slow"
         );
     });
 
