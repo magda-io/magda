@@ -246,6 +246,16 @@ const MEANINGFUL_RPC_OPERATIONS = new Set([
     "write"
 ]);
 
+// The user opening and reading a file preview. Generic names such as `read`
+// and `stat`, so these match the whole `namespace/method`. The workspace
+// file change feed and listings are left out: the page makes them on its own.
+const MEANINGFUL_PREVIEW_OPERATIONS = new Set([
+    "officeToPdf/render",
+    "workspaceFiles/read",
+    "workspaceFiles/readBytes",
+    "workspaceFiles/stat"
+]);
+
 export function isMeaningfulRuntimeRequest(
     method: string | undefined,
     path: string
@@ -265,7 +275,10 @@ export function isMeaningfulRuntimeRequest(
         endpoint === "$events/result" || endpoint === "commands/execute"
             ? endpoint
             : endpoint.split("/").at(-1) || "";
-    return MEANINGFUL_RPC_OPERATIONS.has(operation);
+    return (
+        MEANINGFUL_RPC_OPERATIONS.has(operation) ||
+        MEANINGFUL_PREVIEW_OPERATIONS.has(endpoint)
+    );
 }
 
 export function upstreamHeaders(
