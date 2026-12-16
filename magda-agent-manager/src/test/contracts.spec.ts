@@ -122,7 +122,11 @@ describe("Agent Manager contracts", () => {
             "/api/terminal/write",
             "/api/subagents/prompt",
             "/api/$events/result",
-            "/api/commands/execute"
+            "/api/commands/execute",
+            "/api/officeToPdf/render",
+            "/api/workspaceFiles/read",
+            "/api/workspaceFiles/readBytes",
+            "/api/workspaceFiles/stat?path=a.xlsx"
         ]) {
             expect(isMeaningfulRuntimeRequest("POST", path)).to.equal(true);
         }
@@ -132,6 +136,9 @@ describe("Agent Manager contracts", () => {
             "/api/dynamicCordisRunner/inventory",
             "/api/schedule/catalog",
             "/api/remote.mux",
+            "/api/workspaceFiles/changes",
+            "/api/workspaceFiles/list",
+            "/api/other/stat",
             "/api/dynamicCordisRunner/execute",
             "/status"
         ]) {
