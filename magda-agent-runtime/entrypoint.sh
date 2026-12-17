@@ -16,7 +16,7 @@
 set -euo pipefail
 
 mkdir -p "$DSH_HOME" /data/workspace "${XDG_CONFIG_HOME:-/data/config}" \
-  "${XDG_DATA_HOME:-/data/local/share}"
+  "${XDG_DATA_HOME:-/data/local/share}" "${XDG_STATE_HOME:-/data/local/state}"
 # DSH workspace-write exposes only the managed working tree as writable; other
 # agent-owned PVC paths remain read-only inside Bash. Keep every package write
 # inside that boundary. A fresh WarmPool workspace that was pre-created

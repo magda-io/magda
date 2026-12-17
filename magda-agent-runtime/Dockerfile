@@ -311,6 +311,7 @@ RUN chown -R root:root /usr/local/lib/magda-agent/skills /usr/local/lib/magda-ag
 ENV DSH_HOME=/data/agent-home \
   XDG_CONFIG_HOME=/data/config \
   XDG_DATA_HOME=/data/local/share \
+  XDG_STATE_HOME=/data/local/state \
   MAGDA_PYTHON_CACHE_ROOT=/data/workspace/agent-harness/default-workspace/.cache \
   UV_CACHE_DIR=/data/workspace/agent-harness/default-workspace/.cache/uv \
   PIP_CACHE_DIR=/data/workspace/agent-harness/default-workspace/.cache/pip \

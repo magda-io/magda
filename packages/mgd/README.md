@@ -36,11 +36,11 @@ will guide you through installing both the `mgd` CLI and its MAGDA skill.
 ```text
 Help me install and configure the MAGDA mgd CLI for use with Claude Code.
 
-1. Detect my operating system and resolve a Node.js 22+ runtime. First try
+1. Detect my operating system and resolve a Node.js 22.13+ runtime. First try
    `node --version` and `npm --version`. If they report missing or too old —
    common in a non-interactive agent shell that has not loaded my login/shell
    startup files — check for an already-installed version manager (fnm, nvm,
-   volta, asdf, or mise) and any Node.js 22+ it manages before proposing any
+   volta, asdf, or mise) and any Node.js 22.13+ it manages before proposing any
    system change. If a suitable managed runtime exists, make it available to this
    session's commands only (resolve its `node`/`npm` bin path, or use the
    manager's own `exec`/`run` form); do not modify my shell configuration. Settle
@@ -79,11 +79,11 @@ Help me install and configure the MAGDA mgd CLI for use with Claude Code.
 ```text
 Help me install and configure the MAGDA mgd CLI for use with Codex.
 
-1. Detect my operating system and resolve a Node.js 22+ runtime. First try
+1. Detect my operating system and resolve a Node.js 22.13+ runtime. First try
    `node --version` and `npm --version`. If they report missing or too old —
    common in a non-interactive agent shell that has not loaded my login/shell
    startup files — check for an already-installed version manager (fnm, nvm,
-   volta, asdf, or mise) and any Node.js 22+ it manages before proposing any
+   volta, asdf, or mise) and any Node.js 22.13+ it manages before proposing any
    system change. If a suitable managed runtime exists, make it available to this
    session's commands only (resolve its `node`/`npm` bin path, or use the
    manager's own `exec`/`run` form); do not modify my shell configuration. Settle
@@ -123,11 +123,11 @@ Help me install and configure the MAGDA mgd CLI for use with Codex.
 ```text
 Help me install and configure the MAGDA mgd CLI for use with opencode.
 
-1. Detect my operating system and resolve a Node.js 22+ runtime. First try
+1. Detect my operating system and resolve a Node.js 22.13+ runtime. First try
    `node --version` and `npm --version`. If they report missing or too old —
    common in a non-interactive agent shell that has not loaded my login/shell
    startup files — check for an already-installed version manager (fnm, nvm,
-   volta, asdf, or mise) and any Node.js 22+ it manages before proposing any
+   volta, asdf, or mise) and any Node.js 22.13+ it manages before proposing any
    system change. If a suitable managed runtime exists, make it available to this
    session's commands only (resolve its `node`/`npm` bin path, or use the
    manager's own `exec`/`run` form); do not modify my shell configuration. Settle
@@ -165,9 +165,10 @@ removal, see [Installing the skill](#installing-the-skill).
 
 ### Install manually
 
-`mgd` requires **Node.js ≥ 22** and nothing else: Agent Skill synchronization
-uses only portable Node.js filesystem APIs (no Python, native addon or extra
-runtime). Install it globally so the `mgd` command is on your `PATH`:
+`mgd` requires **Node.js ≥ 22.13** and nothing else: Agent Skill synchronization
+uses only portable Node.js filesystem APIs, plus the built-in `node:sqlite`
+module for its lock (no Python, native addon or extra runtime). Install it
+globally so the `mgd` command is on your `PATH`:
 
 ```sh
 npm install -g @magda/mgd
@@ -357,7 +358,9 @@ but nothing is reconciled or removed until you run `mgd agent-skill sync`.
 `profile create/update/remove` run under the same operation lock as sync and
 publish, so they never interleave; a concurrent operation fails fast with a
 retryable "already running" error, and the lock is released automatically if
-a process exits or crashes. `profile create/update/remove` change configuration
+a process exits or crashes. The lock is an OS file lock on files in
+`${XDG_STATE_HOME:-~/.local/state}/mgd/locks/`, one for the data folder and one
+per skill root. `profile create/update/remove` change configuration
 only and never delete installed skills. One-off `MGD_PROFILE` or credential/base-URL overrides may
 refresh an isolated cache but never change the machine-wide installations.
 
@@ -840,7 +843,7 @@ yarn test        # unit tests (Mocha + tsx)
 yarn typecheck   # type-check without emitting
 ```
 
-Node.js ≥ 22 is required (set in `engines` in `package.json`).
+Node.js ≥ 22.13 is required (set in `engines` in `package.json`).
 
 ## License
 

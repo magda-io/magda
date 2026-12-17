@@ -2,10 +2,9 @@ import os from "node:os";
 import path from "node:path";
 import { lstat, mkdir } from "node:fs/promises";
 import { createHash } from "node:crypto";
+import { createRequire } from "node:module";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { resolveAgentSkillTargets } from "./skills.js";
-import type { Server } from "node:net";
-import { createConnection, createServer } from "node:net";
 
 function managedPathAnchor(target: string): string {
     const candidates = [process.env.HOME, os.tmpdir()]
@@ -81,9 +80,8 @@ export function managedChildPath(root: string, name: string): string {
     }
     return child;
 }
-
-/** One lock per Agent Skill data root (verified caches) plus target roots. */
-function agentSkillDataIdentity(): string {
+/** The Agent Skill data folder (verified caches and local state). */
+function agentSkillDataDirectory(): string {
     const dataHome =
         process.env.XDG_DATA_HOME && process.env.XDG_DATA_HOME.trim()
             ? process.env.XDG_DATA_HOME
@@ -91,13 +89,23 @@ function agentSkillDataIdentity(): string {
     return path.resolve(dataHome, "mgd", "agent-skills");
 }
 
-function lockDigest(identity: string): Buffer {
-    return createHash("sha256").update(identity).digest();
+/**
+ * Lock files live in one per-user folder, outside the data folder and the
+ * skill roots, so two processes with different config or data folders still
+ * share the lock on a skill root, and skill roots gain no extra files.
+ */
+function agentSkillLockFolder(): string {
+    const stateHome =
+        process.env.XDG_STATE_HOME && process.env.XDG_STATE_HOME.trim()
+            ? process.env.XDG_STATE_HOME
+            : path.join(os.homedir(), ".local", "state");
+    return path.resolve(stateHome, "mgd", "locks");
 }
 
+/** One lock for the data folder plus one per skill root, in a fixed order. */
 function agentSkillLockIdentities(): string[] {
     return [
-        `state:${agentSkillDataIdentity()}`,
+        `state:${agentSkillDataDirectory()}`,
         ...resolveAgentSkillTargets({ env: process.env }).map(
             ({ root }) => `root:${path.resolve(root)}`
         )
@@ -106,84 +114,113 @@ function agentSkillLockIdentities(): string[] {
         .sort();
 }
 
-// Loopback lock ports live below every common OS ephemeral range (Linux
-// 32768+, macOS/Windows 49152+). Ports there can be taken by unrelated
-// outgoing or port-0 listeners, which the fail-closed probe must reject.
-const LOCK_PORT_BASE = 20000;
-const LOCK_PORT_SPAN = 10000;
-
-export function agentSkillStateLockPort(): number {
-    const digest = lockDigest(`state:${agentSkillDataIdentity()}`);
-    return LOCK_PORT_BASE + (digest.readUInt16BE(0) % LOCK_PORT_SPAN);
+/** The lock file for one identity: a hash, so any path maps to one name. */
+function agentSkillLockFile(identity: string): string {
+    return path.join(
+        agentSkillLockFolder(),
+        `${createHash("sha256").update(identity).digest("hex")}.lock`
+    );
 }
 
-async function existingLockStatus(
-    port: number,
-    identity: string
-): Promise<"same" | "different" | "unknown"> {
-    return new Promise((resolve) => {
-        const socket = createConnection({ host: "127.0.0.1", port });
-        let response = "";
-        let finished = false;
-        const finish = (status: "same" | "different" | "unknown") => {
-            if (finished) return;
-            finished = true;
-            socket.destroy();
-            resolve(status);
-        };
-        socket.setEncoding("utf8");
-        // A non-responsive listener might be this exact lock holder paused in
-        // CPU work or GC. Ambiguity must fail closed, never select another port.
-        socket.setTimeout(200, () => finish("unknown"));
-        socket.on("data", (chunk) => {
-            response += chunk;
-            if (response.length >= identity.length)
-                finish(
-                    response.slice(0, identity.length) === identity
-                        ? "same"
-                        : "different"
-                );
-        });
-        socket.on("error", () => finish("unknown"));
-        socket.on("end", () =>
-            finish(response === identity ? "same" : "different")
+type Sqlite = typeof import("node:sqlite");
+type LockHandle = InstanceType<Sqlite["DatabaseSync"]>;
+
+let sqlite: Sqlite | undefined;
+
+/**
+ * Load node:sqlite, whose file locks the OS releases when a process exits.
+ * Node 22 prints an ExperimentalWarning the first time the module loads; it
+ * is dropped here because mgd's stderr is read by people and agents.
+ */
+function loadSqlite(): Sqlite {
+    if (sqlite) return sqlite;
+    const emitWarning = process.emitWarning;
+    process.emitWarning = function (
+        this: NodeJS.Process,
+        warning: string | Error,
+        ...rest: unknown[]
+    ) {
+        const message = typeof warning === "string" ? warning : warning.message;
+        const option = rest[0] as string | { type?: string } | undefined;
+        const type =
+            typeof option === "string"
+                ? option
+                : option?.type ??
+                  (typeof warning === "string" ? undefined : warning.name);
+        if (type === "ExperimentalWarning" && /SQLite/.test(message)) return;
+        return (emitWarning as (...args: unknown[]) => void).call(
+            this,
+            warning,
+            ...rest
         );
-    });
+    } as typeof process.emitWarning;
+    try {
+        sqlite = createRequire(import.meta.url)("node:sqlite") as Sqlite;
+    } catch (error) {
+        throw new Error(
+            `Agent Skill operations need Node.js 22.13 or later (this is ${
+                process.version
+            }): ${(error as Error).message}`
+        );
+    } finally {
+        process.emitWarning = emitWarning;
+    }
+    return sqlite;
 }
 
-async function acquireAgentSkillStateLock(
-    lockIdentity: string
-): Promise<Server> {
-    const digest = lockDigest(lockIdentity);
-    const identity = digest.toString("hex");
-    for (let offset = 0; offset < 16; offset += 2) {
-        const port =
-            LOCK_PORT_BASE + (digest.readUInt16BE(offset) % LOCK_PORT_SPAN);
-        const server = createServer((socket) => socket.end(identity));
-        server.unref();
-        try {
-            await new Promise<void>((resolve, reject) => {
-                server.once("error", reject);
-                server.once("listening", resolve);
-                server.listen({ host: "127.0.0.1", port, exclusive: true });
-            });
-            return server;
-        } catch (error) {
-            server.close();
-            if ((error as NodeJS.ErrnoException).code !== "EADDRINUSE")
-                throw error;
-            const status = await existingLockStatus(port, identity);
-            if (status !== "different") {
-                throw new Error(
-                    status === "same"
-                        ? "Another mgd agent-skill operation is already running"
-                        : "Agent Skill operation lock is occupied and could not be verified; retry later"
-                );
-            }
-        }
-    }
-    throw new Error("Could not allocate the Agent Skill operation lock");
+function isBusy(error: unknown): boolean {
+    const { errcode, message } = error as {
+        errcode?: number;
+        message?: string;
+    };
+    // SQLITE_BUSY is 5; extended codes keep it in the low byte.
+    return (
+        (typeof errcode === "number" && (errcode & 0xff) === 5) ||
+        /database is locked/i.test(message || "")
+    );
 }
+
+async function acquireAgentSkillLock(identity: string): Promise<LockHandle> {
+    const file = agentSkillLockFile(identity);
+    await ensureRealDirectory(path.dirname(file), 0o700);
+    try {
+        const found = await lstat(file);
+        if (found.isSymbolicLink() || !found.isFile())
+            throw new Error(`Agent Skill lock must be a regular file: ${file}`);
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    }
+    const { DatabaseSync } = loadSqlite();
+    const handle = new DatabaseSync(file);
+    try {
+        // An exclusive transaction takes the file lock now, without waiting.
+        handle.exec("BEGIN EXCLUSIVE");
+        return handle;
+    } catch (error) {
+        handle.close();
+        if (isBusy(error))
+            throw new Error(
+                "Another mgd agent-skill operation is already running"
+            );
+        throw new Error(
+            `Could not take the Agent Skill lock ${file}: ${
+                (error as Error).message
+            }`
+        );
+    }
+}
+
+function releaseAgentSkillLock(handle: LockHandle): void {
+    try {
+        handle.exec("ROLLBACK");
+    } finally {
+        handle.close();
+    }
+}
+
+// Held handles stay referenced here: a collected handle closes its file and
+// would release the lock while the operation is still running.
+const heldLocks = new Set<LockHandle>();
 
 const agentSkillLockContext = new AsyncLocalStorage<boolean>();
 
@@ -191,16 +228,18 @@ export async function withAgentSkillStateLock<T>(
     fn: () => Promise<T>
 ): Promise<T> {
     if (agentSkillLockContext.getStore()) return fn();
-    const servers: Server[] = [];
+    const handles: LockHandle[] = [];
     try {
-        for (const identity of agentSkillLockIdentities())
-            servers.push(await acquireAgentSkillStateLock(identity));
+        for (const identity of agentSkillLockIdentities()) {
+            const handle = await acquireAgentSkillLock(identity);
+            heldLocks.add(handle);
+            handles.push(handle);
+        }
         return await agentSkillLockContext.run(true, fn);
     } finally {
-        for (const server of servers.reverse()) {
-            await new Promise<void>((resolve, reject) =>
-                server.close((error) => (error ? reject(error) : resolve()))
-            );
+        for (const handle of handles.reverse()) {
+            heldLocks.delete(handle);
+            releaseAgentSkillLock(handle);
         }
     }
 }
