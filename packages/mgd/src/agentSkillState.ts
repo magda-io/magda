@@ -95,7 +95,10 @@ function agentSkillDataDirectory(): string {
     return path.resolve(dataHome, "mgd", "agent-skills");
 }
 
-/** Overrides the lock folder; every process sharing a root must agree. */
+/**
+ * Overrides the lock folder. It must be absolute, and every process sharing a
+ * data folder or skill root must use the same value.
+ */
 export const AGENT_SKILL_LOCK_DIR_ENV = "MGD_AGENT_SKILL_LOCK_DIR";
 
 /** The home folder from the account record, which HOME cannot change. */
@@ -116,6 +119,12 @@ function accountHomeDirectory(): string {
  */
 export function agentSkillLockFolder(): string {
     const explicit = process.env[AGENT_SKILL_LOCK_DIR_ENV]?.trim();
+    // A relative folder would resolve against each process's working
+    // directory, so processes in different folders would not share the lock.
+    if (explicit && !path.isAbsolute(explicit))
+        throw new Error(
+            `${AGENT_SKILL_LOCK_DIR_ENV} must be an absolute path (got "${explicit}")`
+        );
     return path.resolve(
         explicit ||
             path.join(accountHomeDirectory(), ".local", "state", "mgd", "locks")

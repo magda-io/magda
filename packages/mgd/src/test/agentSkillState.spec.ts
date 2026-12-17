@@ -388,8 +388,28 @@ describe("Agent Skill state locking", () => {
     });
 
     it("uses MGD_AGENT_SKILL_LOCK_DIR for the lock folder when it is set", () => {
+        const folder = path.join(temporaryDirectory, "explicit-locks");
+        process.env.MGD_AGENT_SKILL_LOCK_DIR = folder;
+        expect(agentSkillLockFolder()).to.equal(folder);
+    });
+
+    it("refuses a relative MGD_AGENT_SKILL_LOCK_DIR", async () => {
+        // A relative folder resolves against each process's working
+        // directory, so two processes could take separate locks on one root.
         process.env.MGD_AGENT_SKILL_LOCK_DIR = "relative/locks";
-        expect(agentSkillLockFolder()).to.equal(path.resolve("relative/locks"));
+        expect(() => agentSkillLockFolder()).to.throw(
+            "MGD_AGENT_SKILL_LOCK_DIR must be an absolute path"
+        );
+        let caught: unknown;
+        try {
+            await withAgentSkillStateLock(async () => "must not run");
+        } catch (error) {
+            caught = error;
+        }
+        expect((caught as Error).message).to.include(
+            "MGD_AGENT_SKILL_LOCK_DIR must be an absolute path"
+        );
+        expect(await pathExists(path.resolve("relative"))).to.equal(false);
     });
 
     it("locks processes with different XDG_STATE_HOME values out of each other", async () => {
