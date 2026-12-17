@@ -33,6 +33,8 @@ writeFileSync(
     readFileSync(chartYaml, "utf8").replace(/^dependencies:[\s\S]*$/m, "")
 );
 rmSync(path.join(chart, "Chart.lock"), { force: true });
+// A built checkout has the packaged minio subchart here: leave it out too.
+rmSync(path.join(chart, "charts"), { recursive: true, force: true });
 writeFileSync(
     path.join(chart, "templates/_minio-stub.tpl"),
     '{{- define "minio.fullname" -}}"magda-minio"{{- end -}}\n'
