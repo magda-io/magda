@@ -18,8 +18,7 @@ import {
     parseAspectArg,
     storageDownloadUrl,
     getValidObjectKey,
-    detectFormat,
-    DATASETS_BUCKET_DEFAULT
+    detectFormat
 } from "../recordBuilders.js";
 import {
     reconcileVersion,
@@ -178,7 +177,10 @@ export function registerDistCommands(program: Command): void {
             "--format <format>",
             "data format (default: from file extension)"
         )
-        .option("--bucket <bucket>", "storage bucket", DATASETS_BUCKET_DEFAULT)
+        .option(
+            "--bucket <bucket>",
+            "storage bucket (default: MGD_BUCKET, the profile's, else the site's)"
+        )
         .option("--keep-old", "never delete the superseded storage object")
         .option("--json", "output JSON result")
         .action(async (distributionId: string, localFile: string, opts) => {
@@ -232,10 +234,11 @@ export function registerDistCommands(program: Command): void {
                 fileName
             );
 
+            const bucket = await client.datasetsBucket(opts.bucket);
             const progress = makeProgress(`upload ${fileName}`);
             const uploaded = await uploadFile(client, {
                 localPath: localFile,
-                bucket: opts.bucket,
+                bucket,
                 key: newKey,
                 recordId: datasetId,
                 onProgress: progress.update
@@ -265,7 +268,7 @@ export function registerDistCommands(program: Command): void {
                 try {
                     await client.request(
                         "DELETE",
-                        storageObject(opts.bucket, newKey)
+                        storageObject(bucket, newKey)
                     );
                 } catch {
                     // best-effort cleanup
@@ -310,7 +313,7 @@ export function registerDistCommands(program: Command): void {
                     (v: any) => v.internalDataFileUrl === oldDownloadURL
                 )
             ) {
-                const resolved = resolveDownloadUrl(oldDownloadURL);
+                const resolved = resolveDownloadUrl(oldDownloadURL, bucket);
                 if (resolved.kind === "storage") {
                     try {
                         await client.request("DELETE", resolved.path);
@@ -350,8 +353,8 @@ export function registerDistCommands(program: Command): void {
         )
         .option(
             "--bucket <bucket>",
-            "storage bucket the data files live in",
-            DATASETS_BUCKET_DEFAULT
+            "storage bucket the data files live in " +
+                "(default: MGD_BUCKET, the profile's, else the site's)"
         )
         .option("--json", "output JSON result")
         .action(async (distributionId: string, opts) => {
@@ -438,9 +441,10 @@ export function registerDistCommands(program: Command): void {
             }
             const filesDeleted: string[] = [];
             if (!opts.keepFiles) {
+                const bucket = await client.datasetsBucket(opts.bucket);
                 for (const url of urls) {
                     if (!url.startsWith("magda://storage-api/")) continue;
-                    const resolved = resolveDownloadUrl(url, opts.bucket);
+                    const resolved = resolveDownloadUrl(url, bucket);
                     if (resolved.kind !== "storage") continue;
                     try {
                         await client.request("DELETE", resolved.path);
@@ -480,6 +484,10 @@ export function registerDistCommands(program: Command): void {
         .description("Download a distribution's data file")
         .option("-o, --output <path>", "output file path, - for stdout")
         .option("--resume", "resume an interrupted download")
+        .option(
+            "--bucket <bucket>",
+            "storage bucket (default: MGD_BUCKET, the profile's, else the site's)"
+        )
         .action(async (distributionId: string, opts) => {
             const client = await clientFromProfile();
             const aspect = await client.json<any>(
@@ -495,7 +503,12 @@ export function registerDistCommands(program: Command): void {
                     "no-download-url"
                 );
             }
-            const resolved = resolveDownloadUrl(url);
+            const resolved = resolveDownloadUrl(
+                url,
+                url.startsWith("magda://storage-api/")
+                    ? await client.datasetsBucket(opts.bucket)
+                    : undefined
+            );
             const fetcher =
                 resolved.kind === "storage"
                     ? (rangeStart?: number) =>

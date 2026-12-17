@@ -8,11 +8,17 @@ import {
     Profile
 } from "./profile.js";
 import { VERSION } from "./version.js";
+import {
+    DATASETS_BUCKET_DEFAULT,
+    fetchSiteDatasetsBucket
+} from "./datasetsBucket.js";
 
 export interface ClientOptions {
     baseUrl: string;
     apiKeyId?: string;
     apiKey?: string;
+    /** Storage bucket for dataset files; asked of the site when unset. */
+    bucket?: string;
 }
 
 export interface RequestOptions {
@@ -83,7 +89,25 @@ function codeForStatus(status: number): string {
 export class MagdaClient {
     readonly invocationId = randomUUID();
 
+    private siteBucket?: Promise<string>;
+
     constructor(readonly opts: ClientOptions) {}
+
+    /**
+     * The storage bucket for dataset files: `explicit` (a `--bucket` flag),
+     * else the profile's or `MGD_BUCKET`, else the site's
+     * `defaultDatasetBucket` (asked once per client), else magda's default.
+     */
+    async datasetsBucket(explicit?: string): Promise<string> {
+        if (explicit) return explicit;
+        if (this.opts.bucket) return this.opts.bucket;
+        if (!this.siteBucket) {
+            this.siteBucket = fetchSiteDatasetsBucket(this.opts.baseUrl).then(
+                (bucket) => bucket ?? DATASETS_BUCKET_DEFAULT
+            );
+        }
+        return this.siteBucket;
+    }
 
     buildUrl(path: string, query?: RequestOptions["query"]): string {
         const url = new URL(this.opts.baseUrl.replace(/\/+$/, "") + path);
@@ -236,7 +260,8 @@ export function clientFor(profile: Profile): MagdaClient {
     return new MagdaClient({
         baseUrl: profile.baseUrl,
         apiKeyId: profile.apiKeyId,
-        apiKey: profile.apiKey
+        apiKey: profile.apiKey,
+        bucket: profile.bucket
     });
 }
 

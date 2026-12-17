@@ -3,7 +3,7 @@ import { randomUUID, createHash } from "node:crypto";
 import { UsageError } from "./errors.js";
 import { buildInitialVersionAspect } from "./versionAspect.js";
 
-export const DATASETS_BUCKET_DEFAULT = "magda-datasets";
+export { DATASETS_BUCKET_DEFAULT } from "./datasetsBucket.js";
 
 export function createId(type: "ds" | "dist"): string {
     return `magda-${type}-${randomUUID()}`;

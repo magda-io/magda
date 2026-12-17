@@ -1,0 +1,366 @@
+import { expect } from "chai";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { Command } from "commander";
+import { parseServerConfigBucket, siteRootUrl } from "../datasetsBucket.js";
+import { MagdaClient } from "../client.js";
+import { registerDistCommands } from "../commands/dist.js";
+import { registerDatasetCommands } from "../commands/dataset.js";
+import { startMockServer, MockRoute } from "./mockServer.js";
+import { captureStdout } from "./captureStdout.js";
+
+/** A site's `/server-config.js`, as magda-web-server serves it. */
+function serverConfigRoute(bucket: string): MockRoute {
+    return {
+        method: "GET",
+        path: "/server-config.js",
+        headers: { "content-type": "application/javascript" },
+        body:
+            "window.magda_server_config = " +
+            JSON.stringify({ baseUrl: "/", defaultDatasetBucket: bucket }) +
+            ";"
+    };
+}
+
+function storageRequests(requests: { method: string; url: string }[]) {
+    return requests.filter((r) => r.url.startsWith("/v0/storage/"));
+}
+
+describe("parseServerConfigBucket", () => {
+    it("reads defaultDatasetBucket from server-config.js", () => {
+        expect(
+            parseServerConfigBucket(
+                'window.magda_server_config = {"x":1,"defaultDatasetBucket":"site-bucket"};'
+            )
+        ).to.equal("site-bucket");
+    });
+
+    it("returns undefined when the bucket is missing, empty or unreadable", () => {
+        expect(parseServerConfigBucket("window.magda_server_config = {};")).to
+            .be.undefined;
+        expect(
+            parseServerConfigBucket(
+                'window.magda_server_config = {"defaultDatasetBucket":"  "};'
+            )
+        ).to.be.undefined;
+        expect(parseServerConfigBucket("<html>not found</html>")).to.be
+            .undefined;
+        expect(parseServerConfigBucket("window.magda_server_config = {;")).to.be
+            .undefined;
+    });
+});
+
+describe("siteRootUrl", () => {
+    it("drops a trailing /api from the API base URL", () => {
+        expect(siteRootUrl("https://example.com/api")).to.equal(
+            "https://example.com"
+        );
+        expect(siteRootUrl("https://example.com/magda/api/")).to.equal(
+            "https://example.com/magda"
+        );
+        expect(siteRootUrl("http://127.0.0.1:6100")).to.equal(
+            "http://127.0.0.1:6100"
+        );
+    });
+});
+
+describe("MagdaClient.datasetsBucket", () => {
+    it("uses an explicit bucket without asking the site", async () => {
+        const server = await startMockServer([serverConfigRoute("site")]);
+        try {
+            const client = new MagdaClient({
+                baseUrl: server.url,
+                bucket: "profile-bucket"
+            });
+            expect(await client.datasetsBucket("flag-bucket")).to.equal(
+                "flag-bucket"
+            );
+            expect(server.requests).to.have.length(0);
+        } finally {
+            await server.close();
+        }
+    });
+
+    it("uses the configured bucket without asking the site", async () => {
+        const server = await startMockServer([serverConfigRoute("site")]);
+        try {
+            const client = new MagdaClient({
+                baseUrl: server.url,
+                bucket: "profile-bucket"
+            });
+            expect(await client.datasetsBucket()).to.equal("profile-bucket");
+            expect(server.requests).to.have.length(0);
+        } finally {
+            await server.close();
+        }
+    });
+
+    it("asks the site once, at its root, when nothing is configured", async () => {
+        const server = await startMockServer([serverConfigRoute("site")]);
+        try {
+            const client = new MagdaClient({ baseUrl: `${server.url}/api` });
+            expect(await client.datasetsBucket()).to.equal("site");
+            expect(await client.datasetsBucket()).to.equal("site");
+            expect(server.requests.map((r) => r.url)).to.deep.equal([
+                "/server-config.js"
+            ]);
+        } finally {
+            await server.close();
+        }
+    });
+
+    it("falls back to magda-datasets when the site doesn't say", async () => {
+        const server = await startMockServer([]);
+        try {
+            const client = new MagdaClient({ baseUrl: server.url });
+            expect(await client.datasetsBucket()).to.equal("magda-datasets");
+        } finally {
+            await server.close();
+        }
+    });
+});
+
+describe("commands use the site's bucket (#3706)", () => {
+    const saved: Record<string, string | undefined> = {};
+    let tmp: string;
+    beforeEach(async () => {
+        tmp = await fs.mkdtemp(path.join(os.tmpdir(), "mgd-bucket-"));
+        for (const k of ["MGD_BASE_URL", "MGD_BUCKET", "XDG_CONFIG_HOME"]) {
+            saved[k] = process.env[k];
+            delete process.env[k];
+        }
+        // no stored profile: only MGD_BASE_URL
+        process.env.XDG_CONFIG_HOME = tmp;
+    });
+    afterEach(async () => {
+        for (const [k, v] of Object.entries(saved)) {
+            if (v === undefined) delete process.env[k];
+            else process.env[k] = v;
+        }
+        await fs.rm(tmp, { recursive: true, force: true });
+    });
+
+    async function run(
+        register: (program: Command) => void,
+        argv: string[],
+        routes: MockRoute[]
+    ) {
+        const server = await startMockServer(routes);
+        process.env.MGD_BASE_URL = server.url;
+        try {
+            const program = new Command();
+            register(program);
+            await captureStdout(() =>
+                program.parseAsync(argv, { from: "user" })
+            );
+            return server.requests;
+        } finally {
+            await server.close();
+        }
+    }
+
+    const downloadRoutes = (): MockRoute[] => [
+        {
+            method: "GET",
+            path: /records\/dist-1\/aspects\/dcat-distribution-strings$/,
+            body: { downloadURL: "magda://storage-api/ds-1/dist-1/a.csv" }
+        },
+        {
+            method: "GET",
+            path: /^\/v0\/storage\//,
+            headers: { "content-type": "text/csv" },
+            body: "a,b\n"
+        }
+    ];
+
+    it("dist download reads from the site's bucket", async () => {
+        const out = path.join(tmp, "a.csv");
+        const requests = await run(
+            registerDistCommands,
+            ["dist", "download", "dist-1", "-o", out],
+            [serverConfigRoute("site-bucket"), ...downloadRoutes()]
+        );
+        expect(storageRequests(requests).map((r) => r.url)).to.deep.equal([
+            "/v0/storage/site-bucket/ds-1/dist-1/a.csv"
+        ]);
+        expect(await fs.readFile(out, "utf8")).to.equal("a,b\n");
+    });
+
+    it("dist download takes --bucket", async () => {
+        const requests = await run(
+            registerDistCommands,
+            [
+                "dist",
+                "download",
+                "dist-1",
+                "-o",
+                path.join(tmp, "a.csv"),
+                "--bucket",
+                "other"
+            ],
+            [serverConfigRoute("site-bucket"), ...downloadRoutes()]
+        );
+        expect(storageRequests(requests).map((r) => r.url)).to.deep.equal([
+            "/v0/storage/other/ds-1/dist-1/a.csv"
+        ]);
+    });
+
+    it("MGD_BUCKET overrides the site's bucket", async () => {
+        process.env.MGD_BUCKET = "env-bucket";
+        const requests = await run(
+            registerDistCommands,
+            ["dist", "download", "dist-1", "-o", path.join(tmp, "a.csv")],
+            [serverConfigRoute("site-bucket"), ...downloadRoutes()]
+        );
+        expect(storageRequests(requests).map((r) => r.url)).to.deep.equal([
+            "/v0/storage/env-bucket/ds-1/dist-1/a.csv"
+        ]);
+        expect(requests.some((r) => r.url === "/server-config.js")).to.equal(
+            false
+        );
+    });
+
+    it("dataset add-file uploads to the site's bucket", async () => {
+        const local = path.join(tmp, "new.csv");
+        await fs.writeFile(local, "x\n");
+        const requests = await run(
+            registerDatasetCommands,
+            ["dataset", "add-file", "ds-1", local],
+            [
+                serverConfigRoute("site-bucket"),
+                {
+                    method: "GET",
+                    path: "/v0/auth/users/whoami",
+                    body: { id: "u1" }
+                },
+                {
+                    method: "GET",
+                    path: /^\/v0\/registry\/records\/ds-1$/,
+                    body: {
+                        id: "ds-1",
+                        aspects: { publishing: { state: "draft" } }
+                    }
+                },
+                { method: "POST", path: /^\/v0\/storage\/upload\//, body: {} },
+                { method: "POST", path: "/v0/registry/records", body: {} },
+                {
+                    method: "GET",
+                    path: /aspects\/dataset-distributions$/,
+                    body: { distributions: [] }
+                },
+                { method: "GET", path: /aspects\//, status: 404, body: {} },
+                { method: "PUT", path: /aspects\//, body: {} }
+            ]
+        );
+        const uploads = storageRequests(requests);
+        expect(uploads).to.have.length(1);
+        expect(uploads[0].url).to.match(
+            /^\/v0\/storage\/upload\/site-bucket\/ds-1\//
+        );
+    });
+
+    it("dist replace-file uploads to and cleans up in the site's bucket", async () => {
+        const local = path.join(tmp, "new.csv");
+        await fs.writeFile(local, "x\n");
+        const requests = await run(
+            registerDistCommands,
+            ["dist", "replace-file", "dist-1", local],
+            [
+                serverConfigRoute("site-bucket"),
+                {
+                    method: "GET",
+                    path: "/v0/auth/users/whoami",
+                    body: { id: "u1" }
+                },
+                {
+                    method: "GET",
+                    path: /^\/v0\/registry\/records\/dist-1$/,
+                    body: {
+                        id: "dist-1",
+                        aspects: {
+                            "dcat-distribution-strings": {
+                                title: "old.csv",
+                                downloadURL:
+                                    "magda://storage-api/ds-1/dist-1/old.csv"
+                            }
+                        }
+                    }
+                },
+                {
+                    method: "GET",
+                    path: "/v0/registry/records",
+                    body: { records: [{ id: "ds-1" }] }
+                },
+                { method: "POST", path: /^\/v0\/storage\/upload\//, body: {} },
+                {
+                    method: "GET",
+                    path: /aspects\/dcat-distribution-strings$/,
+                    body: { title: "old.csv" }
+                },
+                { method: "PUT", path: /aspects\//, body: {} },
+                { method: "DELETE", path: /^\/v0\/storage\//, body: {} }
+            ]
+        );
+        const storage = storageRequests(requests);
+        expect(storage.map((r) => `${r.method} ${r.url}`)).to.deep.equal([
+            "POST /v0/storage/upload/site-bucket/ds-1/dist-1?recordId=ds-1",
+            "DELETE /v0/storage/site-bucket/ds-1/dist-1/old.csv"
+        ]);
+    });
+
+    it("dist remove deletes files from the site's bucket", async () => {
+        const requests = await run(
+            registerDistCommands,
+            ["dist", "remove", "dist-1"],
+            [
+                serverConfigRoute("site-bucket"),
+                {
+                    method: "GET",
+                    path: "/v0/registry/records",
+                    body: {
+                        records: [
+                            {
+                                id: "ds-1",
+                                aspects: {
+                                    "dataset-distributions": {
+                                        distributions: ["dist-1"]
+                                    }
+                                }
+                            }
+                        ]
+                    }
+                },
+                {
+                    method: "GET",
+                    path: /^\/v0\/registry\/records\/dist-1$/,
+                    body: {
+                        id: "dist-1",
+                        aspects: {
+                            "dcat-distribution-strings": {
+                                downloadURL:
+                                    "magda://storage-api/ds-1/dist-1/a.csv"
+                            }
+                        }
+                    }
+                },
+                {
+                    method: "GET",
+                    path: /aspects\/dataset-distributions$/,
+                    body: { distributions: ["dist-1"] }
+                },
+                { method: "GET", path: /aspects\//, status: 404, body: {} },
+                { method: "PUT", path: /aspects\//, body: {} },
+                {
+                    method: "DELETE",
+                    path: /^\/v0\/registry\/records\/dist-1$/,
+                    body: {}
+                },
+                { method: "DELETE", path: /^\/v0\/storage\//, body: {} }
+            ]
+        );
+        expect(
+            storageRequests(requests).map((r) => `${r.method} ${r.url}`)
+        ).to.deep.equal(["DELETE /v0/storage/site-bucket/ds-1/dist-1/a.csv"]);
+    });
+});

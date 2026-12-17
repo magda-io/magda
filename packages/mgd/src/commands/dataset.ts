@@ -28,8 +28,7 @@ import {
     storageDownloadUrl,
     getValidObjectKey,
     detectFormat,
-    detectFormatFromUrl,
-    DATASETS_BUCKET_DEFAULT
+    detectFormatFromUrl
 } from "../recordBuilders.js";
 import { uploadFile } from "../transfer.js";
 import { publishDataset, renderPublishResult } from "../publishing.js";
@@ -468,7 +467,10 @@ export function registerDatasetCommands(program: Command): void {
             "--format <format>",
             "data format (default: from the file or URL extension)"
         )
-        .option("--bucket <bucket>", "storage bucket", DATASETS_BUCKET_DEFAULT)
+        .option(
+            "--bucket <bucket>",
+            "storage bucket (default: MGD_BUCKET, the profile's, else the site's)"
+        )
         .option(
             "--aspect <id=json...>",
             "attach custom aspect data to the distribution (repeatable)",
@@ -512,8 +514,10 @@ export function registerDatasetCommands(program: Command): void {
                 let byteSize: number | undefined;
                 let uploadedKey: string | undefined;
                 let fileName: string | undefined;
+                let bucket: string | undefined;
 
                 if (localFile) {
+                    bucket = await client.datasetsBucket(opts.bucket);
                     fileName = path.basename(localFile);
                     uploadedKey = getValidObjectKey(
                         datasetId,
@@ -523,7 +527,7 @@ export function registerDatasetCommands(program: Command): void {
                     const progress = makeProgress(`upload ${fileName}`);
                     const uploaded = await uploadFile(client, {
                         localPath: localFile,
-                        bucket: opts.bucket,
+                        bucket,
                         key: uploadedKey,
                         recordId: datasetId,
                         onProgress: progress.update
@@ -601,11 +605,11 @@ export function registerDatasetCommands(program: Command): void {
                             // best-effort cleanup
                         }
                     }
-                    if (uploadedKey) {
+                    if (uploadedKey && bucket) {
                         try {
                             await client.request(
                                 "DELETE",
-                                storageObject(opts.bucket, uploadedKey)
+                                storageObject(bucket, uploadedKey)
                             );
                         } catch {
                             // best-effort cleanup
@@ -618,7 +622,7 @@ export function registerDatasetCommands(program: Command): void {
                             : `The uploaded object was deleted (best effort). No distribution record was created.`;
                         const recoveryHint =
                             `If cleanup failed, remove leftovers with: ` +
-                            `mgd api request DELETE /v0/storage/${opts.bucket}/${uploadedKey} ` +
+                            `mgd api request DELETE /v0/storage/${bucket}/${uploadedKey} ` +
                             (recordCreated
                                 ? `and: mgd api request DELETE /v0/registry/records/${distId}`
                                 : ``);
