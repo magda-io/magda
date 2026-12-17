@@ -17,6 +17,16 @@ export interface StorageConfig {
     defaultDatasetBucket?: string;
     /** Buckets the storage API creates on startup; not every bucket. */
     defaultBuckets?: string[];
+    /** Largest single-request upload body. */
+    uploadLimitBytes?: number;
+    recommendedPartSizeBytes?: number;
+    maxPartSizeBytes?: number;
+}
+
+function positiveInteger(value: unknown): number | undefined {
+    return Number.isSafeInteger(value) && (value as number) > 0
+        ? (value as number)
+        : undefined;
 }
 
 /** magda's own default for `global.defaultDatasetBucket`. */
@@ -69,11 +79,19 @@ function parseServerConfig(
 export function parseStorageConfig(body: unknown): StorageConfig | undefined {
     if (!body || typeof body !== "object" || Array.isArray(body))
         return undefined;
-    const { defaultDatasetBucket, defaultBuckets } = body as Record<
-        string,
-        unknown
-    >;
+    const config = body as Record<string, unknown>;
+    const { defaultDatasetBucket, defaultBuckets } = config;
+    const sizes: Partial<StorageConfig> = {};
+    for (const key of [
+        "uploadLimitBytes",
+        "recommendedPartSizeBytes",
+        "maxPartSizeBytes"
+    ] as const) {
+        const value = positiveInteger(config[key]);
+        if (value !== undefined) sizes[key] = value;
+    }
     return {
+        ...sizes,
         ...(typeof defaultDatasetBucket === "string" &&
         defaultDatasetBucket.trim()
             ? { defaultDatasetBucket: defaultDatasetBucket.trim() }

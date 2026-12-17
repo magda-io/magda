@@ -763,8 +763,21 @@ attach custom aspect data at create/update time.
 mgd file upload ./big.tif --bucket <bucket> --key path/to/big.tif --record-id magda-ds-<uuid>
 ```
 
-Files **at or above 16 MB** automatically use resumable **multipart** upload (one
-bounded part at a time, constant memory); smaller files use a single request.
+Large files automatically use **multipart** upload (one bounded part at a time,
+constant memory); smaller files use a single request. mgd reads the site's
+limits from the storage API (`GET /v0/storage/config`) before it starts:
+
+- files from the site's recommended part size (16 MB by default), or too large
+  for its single-request `uploadLimit`, go in parts;
+- parts are the site's recommended size, or bigger when the file would
+  otherwise need more than 10,000 parts. A file too large even at the site's
+  maximum part size is refused before anything is uploaded, naming the setting
+  to raise (`storage-api.maxPartSize`);
+- `--part-size <size>` (bytes, or e.g. `32mb`) is checked against the site's
+  maximum, the 5 MB minimum and the 10,000-part limit before the upload starts;
+- a part that fails with a network error or a server error is sent again (up to
+  3 attempts) before the upload is given up and its parts discarded.
+
 Multipart needs a deployment that exposes the multipart storage endpoints
 (`/v0/storage/multipart/{initiate,part,complete,abort}`); older deployments fall
 back to single-shot upload automatically (`--single-shot` forces it). Pass

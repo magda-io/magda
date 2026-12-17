@@ -3,7 +3,15 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { MagdaClient } from "../client.js";
-import { planParts, uploadFile, SINGLE_SHOT_MAX } from "../transfer.js";
+import {
+    planParts,
+    uploadFile,
+    SINGLE_SHOT_MAX,
+    multipartThreshold,
+    choosePartSize,
+    parseByteSize
+} from "../transfer.js";
+import { MgdApiError, UsageError } from "../errors.js";
 import { startMockServer } from "./mockServer.js";
 
 describe("planParts", () => {
@@ -18,6 +26,97 @@ describe("planParts", () => {
         expect(planParts(0, 10)).to.deep.equal([
             { partNumber: 1, start: 0, end: 0 }
         ]);
+    });
+});
+
+const MiB = 1024 * 1024;
+
+describe("parseByteSize", () => {
+    it("reads bytes, or kb/mb/gb in steps of 1024 as the storage API does", () => {
+        expect(parseByteSize("1048576")).to.equal(1048576);
+        expect(parseByteSize("16mb")).to.equal(16 * MiB);
+        expect(parseByteSize("16 MiB")).to.equal(16 * MiB);
+        expect(parseByteSize("512KB")).to.equal(512 * 1024);
+        expect(parseByteSize("1gb")).to.equal(1024 * MiB);
+    });
+
+    it("refuses anything else", () => {
+        for (const bad of ["", "abc", "1.5mb", "-1", "16tb", "0"]) {
+            expect(() => parseByteSize(bad), bad).to.throw(UsageError);
+        }
+    });
+});
+
+describe("multipartThreshold", () => {
+    it("is 16 MiB when the site doesn't say", () => {
+        expect(multipartThreshold({})).to.equal(SINGLE_SHOT_MAX);
+    });
+
+    it("follows the site's recommended part size", () => {
+        expect(
+            multipartThreshold({ recommendedPartSizeBytes: 32 * MiB })
+        ).to.equal(32 * MiB);
+    });
+
+    it("stays under the site's single-request upload limit", () => {
+        expect(
+            multipartThreshold({
+                uploadLimitBytes: 10 * MiB,
+                recommendedPartSizeBytes: 16 * MiB
+            })
+        ).to.be.below(10 * MiB);
+    });
+});
+
+describe("choosePartSize", () => {
+    const site = {
+        recommendedPartSizeBytes: 16 * MiB,
+        maxPartSizeBytes: 64 * MiB
+    };
+
+    it("uses the recommended part size when the file fits in 10,000 parts", () => {
+        expect(choosePartSize(1024 * MiB, site)).to.equal(16 * MiB);
+    });
+
+    it("uses bigger parts so the file fits in 10,000 parts", () => {
+        const size = 200 * 1000 * MiB; // 10,000 parts of 20 MiB
+        const partSize = choosePartSize(size, site);
+        expect(partSize).to.equal(20 * MiB);
+        expect(Math.ceil(size / partSize)).to.be.at.most(10000);
+    });
+
+    it("refuses a file too large for the site's maximum part size", () => {
+        let err: any;
+        try {
+            choosePartSize(64 * MiB * 10000 + 1, site);
+        } catch (e) {
+            err = e;
+        }
+        expect(err).to.be.instanceOf(MgdApiError);
+        expect(err.status).to.equal(413);
+        expect(err.code).to.equal("file-too-large");
+        expect(err.hint).to.include("storage-api.maxPartSize");
+    });
+
+    it("checks a requested part size against the site's limits", () => {
+        expect(choosePartSize(100 * MiB, site, 8 * MiB)).to.equal(8 * MiB);
+        // above the maximum
+        expect(() => choosePartSize(100 * MiB, site, 128 * MiB)).to.throw(
+            UsageError,
+            /maximum/
+        );
+        // below the 5 MiB minimum, with more than one part
+        expect(() => choosePartSize(100 * MiB, site, 1 * MiB)).to.throw(
+            UsageError,
+            /minimum/
+        );
+        // too small for 10,000 parts
+        expect(() => choosePartSize(60 * 1000 * MiB, site, 5 * MiB)).to.throw(
+            UsageError,
+            /10,000 parts/
+        );
+        // a single part may be smaller than the minimum
+        expect(choosePartSize(1 * MiB, site, 2 * MiB)).to.equal(2 * MiB);
     });
 });
 
@@ -49,7 +148,9 @@ describe("uploadFile", () => {
                 recordId: "ds1"
             });
             expect(result.multipart).to.equal(false);
-            const req = server.requests[0];
+            const req = server.requests.find((r) =>
+                r.url.startsWith("/v0/storage/upload/")
+            )!;
             expect(req.url).to.contain(
                 "/v0/storage/upload/magda-datasets/ds1/d1"
             );
@@ -163,7 +264,8 @@ describe("uploadFile", () => {
                     localPath: local,
                     bucket: "b",
                     key: "k/big.bin",
-                    forceMultipart: true
+                    forceMultipart: true,
+                    retryDelayMs: 1
                 });
             } catch (e) {
                 err = e;
@@ -200,6 +302,154 @@ describe("uploadFile", () => {
                 forceMultipart: true
             });
             expect(result.multipart).to.equal(false);
+        } finally {
+            await server.close();
+        }
+    });
+
+    /** A storage API that reports `config` and accepts a multipart upload. */
+    function multipartSite(config: Record<string, unknown>, failPart?: number) {
+        const attempts: number[] = [];
+        let failed = false;
+        const routes = [
+            {
+                method: "GET",
+                path: "/v0/storage/config",
+                body: { defaultDatasetBucket: "b", ...config }
+            },
+            {
+                method: "POST",
+                path: /multipart\/initiate/,
+                body: {
+                    uploadId: "tok",
+                    recommendedPartSizeBytes: 1024,
+                    maxPartSizeBytes: 4096,
+                    minPartSize: 1
+                }
+            },
+            {
+                method: "PUT",
+                path: /multipart\/part/,
+                handler: (_req: any, res: any, recorded: any) => {
+                    const partNumber = Number(
+                        new URL(recorded.url, "http://x").searchParams.get(
+                            "partNumber"
+                        )
+                    );
+                    attempts.push(partNumber);
+                    if (partNumber === failPart && !failed) {
+                        failed = true;
+                        res.writeHead(503).end("busy");
+                        return;
+                    }
+                    res.writeHead(200, {
+                        "content-type": "application/json"
+                    }).end(
+                        JSON.stringify({ partNumber, etag: `e${partNumber}` })
+                    );
+                }
+            },
+            { method: "POST", path: /multipart\/complete/, body: {} },
+            { method: "DELETE", path: /multipart\/abort/, body: {} },
+            { method: "POST", path: /^\/v0\/storage\/upload\//, body: {} }
+        ];
+        return { routes, attempts };
+    }
+
+    it("uses multipart for a file over the site's single-request limit", async () => {
+        const local = path.join(tmp, "mid.bin");
+        await fs.writeFile(local, Buffer.alloc(3000, 1));
+        const { routes } = multipartSite({ uploadLimitBytes: 65 * 1024 + 100 });
+        const server = await startMockServer(routes as any);
+        try {
+            const client = new MagdaClient({ baseUrl: server.url });
+            const result = await uploadFile(client, {
+                localPath: local,
+                bucket: "b",
+                key: "k/mid.bin"
+            });
+            expect(result.multipart).to.equal(true);
+            expect(
+                server.requests.some((r) =>
+                    r.url.startsWith("/v0/storage/upload/")
+                )
+            ).to.equal(false);
+        } finally {
+            await server.close();
+        }
+    });
+
+    it("refuses a file too large for the site before starting an upload", async () => {
+        const local = path.join(tmp, "big.bin");
+        await fs.writeFile(local, Buffer.alloc(20000, 1));
+        // 20,000 bytes need parts of 2 bytes; the site allows 1
+        const { routes } = multipartSite({
+            recommendedPartSizeBytes: 1,
+            maxPartSizeBytes: 1
+        });
+        const server = await startMockServer(routes as any);
+        try {
+            const client = new MagdaClient({ baseUrl: server.url });
+            const err = await uploadFile(client, {
+                localPath: local,
+                bucket: "b",
+                key: "k/big.bin"
+            }).then(
+                () => undefined,
+                (e) => e
+            );
+            expect(err).to.be.instanceOf(MgdApiError);
+            expect(err.code).to.equal("file-too-large");
+            expect(
+                server.requests.map((r) => `${r.method} ${r.url.split("?")[0]}`)
+            ).to.deep.equal(["GET /v0/storage/config"]);
+        } finally {
+            await server.close();
+        }
+    });
+
+    it("checks --part-size before starting an upload", async () => {
+        const local = path.join(tmp, "big.bin");
+        await fs.writeFile(local, Buffer.alloc(20, 1));
+        const { routes } = multipartSite({ maxPartSizeBytes: 64 * MiB });
+        const server = await startMockServer(routes as any);
+        try {
+            const client = new MagdaClient({ baseUrl: server.url });
+            const err = await uploadFile(client, {
+                localPath: local,
+                bucket: "b",
+                key: "k/big.bin",
+                forceMultipart: true,
+                partSize: 128 * MiB
+            }).then(
+                () => undefined,
+                (e) => e
+            );
+            expect(err).to.be.instanceOf(UsageError);
+            expect(
+                server.requests.some((r) => /initiate/.test(r.url))
+            ).to.equal(false);
+        } finally {
+            await server.close();
+        }
+    });
+
+    it("retries a failed part instead of abandoning the upload", async () => {
+        const local = path.join(tmp, "big.bin");
+        await fs.writeFile(local, Buffer.alloc(3000, 1));
+        const { routes, attempts } = multipartSite({}, 2);
+        const server = await startMockServer(routes as any);
+        try {
+            const client = new MagdaClient({ baseUrl: server.url });
+            const result = await uploadFile(client, {
+                localPath: local,
+                bucket: "b",
+                key: "k/big.bin",
+                forceMultipart: true,
+                retryDelayMs: 1
+            });
+            expect(result.multipart).to.equal(true);
+            expect(attempts).to.deep.equal([1, 2, 2, 3]);
         } finally {
             await server.close();
         }

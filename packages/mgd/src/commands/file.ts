@@ -3,7 +3,7 @@ import { Command } from "commander";
 import { clientFromProfile } from "../client.js";
 import { storageObject } from "../endpoints.js";
 import { UsageError } from "../errors.js";
-import { downloadToFile, uploadFile } from "../transfer.js";
+import { downloadToFile, uploadFile, parseByteSize } from "../transfer.js";
 import { note, printData } from "../output.js";
 import { makeProgress } from "../progress.js";
 import { withBucketHint } from "../datasetsBucket.js";
@@ -61,7 +61,10 @@ export function registerFileCommands(program: Command): void {
         .option("--key <key>", "object key (defaults to the file name)")
         .option("--record-id <id>", "record to associate for authorization")
         .option("--content-type <ct>", "content type")
-        .option("--part-size <bytes>", "override multipart part size")
+        .option(
+            "--part-size <size>",
+            "multipart part size, in bytes or e.g. 16mb (default: the site's)"
+        )
         .option("--single-shot", "force legacy single-request upload")
         .option("--json", "output JSON result")
         .action(async (localFile: string, opts) => {
@@ -75,7 +78,10 @@ export function registerFileCommands(program: Command): void {
                     key,
                     recordId: opts.recordId,
                     contentType: opts.contentType,
-                    partSize: opts.partSize ? Number(opts.partSize) : undefined,
+                    partSize:
+                        opts.partSize !== undefined
+                            ? parseByteSize(opts.partSize)
+                            : undefined,
                     singleShot: Boolean(opts.singleShot),
                     onProgress: progress.update
                 })
