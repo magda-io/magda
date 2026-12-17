@@ -5,6 +5,7 @@ import ServerError from "magda-typescript-common/src/ServerError.js";
 import {
     signUploadToken,
     verifyUploadToken,
+    uploadTokenLifetimeSeconds,
     UploadSession
 } from "../multipartToken.js";
 
@@ -19,6 +20,14 @@ describe("multipartToken", () => {
         orgUnitId: "org-1",
         contentType: "text/csv"
     };
+
+    it("gives an upload token's lifetime in seconds, as jsonwebtoken reads it", () => {
+        expect(uploadTokenLifetimeSeconds("24h")).to.equal(86400);
+        expect(uploadTokenLifetimeSeconds("90m")).to.equal(5400);
+        // jsonwebtoken reads a string without units as milliseconds
+        expect(uploadTokenLifetimeSeconds("120000")).to.equal(120);
+        expect(uploadTokenLifetimeSeconds("not a time")).to.equal(null);
+    });
 
     it("round-trips a session through sign/verify", () => {
         const token = signUploadToken(session, secret, "1h");

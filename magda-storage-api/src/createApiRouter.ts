@@ -1,4 +1,5 @@
 import express, { Request, Response } from "express";
+import { readFileSync } from "node:fs";
 import { require } from "@magda/esm-utils";
 import MagdaMinioClient from "./MagdaMinioClient.js";
 const { fileParser } = require("express-multipart-file-parser");
@@ -19,6 +20,12 @@ import ServerError from "magda-typescript-common/src/ServerError.js";
 import { isValidS3ObjectKey } from "magda-typescript-common/src/getStorageUrl.js";
 import { parseRangeHeader } from "./rangeHeader.js";
 import registerMultipartRoutes from "./registerMultipartRoutes.js";
+import { uploadTokenLifetimeSeconds } from "./multipartToken.js";
+/** This storage API's version, from its package.json (next to `src`/`dist`). */
+const VERSION: string = JSON.parse(
+    readFileSync(new URL("../package.json", import.meta.url), "utf8")
+).version;
+
 export interface ApiRouterOptions {
     registryClient: AuthorizedRegistryClient;
     objectStoreClient: MagdaMinioClient;
@@ -111,21 +118,29 @@ export default function createApiRouter(options: ApiRouterOptions) {
      *
      * @api {get} /v0/storage/config Get the storage configuration
      *
-     * @apiDescription Returns the bucket that dataset files are stored in and
-     * the upload size limits. Records refer to dataset files as
+     * @apiDescription Returns this storage API's version, the bucket that
+     * dataset files are stored in, the upload size limits and how long uploads
+     * may take. Records refer to dataset files as
      * `magda://storage-api/{datasetId}/{distributionId}/{fileName}`, which
      * doesn't name the bucket: clients such as `mgd` use `defaultDatasetBucket`
-     * to resolve it. Needs no authentication.
+     * to resolve it. `version` is the storage API's package version. Needs no
+     * authentication.
      *
      * `defaultBuckets` lists the buckets this API creates on startup when
      * `autoCreateBuckets` is on. It isn't a list of every bucket: buckets can be
      * created in other ways, and none is created when `autoCreateBuckets` is
      * off.
      *
-     * Sizes are given as configured and in bytes.
+     * Sizes are given as configured and in bytes. `multipartUploadExpiry` is
+     * how long a multipart upload session (its `uploadId`) stays valid, as
+     * configured and in seconds (null if it isn't a valid expiry).
+     * `incompleteUploadExpiryDays` is when the bucket lifecycle rule removes
+     * an unfinished multipart upload. `autoCreateBuckets` says whether this
+     * API creates `defaultBuckets` on startup.
      *
      * @apiSuccessExample {json} 200
      *    {
+     *        "version": "8.0.0",
      *        "defaultDatasetBucket": "magda-datasets",
      *        "defaultBuckets": ["magda-datasets"],
      *        "uploadLimit": "100mb",
@@ -133,11 +148,16 @@ export default function createApiRouter(options: ApiRouterOptions) {
      *        "recommendedPartSize": "16mb",
      *        "recommendedPartSizeBytes": 16777216,
      *        "maxPartSize": "64mb",
-     *        "maxPartSizeBytes": 67108864
+     *        "maxPartSizeBytes": 67108864,
+     *        "multipartUploadExpiry": "24h",
+     *        "multipartUploadExpirySeconds": 86400,
+     *        "incompleteUploadExpiryDays": 7,
+     *        "autoCreateBuckets": true
      *    }
      */
     router.get("/config", function (_req, res) {
         res.status(200).json({
+            version: VERSION,
             defaultDatasetBucket: options.defaultDatasetBucket,
             defaultBuckets: options.defaultBuckets,
             uploadLimit: options.uploadLimit,
@@ -145,7 +165,13 @@ export default function createApiRouter(options: ApiRouterOptions) {
             recommendedPartSize: options.recommendedPartSize,
             recommendedPartSizeBytes: bytes(options.recommendedPartSize),
             maxPartSize: options.maxPartSize,
-            maxPartSizeBytes: bytes(options.maxPartSize)
+            maxPartSizeBytes: bytes(options.maxPartSize),
+            multipartUploadExpiry: options.multipartUploadExpiry,
+            multipartUploadExpirySeconds: uploadTokenLifetimeSeconds(
+                options.multipartUploadExpiry
+            ),
+            incompleteUploadExpiryDays: options.incompleteUploadExpiryDays,
+            autoCreateBuckets: options.autoCreateBuckets
         });
     });
 

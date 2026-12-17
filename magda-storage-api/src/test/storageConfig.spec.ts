@@ -4,6 +4,7 @@ import sinon from "sinon";
 import express from "express";
 import request from "supertest";
 import yargs from "yargs";
+import { readFileSync } from "node:fs";
 import createApiRouter from "../createApiRouter.js";
 import MagdaMinioClient from "../MagdaMinioClient.js";
 import { bucketArgOptions } from "../bucketArgOptions.js";
@@ -46,12 +47,18 @@ describe("GET /v0/storage/config", () => {
         return app;
     }
 
-    it("tells anyone the dataset bucket, the default buckets and the size limits", async () => {
+    it("tells anyone the dataset bucket, the default buckets, the size limits and the upload expiries", async () => {
         const res = await request(appWith(["site-datasets", "site-extra"])).get(
             "/v0/config"
         );
         expect(res.status).to.equal(200);
         expect(res.body).to.deep.equal({
+            version: JSON.parse(
+                readFileSync(
+                    new URL("../../package.json", import.meta.url),
+                    "utf8"
+                )
+            ).version,
             defaultDatasetBucket: "site-datasets",
             defaultBuckets: ["site-datasets", "site-extra"],
             uploadLimit: "100mb",
@@ -59,7 +66,11 @@ describe("GET /v0/storage/config", () => {
             recommendedPartSize: "16mb",
             recommendedPartSizeBytes: 16777216,
             maxPartSize: "64mb",
-            maxPartSizeBytes: 67108864
+            maxPartSizeBytes: 67108864,
+            multipartUploadExpiry: "24h",
+            multipartUploadExpirySeconds: 86400,
+            incompleteUploadExpiryDays: 7,
+            autoCreateBuckets: false
         });
     });
 });
