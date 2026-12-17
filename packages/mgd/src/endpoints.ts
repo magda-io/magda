@@ -45,6 +45,9 @@ export const recordsAspect = (aspectId: string) =>
 export const registryAspect = (id: string) =>
     `${REGISTRY_ASPECTS}/${encodeURIComponent(id)}`;
 
+/** The storage API's configuration: dataset bucket, buckets, size limits. */
+export const STORAGE_CONFIG = "/v0/storage/config";
+
 export const storageObject = (bucket: string, key: string) =>
     `/v0/storage/${encodeURIComponent(bucket)}/${encodeKey(key)}`;
 

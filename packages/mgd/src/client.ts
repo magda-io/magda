@@ -10,8 +10,11 @@ import {
 import { VERSION } from "./version.js";
 import {
     DATASETS_BUCKET_DEFAULT,
-    fetchSiteDatasetsBucket
+    fetchSiteDatasetsBucket,
+    parseStorageConfig,
+    StorageConfig
 } from "./datasetsBucket.js";
+import { STORAGE_CONFIG } from "./endpoints.js";
 
 export interface ClientOptions {
     baseUrl: string;
@@ -90,6 +93,7 @@ export class MagdaClient {
     readonly invocationId = randomUUID();
 
     private siteBucket?: Promise<string>;
+    private siteStorageConfig?: Promise<StorageConfig | undefined>;
 
     constructor(readonly opts: ClientOptions) {}
 
@@ -101,12 +105,48 @@ export class MagdaClient {
     async datasetsBucket(explicit?: string): Promise<string> {
         if (explicit) return explicit;
         if (this.opts.bucket) return this.opts.bucket;
-        if (!this.siteBucket) {
-            this.siteBucket = fetchSiteDatasetsBucket(this.opts.baseUrl).then(
-                (bucket) => bucket ?? DATASETS_BUCKET_DEFAULT
-            );
-        }
+        if (!this.siteBucket) this.siteBucket = this.findSiteBucket();
         return this.siteBucket;
+    }
+
+    private async findSiteBucket(): Promise<string> {
+        const config = await this.storageConfig();
+        if (config)
+            return config.defaultDatasetBucket ?? DATASETS_BUCKET_DEFAULT;
+        // A storage API without the config endpoint: ask the web server.
+        return (
+            (await fetchSiteDatasetsBucket(this.opts.baseUrl)) ??
+            DATASETS_BUCKET_DEFAULT
+        );
+    }
+
+    /**
+     * The storage API's configuration (asked once per client), or undefined
+     * when the storage API is too old to have `GET /v0/storage/config`.
+     * Any other failure is an error: guessing the bucket would only turn it
+     * into a confusing storage error later.
+     */
+    storageConfig(): Promise<StorageConfig | undefined> {
+        if (!this.siteStorageConfig) {
+            this.siteStorageConfig = this.json<unknown>(
+                "GET",
+                STORAGE_CONFIG
+            ).then(parseStorageConfig, (e) => {
+                if (e instanceof MgdApiError && e.status === 404)
+                    return undefined;
+                if (e instanceof SyntaxError) return undefined;
+                if (e instanceof MgdApiError)
+                    throw new MgdApiError(
+                        `Could not read the site's storage configuration: ${e.message}`,
+                        e.status,
+                        e.code,
+                        "mgd asks the storage API which bucket holds dataset files. " +
+                            "Pass --bucket or set MGD_BUCKET to name it yourself."
+                    );
+                throw e;
+            });
+        }
+        return this.siteStorageConfig;
     }
 
     buildUrl(path: string, query?: RequestOptions["query"]): string {

@@ -46,6 +46,9 @@ spec:
             "--multipartUploadExpiry", {{ .Values.multipartUploadExpiry | quote }},
             "--incompleteUploadExpiryDays", {{ .Values.incompleteUploadExpiryDays | quote }},
             "--registryApiUrl", {{ .Values.registryApiUrl | quote }},
+{{- if .Values.global.defaultDatasetBucket }}
+            "--defaultDatasetBucket", {{ .Values.global.defaultDatasetBucket | quote }},
+{{- end }}
 {{- if .Values.defaultBuckets }}
             "--defaultBuckets", {{ range .Values.defaultBuckets }} {{ . | quote }},  {{- end }}
 {{- else }}

@@ -11,6 +11,7 @@ import {
 import { MgdApiError, UsageError } from "../errors.js";
 import { printData, resolveMode, note } from "../output.js";
 import { resolveDownloadUrl, downloadToFile, uploadFile } from "../transfer.js";
+import { withBucketHint } from "../datasetsBucket.js";
 import { makeProgress } from "../progress.js";
 import { mergeAspect, collect, withAspectHint, fetchOwner } from "./dataset.js";
 import { publishDistribution, renderPublishResult } from "../publishing.js";
@@ -236,13 +237,15 @@ export function registerDistCommands(program: Command): void {
 
             const bucket = await client.datasetsBucket(opts.bucket);
             const progress = makeProgress(`upload ${fileName}`);
-            const uploaded = await uploadFile(client, {
-                localPath: localFile,
-                bucket,
-                key: newKey,
-                recordId: datasetId,
-                onProgress: progress.update
-            });
+            const uploaded = await withBucketHint(client, bucket, () =>
+                uploadFile(client, {
+                    localPath: localFile,
+                    bucket,
+                    key: newKey,
+                    recordId: datasetId,
+                    onProgress: progress.update
+                })
+            );
             progress.done();
 
             const title = opts.title ?? fileName;
@@ -503,21 +506,21 @@ export function registerDistCommands(program: Command): void {
                     "no-download-url"
                 );
             }
-            const resolved = resolveDownloadUrl(
-                url,
-                url.startsWith("magda://storage-api/")
-                    ? await client.datasetsBucket(opts.bucket)
-                    : undefined
-            );
+            const bucket = url.startsWith("magda://storage-api/")
+                ? await client.datasetsBucket(opts.bucket)
+                : undefined;
+            const resolved = resolveDownloadUrl(url, bucket);
             const fetcher =
                 resolved.kind === "storage"
                     ? (rangeStart?: number) =>
-                          client.request("GET", resolved.path, {
-                              headers:
-                                  rangeStart !== undefined
-                                      ? { Range: `bytes=${rangeStart}-` }
-                                      : undefined
-                          })
+                          withBucketHint(client, bucket as string, () =>
+                              client.request("GET", resolved.path, {
+                                  headers:
+                                      rangeStart !== undefined
+                                          ? { Range: `bytes=${rangeStart}-` }
+                                          : undefined
+                              })
+                          )
                     : async (rangeStart?: number) => {
                           const res = await fetch(resolved.url, {
                               headers:

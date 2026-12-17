@@ -3,10 +3,20 @@
  *
  * MAGDA's `global.defaultDatasetBucket` is a deployment setting, and the
  * `magda://storage-api/<datasetId>/<distId>/<file>` URLs in records don't name
- * the bucket. The web client reads it from the site's `/server-config.js`;
- * mgd does the same unless `--bucket`, `MGD_BUCKET` or the profile's `bucket`
- * says otherwise.
+ * the bucket. Unless `--bucket`, `MGD_BUCKET` or the profile's `bucket` says
+ * otherwise, mgd asks the storage API (`GET /v0/storage/config`). A storage
+ * API too old to have that endpoint answers 404: mgd then reads the site's
+ * `/server-config.js`, as the web client does.
  */
+import { MgdApiError } from "./errors.js";
+import type { MagdaClient } from "./client.js";
+
+/** What mgd uses from `GET /v0/storage/config`. */
+export interface StorageConfig {
+    defaultDatasetBucket?: string;
+    /** Buckets the storage API creates on startup; not every bucket. */
+    defaultBuckets?: string[];
+}
 
 /** magda's own default for `global.defaultDatasetBucket`. */
 export const DATASETS_BUCKET_DEFAULT = "magda-datasets";
@@ -38,6 +48,81 @@ export function parseServerConfigBucket(script: string): string | undefined {
     } catch {
         return undefined;
     }
+}
+
+/** The fields mgd uses from a `GET /v0/storage/config` response body. */
+export function parseStorageConfig(body: unknown): StorageConfig | undefined {
+    if (!body || typeof body !== "object" || Array.isArray(body))
+        return undefined;
+    const { defaultDatasetBucket, defaultBuckets } = body as Record<
+        string,
+        unknown
+    >;
+    return {
+        ...(typeof defaultDatasetBucket === "string" &&
+        defaultDatasetBucket.trim()
+            ? { defaultDatasetBucket: defaultDatasetBucket.trim() }
+            : {}),
+        ...(Array.isArray(defaultBuckets)
+            ? {
+                  defaultBuckets: defaultBuckets.filter(
+                      (b): b is string => typeof b === "string" && !!b
+                  )
+              }
+            : {})
+    };
+}
+
+/**
+ * Run a storage request on `bucket`. If the storage API refuses it (400, 403
+ * or 404) and `bucket` isn't one the site uses, say which bucket the site
+ * keeps dataset files in: a wrong bucket otherwise looks like a credentials or
+ * permission problem.
+ */
+export async function withBucketHint<T>(
+    client: MagdaClient,
+    bucket: string,
+    action: () => Promise<T>
+): Promise<T> {
+    try {
+        return await action();
+    } catch (e) {
+        if (!(e instanceof MgdApiError) || ![400, 403, 404].includes(e.status))
+            throw e;
+        const hint = await bucketHint(client, bucket);
+        if (!hint) throw e;
+        throw new MgdApiError(
+            e.message,
+            e.status,
+            e.code,
+            e.hint ? `${e.hint} ${hint}` : hint,
+            e.outcome,
+            e.details
+        );
+    }
+}
+
+async function bucketHint(
+    client: MagdaClient,
+    bucket: string
+): Promise<string | undefined> {
+    let config: StorageConfig | undefined;
+    try {
+        config = await client.storageConfig();
+    } catch {
+        return undefined;
+    }
+    const siteBucket = config?.defaultDatasetBucket;
+    if (!siteBucket || siteBucket === bucket) return undefined;
+    const others = (config?.defaultBuckets ?? []).filter(
+        (b) => b !== siteBucket
+    );
+    if (others.includes(bucket)) return undefined;
+    return (
+        `This site keeps dataset files in bucket "${siteBucket}"` +
+        (others.length ? ` (it also creates: ${others.join(", ")})` : "") +
+        `, not "${bucket}". Check --bucket, MGD_BUCKET and the profile's bucket.`
+    );
 }
 
 /**

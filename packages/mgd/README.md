@@ -508,12 +508,21 @@ order:
 1. **`--bucket <bucket>`**;
 2. **`MGD_BUCKET`** (environment);
 3. the profile's **`bucket`** (`mgd profile create|update --bucket`);
-4. the site's own default, the `defaultDatasetBucket` it publishes in
-   `<site>/server-config.js` (asked once per command, never saved);
+4. the site's own `defaultDatasetBucket`, which mgd asks the storage API for
+   (`GET /v0/storage/config`, once per command, never saved). A site whose
+   storage API is too old to have that endpoint is asked through
+   `<site>/server-config.js` instead;
 5. `magda-datasets`, when the site doesn't say.
 
-A profile's stored bucket isn't used when `MGD_BASE_URL` points mgd at another
-site. `file upload` and `file download` always take the bucket explicitly.
+If the storage API can't be reached, mgd reports that rather than guessing a
+bucket; pass `--bucket` or set `MGD_BUCKET` to skip the lookup. A profile's
+stored bucket isn't used when `MGD_BASE_URL` points mgd at another site.
+`file upload` and `file download` always take the bucket explicitly.
+
+When the storage API refuses a request to a bucket the site doesn't use (for
+example `400 … Valid and authorized credentials required` for a bucket that
+doesn't exist), the error's hint names the bucket the site keeps dataset files
+in.
 
 ## Output modes, scripting and exit codes
 

@@ -2,6 +2,7 @@ import express, { Request, Response } from "express";
 import { require } from "@magda/esm-utils";
 import MagdaMinioClient from "./MagdaMinioClient.js";
 const { fileParser } = require("express-multipart-file-parser");
+const bytes = require("bytes");
 import { getUserId } from "magda-typescript-common/src/authorization-api/authMiddleware.js";
 import AuthorizedRegistryClient from "magda-typescript-common/src/registry/AuthorizedRegistryClient.js";
 import AuthDecisionQueryClient from "magda-typescript-common/src/opa/AuthDecisionQueryClient.js";
@@ -27,6 +28,8 @@ export interface ApiRouterOptions {
     authDecisionClient: AuthDecisionQueryClient;
     autoCreateBuckets: boolean;
     defaultBuckets: string[];
+    /** The bucket dataset files are stored in (`global.defaultDatasetBucket`). */
+    defaultDatasetBucket: string;
     recommendedPartSize: string;
     maxPartSize: string;
     multipartUploadExpiry: string;
@@ -101,6 +104,49 @@ export default function createApiRouter(options: ApiRouterOptions) {
         } else {
             res.status(503).send("Default buckets are yet to created.");
         }
+    });
+
+    /**
+     * @apiGroup Storage
+     *
+     * @api {get} /v0/storage/config Get the storage configuration
+     *
+     * @apiDescription Returns the bucket that dataset files are stored in and
+     * the upload size limits. Records refer to dataset files as
+     * `magda://storage-api/{datasetId}/{distributionId}/{fileName}`, which
+     * doesn't name the bucket: clients such as `mgd` use `defaultDatasetBucket`
+     * to resolve it. Needs no authentication.
+     *
+     * `defaultBuckets` lists the buckets this API creates on startup when
+     * `autoCreateBuckets` is on. It isn't a list of every bucket: buckets can be
+     * created in other ways, and none is created when `autoCreateBuckets` is
+     * off.
+     *
+     * Sizes are given as configured and in bytes.
+     *
+     * @apiSuccessExample {json} 200
+     *    {
+     *        "defaultDatasetBucket": "magda-datasets",
+     *        "defaultBuckets": ["magda-datasets"],
+     *        "uploadLimit": "100mb",
+     *        "uploadLimitBytes": 104857600,
+     *        "recommendedPartSize": "16mb",
+     *        "recommendedPartSizeBytes": 16777216,
+     *        "maxPartSize": "64mb",
+     *        "maxPartSizeBytes": 67108864
+     *    }
+     */
+    router.get("/config", function (_req, res) {
+        res.status(200).json({
+            defaultDatasetBucket: options.defaultDatasetBucket,
+            defaultBuckets: options.defaultBuckets,
+            uploadLimit: options.uploadLimit,
+            uploadLimitBytes: bytes(options.uploadLimit),
+            recommendedPartSize: options.recommendedPartSize,
+            recommendedPartSizeBytes: bytes(options.recommendedPartSize),
+            maxPartSize: options.maxPartSize,
+            maxPartSizeBytes: bytes(options.maxPartSize)
+        });
     });
 
     // Multipart upload routes MUST be registered before the global body parsers

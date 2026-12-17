@@ -6,6 +6,7 @@ import { UsageError } from "../errors.js";
 import { downloadToFile, uploadFile } from "../transfer.js";
 import { note, printData } from "../output.js";
 import { makeProgress } from "../progress.js";
+import { withBucketHint } from "../datasetsBucket.js";
 
 export function parseBucketKey(arg: string): { bucket: string; key: string } {
     const idx = arg.indexOf("/");
@@ -32,12 +33,14 @@ export function registerFileCommands(program: Command): void {
             const progress = makeProgress(`download ${key}`);
             const result = await downloadToFile(
                 (rangeStart) =>
-                    client.request("GET", storageObject(bucket, key), {
-                        headers:
-                            rangeStart !== undefined
-                                ? { Range: `bytes=${rangeStart}-` }
-                                : undefined
-                    }),
+                    withBucketHint(client, bucket, () =>
+                        client.request("GET", storageObject(bucket, key), {
+                            headers:
+                                rangeStart !== undefined
+                                    ? { Range: `bytes=${rangeStart}-` }
+                                    : undefined
+                        })
+                    ),
                 output,
                 { resume: Boolean(opts.resume), onProgress: progress.update }
             );
@@ -65,16 +68,18 @@ export function registerFileCommands(program: Command): void {
             const client = await clientFromProfile();
             const key = opts.key ?? path.basename(localFile);
             const progress = makeProgress(`upload ${key}`);
-            const result = await uploadFile(client, {
-                localPath: localFile,
-                bucket: opts.bucket,
-                key,
-                recordId: opts.recordId,
-                contentType: opts.contentType,
-                partSize: opts.partSize ? Number(opts.partSize) : undefined,
-                singleShot: Boolean(opts.singleShot),
-                onProgress: progress.update
-            });
+            const result = await withBucketHint(client, opts.bucket, () =>
+                uploadFile(client, {
+                    localPath: localFile,
+                    bucket: opts.bucket,
+                    key,
+                    recordId: opts.recordId,
+                    contentType: opts.contentType,
+                    partSize: opts.partSize ? Number(opts.partSize) : undefined,
+                    singleShot: Boolean(opts.singleShot),
+                    onProgress: progress.update
+                })
+            );
             progress.done();
             if (opts.json) {
                 printData("json", result);

@@ -31,6 +31,7 @@ import {
     detectFormatFromUrl
 } from "../recordBuilders.js";
 import { uploadFile } from "../transfer.js";
+import { withBucketHint } from "../datasetsBucket.js";
 import { publishDataset, renderPublishResult } from "../publishing.js";
 import {
     PublisherRef,
@@ -517,21 +518,28 @@ export function registerDatasetCommands(program: Command): void {
                 let bucket: string | undefined;
 
                 if (localFile) {
-                    bucket = await client.datasetsBucket(opts.bucket);
-                    fileName = path.basename(localFile);
-                    uploadedKey = getValidObjectKey(
+                    const fileBucket = await client.datasetsBucket(opts.bucket);
+                    const key = getValidObjectKey(
                         datasetId,
                         distId,
-                        fileName
+                        path.basename(localFile)
                     );
+                    bucket = fileBucket;
+                    fileName = path.basename(localFile);
+                    uploadedKey = key;
                     const progress = makeProgress(`upload ${fileName}`);
-                    const uploaded = await uploadFile(client, {
-                        localPath: localFile,
-                        bucket,
-                        key: uploadedKey,
-                        recordId: datasetId,
-                        onProgress: progress.update
-                    });
+                    const uploaded = await withBucketHint(
+                        client,
+                        fileBucket,
+                        () =>
+                            uploadFile(client, {
+                                localPath: localFile,
+                                bucket: fileBucket,
+                                key,
+                                recordId: datasetId,
+                                onProgress: progress.update
+                            })
+                    );
                     progress.done();
                     byteSize = uploaded.size;
                     downloadURL = storageDownloadUrl(

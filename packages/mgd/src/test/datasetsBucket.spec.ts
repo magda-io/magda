@@ -7,6 +7,8 @@ import { parseServerConfigBucket, siteRootUrl } from "../datasetsBucket.js";
 import { MagdaClient } from "../client.js";
 import { registerDistCommands } from "../commands/dist.js";
 import { registerDatasetCommands } from "../commands/dataset.js";
+import { registerFileCommands } from "../commands/file.js";
+import { MgdApiError } from "../errors.js";
 import { startMockServer, MockRoute } from "./mockServer.js";
 import { captureStdout } from "./captureStdout.js";
 
@@ -23,8 +25,24 @@ function serverConfigRoute(bucket: string): MockRoute {
     };
 }
 
+/** The storage API's `GET /v0/storage/config`. */
+function storageConfigRoute(
+    defaultDatasetBucket: string,
+    defaultBuckets = [defaultDatasetBucket]
+): MockRoute {
+    return {
+        method: "GET",
+        path: /\/v0\/storage\/config$/,
+        body: { defaultDatasetBucket, defaultBuckets }
+    };
+}
+
+/** Requests for storage objects (not for the storage config). */
 function storageRequests(requests: { method: string; url: string }[]) {
-    return requests.filter((r) => r.url.startsWith("/v0/storage/"));
+    return requests.filter(
+        (r) =>
+            r.url.startsWith("/v0/storage/") && r.url !== "/v0/storage/config"
+    );
 }
 
 describe("parseServerConfigBucket", () => {
@@ -96,15 +114,60 @@ describe("MagdaClient.datasetsBucket", () => {
         }
     });
 
-    it("asks the site once, at its root, when nothing is configured", async () => {
+    it("asks the storage API once when nothing is configured", async () => {
+        const server = await startMockServer([
+            storageConfigRoute("api-bucket"),
+            serverConfigRoute("site")
+        ]);
+        try {
+            const client = new MagdaClient({ baseUrl: `${server.url}/api` });
+            expect(await client.datasetsBucket()).to.equal("api-bucket");
+            expect(await client.datasetsBucket()).to.equal("api-bucket");
+            expect(server.requests.map((r) => r.url)).to.deep.equal([
+                "/api/v0/storage/config"
+            ]);
+        } finally {
+            await server.close();
+        }
+    });
+
+    it("asks server-config.js, at the site root, when the storage API has no config endpoint", async () => {
         const server = await startMockServer([serverConfigRoute("site")]);
         try {
             const client = new MagdaClient({ baseUrl: `${server.url}/api` });
             expect(await client.datasetsBucket()).to.equal("site");
             expect(await client.datasetsBucket()).to.equal("site");
             expect(server.requests.map((r) => r.url)).to.deep.equal([
+                "/api/v0/storage/config",
                 "/server-config.js"
             ]);
+        } finally {
+            await server.close();
+        }
+    });
+
+    it("reports a failing storage API instead of guessing the bucket", async () => {
+        const server = await startMockServer([
+            {
+                method: "GET",
+                path: /\/v0\/storage\/config$/,
+                status: 503,
+                body: { message: "unavailable" }
+            },
+            serverConfigRoute("site")
+        ]);
+        try {
+            const client = new MagdaClient({ baseUrl: server.url });
+            const err = await client.datasetsBucket().then(
+                () => undefined,
+                (e) => e
+            );
+            expect(err).to.be.instanceOf(MgdApiError);
+            expect(err.status).to.equal(503);
+            expect(err.hint).to.match(/--bucket/);
+            expect(err.hint).to.match(/MGD_BUCKET/);
+            expect(server.requests.some((r) => r.url === "/server-config.js"))
+                .to.be.false;
         } finally {
             await server.close();
         }
@@ -362,5 +425,83 @@ describe("commands use the site's bucket (#3706)", () => {
         expect(
             storageRequests(requests).map((r) => `${r.method} ${r.url}`)
         ).to.deep.equal(["DELETE /v0/storage/site-bucket/ds-1/dist-1/a.csv"]);
+    });
+
+    async function failure(
+        register: (program: Command) => void,
+        argv: string[],
+        routes: MockRoute[]
+    ): Promise<any> {
+        return run(register, argv, routes).then(
+            () => undefined,
+            (e) => e
+        );
+    }
+
+    // what the storage API answers for a bucket that doesn't exist (#3706)
+    const wrongBucketUpload: MockRoute = {
+        method: "POST",
+        path: /^\/v0\/storage\/upload\//,
+        status: 400,
+        body: {
+            message:
+                "Cannot fetch storage object metadata: S3Error: Valid and authorized credentials required"
+        }
+    };
+
+    it("names the site's bucket when a storage request to another bucket fails", async () => {
+        const local = path.join(tmp, "a.csv");
+        await fs.writeFile(local, "x\n");
+        const err = await failure(
+            registerFileCommands,
+            ["file", "upload", local, "--bucket", "magda-datasets"],
+            [
+                storageConfigRoute("site-bucket", ["site-bucket"]),
+                wrongBucketUpload
+            ]
+        );
+        expect(err).to.be.instanceOf(MgdApiError);
+        expect(err.status).to.equal(400);
+        expect(err.hint).to.include('"site-bucket"');
+        expect(err.hint).to.include('"magda-datasets"');
+    });
+
+    it("adds no bucket hint when the request used the site's bucket", async () => {
+        const local = path.join(tmp, "a.csv");
+        await fs.writeFile(local, "x\n");
+        const err = await failure(
+            registerFileCommands,
+            ["file", "upload", local, "--bucket", "site-bucket"],
+            [storageConfigRoute("site-bucket"), wrongBucketUpload]
+        );
+        expect(err).to.be.instanceOf(MgdApiError);
+        expect(err.hint).to.equal(undefined);
+    });
+
+    it("hints when dist download reads from another bucket", async () => {
+        const err = await failure(
+            registerDistCommands,
+            [
+                "dist",
+                "download",
+                "dist-1",
+                "-o",
+                path.join(tmp, "a.csv"),
+                "--bucket",
+                "magda-datasets"
+            ],
+            [
+                storageConfigRoute("site-bucket"),
+                downloadRoutes()[0],
+                {
+                    method: "GET",
+                    path: /^\/v0\/storage\//,
+                    status: 404,
+                    body: { message: "no such object" }
+                }
+            ]
+        );
+        expect(err).to.be.instanceOf(MgdApiError);
+        expect(err.hint).to.include('"site-bucket"');
     });
 });
