@@ -173,6 +173,50 @@ describe("MagdaClient.datasetsBucket", () => {
         }
     });
 
+    it("reports a storage config without a dataset bucket", async () => {
+        const server = await startMockServer([
+            { method: "GET", path: "/v0/storage/config", body: {} },
+            serverConfigRoute("site")
+        ]);
+        try {
+            const client = new MagdaClient({ baseUrl: server.url });
+            const err = await client.datasetsBucket().then(
+                () => undefined,
+                (e) => e
+            );
+            expect(err).to.be.instanceOf(MgdApiError);
+            expect(err.code).to.equal("invalid-storage-config");
+            expect(err.hint).to.match(/--bucket/);
+        } finally {
+            await server.close();
+        }
+    });
+
+    it("reports a storage config response that isn't JSON", async () => {
+        const server = await startMockServer([
+            {
+                method: "GET",
+                path: "/v0/storage/config",
+                headers: { "content-type": "text/html" },
+                body: "<html>not the storage API</html>"
+            },
+            serverConfigRoute("site")
+        ]);
+        try {
+            const client = new MagdaClient({ baseUrl: server.url });
+            const err = await client.datasetsBucket().then(
+                () => undefined,
+                (e) => e
+            );
+            expect(err).to.be.instanceOf(MgdApiError);
+            expect(err.code).to.equal("invalid-storage-config");
+            expect(server.requests.some((r) => r.url === "/server-config.js"))
+                .to.be.false;
+        } finally {
+            await server.close();
+        }
+    });
+
     it("falls back to magda-datasets when the site doesn't say", async () => {
         const server = await startMockServer([]);
         try {
@@ -204,10 +248,12 @@ describe("commands use the site's bucket (#3706)", () => {
         await fs.rm(tmp, { recursive: true, force: true });
     });
 
+    /** Runs the command against `routes`; `requests` also receives them on failure. */
     async function run(
         register: (program: Command) => void,
         argv: string[],
-        routes: MockRoute[]
+        routes: MockRoute[],
+        requests?: { method: string; url: string }[]
     ) {
         const server = await startMockServer(routes);
         process.env.MGD_BASE_URL = server.url;
@@ -219,8 +265,25 @@ describe("commands use the site's bucket (#3706)", () => {
             );
             return server.requests;
         } finally {
+            requests?.push(...server.requests);
             await server.close();
         }
+    }
+
+    /** What `fn` writes to stderr (warnings and notes). */
+    async function captureStderr(fn: () => Promise<unknown>) {
+        const orig = process.stderr.write;
+        let out = "";
+        (process.stderr as any).write = (chunk: any) => {
+            out += String(chunk);
+            return true;
+        };
+        try {
+            await fn();
+        } finally {
+            process.stderr.write = orig;
+        }
+        return out;
     }
 
     const downloadRoutes = (): MockRoute[] => [
@@ -231,23 +294,64 @@ describe("commands use the site's bucket (#3706)", () => {
         },
         {
             method: "GET",
-            path: /^\/v0\/storage\//,
+            path: /^\/v0\/storage\/(?!config$)/,
             headers: { "content-type": "text/csv" },
             body: "a,b\n"
         }
     ];
 
-    it("dist download reads from the site's bucket", async () => {
+    it("dist download reads from the bucket the storage API reports", async () => {
         const out = path.join(tmp, "a.csv");
         const requests = await run(
             registerDistCommands,
             ["dist", "download", "dist-1", "-o", out],
-            [serverConfigRoute("site-bucket"), ...downloadRoutes()]
+            [
+                storageConfigRoute("site-bucket"),
+                serverConfigRoute("other-bucket"),
+                ...downloadRoutes()
+            ]
         );
         expect(storageRequests(requests).map((r) => r.url)).to.deep.equal([
             "/v0/storage/site-bucket/ds-1/dist-1/a.csv"
         ]);
+        expect(requests.some((r) => r.url === "/server-config.js")).to.be.false;
         expect(await fs.readFile(out, "utf8")).to.equal("a,b\n");
+    });
+
+    it("dist download asks server-config.js when the storage API has no config endpoint", async () => {
+        const requests = await run(
+            registerDistCommands,
+            ["dist", "download", "dist-1", "-o", path.join(tmp, "a.csv")],
+            [serverConfigRoute("legacy-bucket"), ...downloadRoutes()]
+        );
+        expect(
+            requests
+                .map((r) => r.url)
+                .filter((u) => !u.startsWith("/v0/registry/"))
+        ).to.deep.equal([
+            "/v0/storage/config",
+            "/server-config.js",
+            "/v0/storage/legacy-bucket/ds-1/dist-1/a.csv"
+        ]);
+    });
+
+    it("dist download reports an invalid storage config instead of guessing", async () => {
+        const err = await failure(
+            registerDistCommands,
+            ["dist", "download", "dist-1", "-o", path.join(tmp, "a.csv")],
+            [
+                {
+                    method: "GET",
+                    path: "/v0/storage/config",
+                    headers: { "content-type": "text/html" },
+                    body: "<html></html>"
+                },
+                serverConfigRoute("legacy-bucket"),
+                ...downloadRoutes()
+            ]
+        );
+        expect(err).to.be.instanceOf(MgdApiError);
+        expect(err.code).to.equal("invalid-storage-config");
     });
 
     it("dist download takes --bucket", async () => {
@@ -262,7 +366,7 @@ describe("commands use the site's bucket (#3706)", () => {
                 "--bucket",
                 "other"
             ],
-            [serverConfigRoute("site-bucket"), ...downloadRoutes()]
+            [storageConfigRoute("site-bucket"), ...downloadRoutes()]
         );
         expect(storageRequests(requests).map((r) => r.url)).to.deep.equal([
             "/v0/storage/other/ds-1/dist-1/a.csv"
@@ -274,12 +378,12 @@ describe("commands use the site's bucket (#3706)", () => {
         const requests = await run(
             registerDistCommands,
             ["dist", "download", "dist-1", "-o", path.join(tmp, "a.csv")],
-            [serverConfigRoute("site-bucket"), ...downloadRoutes()]
+            [storageConfigRoute("site-bucket"), ...downloadRoutes()]
         );
         expect(storageRequests(requests).map((r) => r.url)).to.deep.equal([
             "/v0/storage/env-bucket/ds-1/dist-1/a.csv"
         ]);
-        expect(requests.some((r) => r.url === "/server-config.js")).to.equal(
+        expect(requests.some((r) => r.url === "/v0/storage/config")).to.equal(
             false
         );
     });
@@ -291,7 +395,7 @@ describe("commands use the site's bucket (#3706)", () => {
             registerDatasetCommands,
             ["dataset", "add-file", "ds-1", local],
             [
-                serverConfigRoute("site-bucket"),
+                storageConfigRoute("site-bucket"),
                 {
                     method: "GET",
                     path: "/v0/auth/users/whoami",
@@ -330,7 +434,7 @@ describe("commands use the site's bucket (#3706)", () => {
             registerDistCommands,
             ["dist", "replace-file", "dist-1", local],
             [
-                serverConfigRoute("site-bucket"),
+                storageConfigRoute("site-bucket"),
                 {
                     method: "GET",
                     path: "/v0/auth/users/whoami",
@@ -372,54 +476,61 @@ describe("commands use the site's bucket (#3706)", () => {
         ]);
     });
 
+    /** A dataset ds-1 whose distribution dist-1 has `downloadURL`. */
+    function removeRoutes(downloadURL: string): MockRoute[] {
+        return [
+            {
+                method: "GET",
+                path: "/v0/registry/records",
+                body: {
+                    records: [
+                        {
+                            id: "ds-1",
+                            aspects: {
+                                "dataset-distributions": {
+                                    distributions: ["dist-1"]
+                                }
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                method: "GET",
+                path: /^\/v0\/registry\/records\/dist-1$/,
+                body: {
+                    id: "dist-1",
+                    aspects: {
+                        "dcat-distribution-strings": { downloadURL }
+                    }
+                }
+            },
+            {
+                method: "GET",
+                path: /aspects\/dataset-distributions$/,
+                body: { distributions: ["dist-1"] }
+            },
+            { method: "GET", path: /aspects\//, status: 404, body: {} },
+            { method: "PUT", path: /aspects\//, body: {} },
+            {
+                method: "DELETE",
+                path: /^\/v0\/registry\/records\/dist-1$/,
+                body: {}
+            },
+            { method: "DELETE", path: /^\/v0\/storage\//, body: {} }
+        ];
+    }
+
+    const changes = (requests: { method: string; url: string }[]) =>
+        requests.filter((r) => r.method !== "GET");
+
     it("dist remove deletes files from the site's bucket", async () => {
         const requests = await run(
             registerDistCommands,
             ["dist", "remove", "dist-1"],
             [
-                serverConfigRoute("site-bucket"),
-                {
-                    method: "GET",
-                    path: "/v0/registry/records",
-                    body: {
-                        records: [
-                            {
-                                id: "ds-1",
-                                aspects: {
-                                    "dataset-distributions": {
-                                        distributions: ["dist-1"]
-                                    }
-                                }
-                            }
-                        ]
-                    }
-                },
-                {
-                    method: "GET",
-                    path: /^\/v0\/registry\/records\/dist-1$/,
-                    body: {
-                        id: "dist-1",
-                        aspects: {
-                            "dcat-distribution-strings": {
-                                downloadURL:
-                                    "magda://storage-api/ds-1/dist-1/a.csv"
-                            }
-                        }
-                    }
-                },
-                {
-                    method: "GET",
-                    path: /aspects\/dataset-distributions$/,
-                    body: { distributions: ["dist-1"] }
-                },
-                { method: "GET", path: /aspects\//, status: 404, body: {} },
-                { method: "PUT", path: /aspects\//, body: {} },
-                {
-                    method: "DELETE",
-                    path: /^\/v0\/registry\/records\/dist-1$/,
-                    body: {}
-                },
-                { method: "DELETE", path: /^\/v0\/storage\//, body: {} }
+                storageConfigRoute("site-bucket"),
+                ...removeRoutes("magda://storage-api/ds-1/dist-1/a.csv")
             ]
         );
         expect(
@@ -427,12 +538,57 @@ describe("commands use the site's bucket (#3706)", () => {
         ).to.deep.equal(["DELETE /v0/storage/site-bucket/ds-1/dist-1/a.csv"]);
     });
 
+    it("dist remove changes nothing when the bucket can't be found", async () => {
+        const requests: { method: string; url: string }[] = [];
+        const err = await failure(
+            registerDistCommands,
+            ["dist", "remove", "dist-1"],
+            [
+                {
+                    method: "GET",
+                    path: "/v0/storage/config",
+                    status: 503,
+                    body: { message: "unavailable" }
+                },
+                ...removeRoutes("magda://storage-api/ds-1/dist-1/a.csv")
+            ],
+            requests
+        );
+        expect(err).to.be.instanceOf(MgdApiError);
+        expect(err.hint).to.include("--bucket");
+        expect(err.hint).to.include("--keep-files");
+        expect(changes(requests)).to.deep.equal([]);
+    });
+
+    it("dist remove doesn't look up the bucket for an external file", async () => {
+        const requests = await run(
+            registerDistCommands,
+            ["dist", "remove", "dist-1"],
+            removeRoutes("https://example.com/a.csv")
+        );
+        expect(requests.some((r) => r.url.startsWith("/v0/storage/"))).to.be
+            .false;
+        expect(requests.some((r) => r.url === "/server-config.js")).to.be.false;
+    });
+
+    it("dist remove --keep-files doesn't contact the storage API", async () => {
+        const requests = await run(
+            registerDistCommands,
+            ["dist", "remove", "dist-1", "--keep-files"],
+            removeRoutes("magda://storage-api/ds-1/dist-1/a.csv")
+        );
+        expect(requests.some((r) => r.url.startsWith("/v0/storage/"))).to.be
+            .false;
+        expect(changes(requests).map((r) => r.method)).to.include("DELETE");
+    });
+
     async function failure(
         register: (program: Command) => void,
         argv: string[],
-        routes: MockRoute[]
+        routes: MockRoute[],
+        requests?: { method: string; url: string }[]
     ): Promise<any> {
-        return run(register, argv, routes).then(
+        return run(register, argv, routes, requests).then(
             () => undefined,
             (e) => e
         );
@@ -503,5 +659,59 @@ describe("commands use the site's bucket (#3706)", () => {
         );
         expect(err).to.be.instanceOf(MgdApiError);
         expect(err.hint).to.include('"site-bucket"');
+    });
+
+    const addFileRoutes = (): MockRoute[] => [
+        { method: "GET", path: "/v0/auth/users/whoami", body: { id: "u1" } },
+        {
+            method: "GET",
+            path: /^\/v0\/registry\/records\/ds-1$/,
+            body: { id: "ds-1", aspects: { publishing: { state: "draft" } } }
+        },
+        { method: "POST", path: /^\/v0\/storage\/upload\//, body: {} },
+        { method: "POST", path: "/v0/registry/records", body: {} },
+        {
+            method: "GET",
+            path: /aspects\/dataset-distributions$/,
+            body: { distributions: [] }
+        },
+        { method: "GET", path: /aspects\//, status: 404, body: {} },
+        { method: "PUT", path: /aspects\//, body: {} }
+    ];
+
+    it("dataset add-file warns when the file goes to a bucket the site doesn't serve it from", async () => {
+        const local = path.join(tmp, "new.csv");
+        await fs.writeFile(local, "x\n");
+        process.env.MGD_BUCKET = "env-bucket";
+        const stderr = await captureStderr(() =>
+            run(
+                registerDatasetCommands,
+                ["dataset", "add-file", "ds-1", local],
+                [storageConfigRoute("site-bucket"), ...addFileRoutes()]
+            )
+        );
+        expect(stderr).to.include('"env-bucket"');
+        expect(stderr).to.include('"site-bucket"');
+        expect(stderr).to.match(/web/i);
+    });
+
+    it("dataset add-file doesn't warn when the file goes to the site's bucket", async () => {
+        const local = path.join(tmp, "new.csv");
+        await fs.writeFile(local, "x\n");
+        const stderr = await captureStderr(() =>
+            run(
+                registerDatasetCommands,
+                [
+                    "dataset",
+                    "add-file",
+                    "ds-1",
+                    local,
+                    "--bucket",
+                    "site-bucket"
+                ],
+                [storageConfigRoute("site-bucket"), ...addFileRoutes()]
+            )
+        );
+        expect(stderr).to.not.include("site-bucket");
     });
 });

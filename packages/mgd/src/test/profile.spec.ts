@@ -113,6 +113,20 @@ describe("profile store", () => {
         expect(profile?.bucket).to.equal(undefined);
     });
 
+    it("keeps a stored profile's bucket when MGD_BASE_URL names the same site", () => {
+        const cfg: ConfigFile = {
+            activeProfile: "p1",
+            profiles: { p1: { baseUrl: "https://a/api", bucket: "b1" } }
+        };
+        for (const url of ["https://a/api", "https://a/api/", "https://a"]) {
+            const { profile } = resolveProfile(cfg, {
+                ...env,
+                MGD_BASE_URL: url
+            });
+            expect(profile?.bucket, url).to.equal("b1");
+        }
+    });
+
     it("marks one-off profile and URL overrides as ineligible for global activation", () => {
         const cfg: ConfigFile = {
             activeProfile: "p1",

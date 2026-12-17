@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { UsageError } from "./errors.js";
+import { siteRootUrl } from "./datasetsBucket.js";
 
 export interface CachedAgentSkillSource {
     key: string;
@@ -83,11 +84,16 @@ export function resolveProfile(
                   baseUrl: env.MGD_BASE_URL || fromFile?.baseUrl || "",
                   apiKeyId: env.MGD_API_KEY_ID || fromFile?.apiKeyId,
                   apiKey: env.MGD_API_KEY || fromFile?.apiKey,
-                  // A stored bucket belongs to the stored site, not to one
-                  // named by MGD_BASE_URL.
+                  // A stored bucket belongs to the stored site, not to another
+                  // one named by MGD_BASE_URL.
                   bucket:
                       env.MGD_BUCKET ||
-                      (env.MGD_BASE_URL ? undefined : fromFile?.bucket)
+                      (!env.MGD_BASE_URL ||
+                      (fromFile &&
+                          siteRootUrl(env.MGD_BASE_URL) ===
+                              siteRootUrl(fromFile.baseUrl))
+                          ? fromFile?.bucket
+                          : undefined)
               }
             : undefined;
     if (overridden && !overridden.apiKeyId) delete overridden.apiKeyId;

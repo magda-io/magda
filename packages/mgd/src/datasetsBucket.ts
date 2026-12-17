@@ -9,6 +9,7 @@
  * `/server-config.js`, as the web client does.
  */
 import { MgdApiError } from "./errors.js";
+import { note } from "./output.js";
 import type { MagdaClient } from "./client.js";
 
 /** What mgd uses from `GET /v0/storage/config`. */
@@ -21,7 +22,8 @@ export interface StorageConfig {
 /** magda's own default for `global.defaultDatasetBucket`. */
 export const DATASETS_BUCKET_DEFAULT = "magda-datasets";
 
-const SERVER_CONFIG_TIMEOUT_MS = 10_000;
+/** How long mgd waits for the site to say which bucket it uses. */
+export const SITE_CONFIG_TIMEOUT_MS = 10_000;
 
 /**
  * The site root for an API base URL: magda serves the API under `/api` and
@@ -126,6 +128,30 @@ async function bucketHint(
 }
 
 /**
+ * Warn when a dataset file is stored in a bucket other than the one the site
+ * reports. Records don't name the bucket, so the web client (and mgd without
+ * the same override) would look for the file in the site's bucket.
+ */
+export async function warnIfNotSiteBucket(
+    client: MagdaClient,
+    bucket: string
+): Promise<void> {
+    let siteBucket: string | undefined;
+    try {
+        siteBucket = (await client.storageConfig())?.defaultDatasetBucket;
+    } catch {
+        return;
+    }
+    if (!siteBucket || siteBucket === bucket) return;
+    note(
+        `Warning: storing the file in bucket "${bucket}", but this site serves dataset files from "${siteBucket}". ` +
+            `Records don't name the bucket, so the web client won't be able to download it. ` +
+            `Unless that's intended, drop --bucket, MGD_BUCKET or the profile's bucket; ` +
+            `to store a file in another bucket on purpose, use \`mgd file upload\`.`
+    );
+}
+
+/**
  * Ask the site which bucket it stores dataset files in. Best effort: any
  * failure means "the site didn't say".
  */
@@ -134,7 +160,7 @@ export async function fetchSiteDatasetsBucket(
 ): Promise<string | undefined> {
     try {
         const res = await fetch(`${siteRootUrl(baseUrl)}/server-config.js`, {
-            signal: AbortSignal.timeout(SERVER_CONFIG_TIMEOUT_MS)
+            signal: AbortSignal.timeout(SITE_CONFIG_TIMEOUT_MS)
         });
         if (!res.ok) return undefined;
         return parseServerConfigBucket(await res.text());

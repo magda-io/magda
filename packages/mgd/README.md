@@ -501,23 +501,36 @@ mgd auth status
 ### Storage bucket
 
 Dataset files live in the site's storage bucket, which varies between sites
-(`magda-datasets` is only magda's default). `dataset add-file`,
-`dist download`, `dist replace-file` and `dist remove` pick the bucket in this
-order:
+(`magda-datasets` is only magda's default). Records refer to a file as
+`magda://storage-api/<datasetId>/<distId>/<file>`, without the bucket, so
+`dataset add-file`, `dist download`, `dist replace-file` and `dist remove` need
+to know it. They pick it in this order:
 
 1. **`--bucket <bucket>`**;
 2. **`MGD_BUCKET`** (environment);
 3. the profile's **`bucket`** (`mgd profile create|update --bucket`);
 4. the site's own `defaultDatasetBucket`, which mgd asks the storage API for
-   (`GET /v0/storage/config`, once per command, never saved). A site whose
-   storage API is too old to have that endpoint is asked through
+   (`GET /v0/storage/config`, once per command, never saved). Only a storage
+   API too old to have that endpoint (it answers 404) makes mgd ask
    `<site>/server-config.js` instead;
-5. `magda-datasets`, when the site doesn't say.
+5. `magda-datasets`, when an older site doesn't say either.
 
-If the storage API can't be reached, mgd reports that rather than guessing a
-bucket; pass `--bucket` or set `MGD_BUCKET` to skip the lookup. A profile's
-stored bucket isn't used when `MGD_BASE_URL` points mgd at another site.
-`file upload` and `file download` always take the bucket explicitly.
+If the storage API can't be reached within 10 seconds, answers with an error,
+or answers with a configuration that doesn't name the bucket, mgd reports that
+rather than guessing; pass `--bucket` or set `MGD_BUCKET` to skip the lookup.
+`dist remove` finds the bucket before it changes anything, so such an error
+leaves the distribution in place (`--keep-files` removes it without touching
+its stored files). A profile's stored bucket is used only for the profile's own
+site: not when `MGD_BASE_URL` points mgd at another site.
+
+**Bucket overrides are for supplying or correcting the site's dataset bucket,
+not for storing individual distributions elsewhere.** The web client, and mgd
+without the same override, look for a distribution's file in the site's
+bucket, so a file stored in another bucket can't be downloaded from the web
+UI. `dataset add-file` and `dist replace-file` warn when the bucket they're
+about to use isn't the one the site reports. To store a file in another bucket
+on purpose, use `mgd file upload`; `file upload` and `file download` always
+take the bucket explicitly.
 
 When the storage API refuses a request to a bucket the site doesn't use (for
 example `400 … Valid and authorized credentials required` for a bucket that

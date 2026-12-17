@@ -12,6 +12,7 @@ import {
     DATASETS_BUCKET_DEFAULT,
     fetchSiteDatasetsBucket,
     parseStorageConfig,
+    SITE_CONFIG_TIMEOUT_MS,
     StorageConfig
 } from "./datasetsBucket.js";
 import { STORAGE_CONFIG } from "./endpoints.js";
@@ -32,6 +33,8 @@ export interface RequestOptions {
     body?: BodyInit;
     retry?: boolean;
     retryDelayMs?: number;
+    /** Give up on each attempt after this long (default: no limit). */
+    timeoutMs?: number;
 }
 
 const MUTATING = new Set(["POST", "PUT", "PATCH", "DELETE"]);
@@ -122,31 +125,48 @@ export class MagdaClient {
 
     /**
      * The storage API's configuration (asked once per client), or undefined
-     * when the storage API is too old to have `GET /v0/storage/config`.
-     * Any other failure is an error: guessing the bucket would only turn it
-     * into a confusing storage error later.
+     * when the storage API is too old to have `GET /v0/storage/config` (404).
+     * Anything else that isn't a valid configuration is an error: guessing
+     * the bucket would only turn it into a confusing storage error later.
      */
     storageConfig(): Promise<StorageConfig | undefined> {
         if (!this.siteStorageConfig) {
-            this.siteStorageConfig = this.json<unknown>(
-                "GET",
-                STORAGE_CONFIG
-            ).then(parseStorageConfig, (e) => {
-                if (e instanceof MgdApiError && e.status === 404)
-                    return undefined;
-                if (e instanceof SyntaxError) return undefined;
-                if (e instanceof MgdApiError)
-                    throw new MgdApiError(
-                        `Could not read the site's storage configuration: ${e.message}`,
-                        e.status,
-                        e.code,
-                        "mgd asks the storage API which bucket holds dataset files. " +
-                            "Pass --bucket or set MGD_BUCKET to name it yourself."
-                    );
-                throw e;
-            });
+            this.siteStorageConfig = this.fetchStorageConfig();
         }
         return this.siteStorageConfig;
+    }
+
+    private async fetchStorageConfig(): Promise<StorageConfig | undefined> {
+        const hint =
+            "mgd asks the storage API which bucket holds dataset files. " +
+            "Pass --bucket or set MGD_BUCKET to name it yourself.";
+        let body: unknown;
+        try {
+            body = await this.json<unknown>("GET", STORAGE_CONFIG, {
+                timeoutMs: SITE_CONFIG_TIMEOUT_MS
+            });
+        } catch (e) {
+            if (e instanceof MgdApiError && e.status === 404) return undefined;
+            if (e instanceof MgdApiError)
+                throw new MgdApiError(
+                    `Could not read the site's storage configuration: ${e.message}`,
+                    e.status,
+                    e.code,
+                    hint
+                );
+            // a response that isn't JSON is reported as invalid below
+            if (!(e instanceof SyntaxError)) throw e;
+        }
+        const config = parseStorageConfig(body);
+        if (!config?.defaultDatasetBucket) {
+            throw new MgdApiError(
+                `The site's storage configuration (GET ${STORAGE_CONFIG}) is invalid: it doesn't name the bucket for dataset files.`,
+                200,
+                "invalid-storage-config",
+                hint
+            );
+        }
+        return config;
     }
 
     buildUrl(path: string, query?: RequestOptions["query"]): string {
@@ -190,7 +210,10 @@ export class MagdaClient {
                 const res = await fetch(url, {
                     method,
                     headers,
-                    body: opts.body
+                    body: opts.body,
+                    signal: opts.timeoutMs
+                        ? AbortSignal.timeout(opts.timeoutMs)
+                        : undefined
                 });
                 if (res.status >= 500 && attempt < maxAttempts - 1) {
                     lastError = await toApiError(res);

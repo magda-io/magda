@@ -11,7 +11,7 @@ import {
 import { MgdApiError, UsageError } from "../errors.js";
 import { printData, resolveMode, note } from "../output.js";
 import { resolveDownloadUrl, downloadToFile, uploadFile } from "../transfer.js";
-import { withBucketHint } from "../datasetsBucket.js";
+import { withBucketHint, warnIfNotSiteBucket } from "../datasetsBucket.js";
 import { makeProgress } from "../progress.js";
 import { mergeAspect, collect, withAspectHint, fetchOwner } from "./dataset.js";
 import { publishDistribution, renderPublishResult } from "../publishing.js";
@@ -236,6 +236,7 @@ export function registerDistCommands(program: Command): void {
             );
 
             const bucket = await client.datasetsBucket(opts.bucket);
+            await warnIfNotSiteBucket(client, bucket);
             const progress = makeProgress(`upload ${fileName}`);
             const uploaded = await withBucketHint(client, bucket, () =>
                 uploadFile(client, {
@@ -398,6 +399,36 @@ export function registerDistCommands(program: Command): void {
                     ]
                 }
             );
+            const urls = new Set<string>();
+            const dl: unknown =
+                dist.aspects?.["dcat-distribution-strings"]?.downloadURL;
+            if (typeof dl === "string") urls.add(dl);
+            for (const v of dist.aspects?.version?.versions ?? []) {
+                if (typeof v?.internalDataFileUrl === "string")
+                    urls.add(v.internalDataFileUrl);
+            }
+            const storedUrls = opts.keepFiles
+                ? []
+                : [...urls].filter((url) =>
+                      url.startsWith("magda://storage-api/")
+                  );
+            // Find the bucket before changing anything: once the record is
+            // deleted, nothing points to its stored files any more.
+            let bucket: string | undefined;
+            if (storedUrls.length) {
+                try {
+                    bucket = await client.datasetsBucket(opts.bucket);
+                } catch (e) {
+                    if (!(e instanceof MgdApiError)) throw e;
+                    throw new MgdApiError(
+                        `${e.message} Nothing was changed.`,
+                        e.status,
+                        e.code,
+                        (e.hint ? `${e.hint} ` : "") +
+                            "Or pass --keep-files to remove the distribution without deleting its stored files."
+                    );
+                }
+            }
             const owner = await fetchOwner(client);
             const now = new Date();
 
@@ -434,27 +465,15 @@ export function registerDistCommands(program: Command): void {
             await client.request("DELETE", registryRecord(distributionId));
 
             // 6. best-effort storage cleanup (current file + all versions)
-            const urls = new Set<string>();
-            const dl: unknown =
-                dist.aspects?.["dcat-distribution-strings"]?.downloadURL;
-            if (typeof dl === "string") urls.add(dl);
-            for (const v of dist.aspects?.version?.versions ?? []) {
-                if (typeof v?.internalDataFileUrl === "string")
-                    urls.add(v.internalDataFileUrl);
-            }
             const filesDeleted: string[] = [];
-            if (!opts.keepFiles) {
-                const bucket = await client.datasetsBucket(opts.bucket);
-                for (const url of urls) {
-                    if (!url.startsWith("magda://storage-api/")) continue;
-                    const resolved = resolveDownloadUrl(url, bucket);
-                    if (resolved.kind !== "storage") continue;
-                    try {
-                        await client.request("DELETE", resolved.path);
-                        filesDeleted.push(url);
-                    } catch {
-                        note(`Warning: could not delete stored object ${url}.`);
-                    }
+            for (const url of storedUrls) {
+                const resolved = resolveDownloadUrl(url, bucket);
+                if (resolved.kind !== "storage") continue;
+                try {
+                    await client.request("DELETE", resolved.path);
+                    filesDeleted.push(url);
+                } catch {
+                    note(`Warning: could not delete stored object ${url}.`);
                 }
             }
 

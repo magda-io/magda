@@ -31,7 +31,7 @@ import {
     detectFormatFromUrl
 } from "../recordBuilders.js";
 import { uploadFile } from "../transfer.js";
-import { withBucketHint } from "../datasetsBucket.js";
+import { withBucketHint, warnIfNotSiteBucket } from "../datasetsBucket.js";
 import { publishDataset, renderPublishResult } from "../publishing.js";
 import {
     PublisherRef,
@@ -519,6 +519,7 @@ export function registerDatasetCommands(program: Command): void {
 
                 if (localFile) {
                     const fileBucket = await client.datasetsBucket(opts.bucket);
+                    await warnIfNotSiteBucket(client, fileBucket);
                     const key = getValidObjectKey(
                         datasetId,
                         distId,
