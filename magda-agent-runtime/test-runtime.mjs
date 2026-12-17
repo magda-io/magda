@@ -930,7 +930,7 @@ assert.match(
 );
 assert.match(
     dockerfile,
-    /XDG_STATE_HOME=\/data\//,
+    /MGD_AGENT_SKILL_LOCK_DIR=\/data\//,
     "mgd Agent Skill operation locks must stay writable if the image filesystem is read-only"
 );
 assert.doesNotMatch(

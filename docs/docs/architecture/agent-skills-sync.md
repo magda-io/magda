@@ -125,9 +125,14 @@ directories, first restoring or completing recognizable per-skill leftovers. A
 backup is dropped only when the new tree's marker id, verified source and full
 content digest all match; ambiguous or incomplete cases retain the backup and
 report it. An OS file lock serializes operations: `node:sqlite` holds an
-exclusive transaction on one file per data folder and per skill root, in
-`${XDG_STATE_HOME:-~/.local/state}/mgd/locks/`. The OS releases it when the
-process exits or crashes, and no other program can hold it (#4084). Cross-harness
+exclusive transaction on one file per data folder and per skill root. The
+files are in `~/.local/state/mgd/locks/` under the home folder in the user's
+account record, which ignores `HOME` and the XDG variables, so every process
+the user runs shares the same locks. `MGD_AGENT_SKILL_LOCK_DIR` overrides the
+folder (the agent runtime sets `/data/local/state/mgd/locks`); every process
+that shares a data folder or skill root must then use the same value. The OS
+releases the lock when the process exits or crashes, and no other program can
+hold it (#4084). Cross-harness
 atomicity and hostile same-user syscall races are out of scope.
 
 `publish <installed-copy>` targets the account recorded in the marker, not the

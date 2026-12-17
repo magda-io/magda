@@ -401,7 +401,7 @@ the session workspace. `mgd agent-skill init`, `validate`, `list` and `show` run
 there unchanged. `publish`, `sync`, `pull` and `delete` legitimately update `mgd`
 state outside it: the profile's cached Agent Skill identity in
 `/data/config/mgd/config.json`, verified caches under `/data/local/share/mgd`,
-the operation lock under `/data/local/state/mgd`, and `$DSH_HOME/skills` for `sync`. Run from Bash, they
+the operation lock under `/data/local/state/mgd/locks`, and `$DSH_HOME/skills` for `sync`. Run from Bash, they
 fail with `EROFS` and need DSH's generic `danger-full-access` escalation, a second
 technical approval after the user has already agreed to publish. The pinned DSH
 also cannot add extra writable roots, and widening the sandbox would expose the

@@ -5,7 +5,11 @@ import path from "node:path";
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import net from "node:net";
-import { withAgentSkillStateLock } from "../agentSkillState.js";
+import {
+    agentSkillLockFolder,
+    ensureRealDirectory,
+    withAgentSkillStateLock
+} from "../agentSkillState.js";
 
 async function pathExists(target: string): Promise<boolean> {
     return fs
@@ -19,6 +23,7 @@ describe("Agent Skill state locking", () => {
     let originalConfigHome: string | undefined;
     let originalDataHome: string | undefined;
     let originalProjectionRoot: string | undefined;
+    let originalLockFolder: string | undefined;
 
     beforeEach(async () => {
         temporaryDirectory = await fs.mkdtemp(
@@ -29,6 +34,12 @@ describe("Agent Skill state locking", () => {
         originalProjectionRoot = process.env.MGD_AGENT_SKILL_DIR;
         process.env.XDG_CONFIG_HOME = temporaryDirectory;
         process.env.XDG_DATA_HOME = path.join(temporaryDirectory, "data");
+        // A fresh lock folder per test, so first-use creation is exercised.
+        originalLockFolder = process.env.MGD_AGENT_SKILL_LOCK_DIR;
+        process.env.MGD_AGENT_SKILL_LOCK_DIR = path.join(
+            temporaryDirectory,
+            "locks"
+        );
     });
 
     afterEach(async () => {
@@ -40,6 +51,9 @@ describe("Agent Skill state locking", () => {
         if (originalProjectionRoot === undefined)
             delete process.env.MGD_AGENT_SKILL_DIR;
         else process.env.MGD_AGENT_SKILL_DIR = originalProjectionRoot;
+        if (originalLockFolder === undefined)
+            delete process.env.MGD_AGENT_SKILL_LOCK_DIR;
+        else process.env.MGD_AGENT_SKILL_LOCK_DIR = originalLockFolder;
         await fs.rm(temporaryDirectory, { recursive: true, force: true });
     });
 
@@ -293,7 +307,10 @@ describe("Agent Skill state locking", () => {
         expect(await pathExists(process.env.XDG_DATA_HOME!)).to.equal(false);
     });
 
-    it("serializes simultaneous contenders", async () => {
+    it("serializes simultaneous contenders on a fresh lock folder", async () => {
+        expect(
+            await pathExists(process.env.MGD_AGENT_SKILL_LOCK_DIR!)
+        ).to.equal(false);
         let release!: () => void;
         const gate = new Promise<void>((resolve) => {
             release = resolve;
@@ -308,7 +325,7 @@ describe("Agent Skill state locking", () => {
                 active -= 1;
                 return "winner";
             });
-        const operations = [contender(), contender()];
+        const operations = [contender(), contender(), contender(), contender()];
         const settledPromise = Promise.allSettled(operations);
         await new Promise((resolve) => setTimeout(resolve, 20));
         release();
@@ -317,9 +334,86 @@ describe("Agent Skill state locking", () => {
         expect(
             settled.filter((item) => item.status === "fulfilled")
         ).to.have.length(1);
-        expect(
-            settled.filter((item) => item.status === "rejected")
-        ).to.have.length(1);
+        const reasons = settled
+            .filter(
+                (item): item is PromiseRejectedResult =>
+                    item.status === "rejected"
+            )
+            .map((item) => String((item.reason as Error).message));
+        expect(reasons).to.have.length(3);
+        for (const reason of reasons)
+            expect(reason).to.include("already running");
+    });
+
+    it("lets concurrent callers create the same new directory", async () => {
+        const directory = path.join(temporaryDirectory, "new", "nested");
+        const results = await Promise.allSettled(
+            [1, 2, 3, 4].map(() => ensureRealDirectory(directory))
+        );
+        expect(results.map((result) => result.status)).to.deep.equal([
+            "fulfilled",
+            "fulfilled",
+            "fulfilled",
+            "fulfilled"
+        ]);
+        expect((await fs.lstat(directory)).isDirectory()).to.equal(true);
+    });
+
+    it("keeps the lock folder in the account's home whatever HOME and XDG_STATE_HOME say", () => {
+        const originalHome = process.env.HOME;
+        const originalStateHome = process.env.XDG_STATE_HOME;
+        delete process.env.MGD_AGENT_SKILL_LOCK_DIR;
+        process.env.HOME = path.join(temporaryDirectory, "other-home");
+        process.env.XDG_STATE_HOME = path.join(
+            temporaryDirectory,
+            "other-state"
+        );
+        try {
+            expect(agentSkillLockFolder()).to.equal(
+                path.join(
+                    os.userInfo().homedir,
+                    ".local",
+                    "state",
+                    "mgd",
+                    "locks"
+                )
+            );
+        } finally {
+            if (originalHome === undefined) delete process.env.HOME;
+            else process.env.HOME = originalHome;
+            if (originalStateHome === undefined)
+                delete process.env.XDG_STATE_HOME;
+            else process.env.XDG_STATE_HOME = originalStateHome;
+        }
+    });
+
+    it("uses MGD_AGENT_SKILL_LOCK_DIR for the lock folder when it is set", () => {
+        process.env.MGD_AGENT_SKILL_LOCK_DIR = "relative/locks";
+        expect(agentSkillLockFolder()).to.equal(path.resolve("relative/locks"));
+    });
+
+    it("locks processes with different XDG_STATE_HOME values out of each other", async () => {
+        const child = await startLockHolder({
+            ...process.env,
+            XDG_STATE_HOME: path.join(temporaryDirectory, "state-a")
+        });
+        const previous = process.env.XDG_STATE_HOME;
+        process.env.XDG_STATE_HOME = path.join(temporaryDirectory, "state-b");
+        let caught: unknown;
+        try {
+            await withAgentSkillStateLock(async () => "must not run");
+        } catch (error) {
+            caught = error;
+        } finally {
+            if (previous === undefined) delete process.env.XDG_STATE_HOME;
+            else process.env.XDG_STATE_HOME = previous;
+            child.kill("SIGKILL");
+            await new Promise<void>((resolve) =>
+                child.once("exit", () => resolve())
+            );
+        }
+        expect(caught).to.be.instanceOf(Error);
+        expect((caught as Error).message).to.include("already running");
     });
 
     it("releases the lock when the protected operation throws", async () => {

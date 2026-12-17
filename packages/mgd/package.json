@@ -46,7 +46,7 @@
   "mocha": {
     "import": "tsx/esm",
     "require": [
-      "src/test/stateHome.ts"
+      "src/test/lockFolder.ts"
     ],
     "spec": [
       "src/test/**/*.spec.ts"

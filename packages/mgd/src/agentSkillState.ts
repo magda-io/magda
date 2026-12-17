@@ -62,7 +62,13 @@ export async function ensureRealDirectory(
                 );
         } catch (error) {
             if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-            await mkdir(current, { mode });
+            try {
+                await mkdir(current, { mode });
+            } catch (error) {
+                // Another process created it first; check it like our own.
+                if ((error as NodeJS.ErrnoException).code !== "EEXIST")
+                    throw error;
+            }
             const created = await lstat(current);
             if (created.isSymbolicLink() || !created.isDirectory())
                 throw new Error(
@@ -89,17 +95,41 @@ function agentSkillDataDirectory(): string {
     return path.resolve(dataHome, "mgd", "agent-skills");
 }
 
+/** Overrides the lock folder; every process sharing a root must agree. */
+export const AGENT_SKILL_LOCK_DIR_ENV = "MGD_AGENT_SKILL_LOCK_DIR";
+
+/** The home folder from the account record, which HOME cannot change. */
+function accountHomeDirectory(): string {
+    try {
+        const { homedir } = os.userInfo();
+        if (homedir) return homedir;
+    } catch {
+        // No account record (some containers): fall back to HOME.
+    }
+    return os.homedir();
+}
+
 /**
- * Lock files live in one per-user folder, outside the data folder and the
- * skill roots, so two processes with different config or data folders still
- * share the lock on a skill root, and skill roots gain no extra files.
+ * Lock files live in one folder per user account, outside the data folder and
+ * the skill roots. It ignores HOME and the XDG variables, so every process the
+ * user runs finds the same locks even when tools set those differently.
  */
-function agentSkillLockFolder(): string {
-    const stateHome =
-        process.env.XDG_STATE_HOME && process.env.XDG_STATE_HOME.trim()
-            ? process.env.XDG_STATE_HOME
-            : path.join(os.homedir(), ".local", "state");
-    return path.resolve(stateHome, "mgd", "locks");
+export function agentSkillLockFolder(): string {
+    const explicit = process.env[AGENT_SKILL_LOCK_DIR_ENV]?.trim();
+    return path.resolve(
+        explicit ||
+            path.join(accountHomeDirectory(), ".local", "state", "mgd", "locks")
+    );
+}
+
+/** Create the lock folder; concurrent first use is fine with recursive mkdir. */
+async function ensureLockFolder(folder: string): Promise<void> {
+    await mkdir(folder, { recursive: true, mode: 0o700 });
+    const found = await lstat(folder);
+    if (found.isSymbolicLink() || !found.isDirectory())
+        throw new Error(
+            `Agent Skill lock folder must be a real directory: ${folder}`
+        );
 }
 
 /** One lock for the data folder plus one per skill root, in a fixed order. */
@@ -182,7 +212,7 @@ function isBusy(error: unknown): boolean {
 
 async function acquireAgentSkillLock(identity: string): Promise<LockHandle> {
     const file = agentSkillLockFile(identity);
-    await ensureRealDirectory(path.dirname(file), 0o700);
+    await ensureLockFolder(path.dirname(file));
     try {
         const found = await lstat(file);
         if (found.isSymbolicLink() || !found.isFile())
