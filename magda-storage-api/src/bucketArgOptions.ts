@@ -8,7 +8,8 @@ export const bucketArgOptions = {
         describe: "Buckets to create on startup.",
         type: "array",
         string: true,
-        default: ["magda-datasets"]
+        // Not readonly: the outer `as const` would otherwise make it so.
+        default: ["magda-datasets"] as string[]
     },
     defaultDatasetBucket: {
         describe:
