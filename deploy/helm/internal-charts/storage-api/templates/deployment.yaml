@@ -1,3 +1,11 @@
+{{- /* The buckets created on startup: a blank name stops the storage API. */}}
+{{- if .Values.autoCreateBuckets }}
+{{- range (.Values.defaultBuckets | default (list .Values.global.defaultDatasetBucket)) }}
+{{- if not (. | default "" | toString | trim) }}
+{{- fail "storage-api: a blank bucket name would be created on startup. Set global.defaultDatasetBucket (or every entry of storage-api.defaultBuckets), or set storage-api.autoCreateBuckets to false." }}
+{{- end }}
+{{- end }}
+{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:

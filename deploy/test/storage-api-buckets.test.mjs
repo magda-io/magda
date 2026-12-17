@@ -47,8 +47,8 @@ after(() => {
     rmSync(fixture, { recursive: true });
 });
 
-/** The storage-api container's command, as the list Kubernetes receives. */
-function storageApiCommand(globalValues, storageApi = {}) {
+/** `helm template` of the storage-api deployment. */
+function render(globalValues, storageApi = {}) {
     const valuesPath = path.join(fixture, "test-values.json");
     writeFileSync(
         valuesPath,
@@ -75,6 +75,12 @@ function storageApiCommand(globalValues, storageApi = {}) {
         { encoding: "utf8" }
     );
     assert.ifError(result.error);
+    return result;
+}
+
+/** The storage-api container's command, as the list Kubernetes receives. */
+function storageApiCommand(globalValues, storageApi = {}) {
+    const result = render(globalValues, storageApi);
     assert.equal(result.status, 0, result.stderr);
     const command = result.stdout.match(/command: (\[[\s\S]*?\])\n/)?.[1];
     assert.ok(command, result.stdout);
@@ -119,6 +125,39 @@ test("passes every entry of defaultBuckets", () => {
 });
 
 test("leaves the storage API's default when global.defaultDatasetBucket is blank", () => {
-    const command = storageApiCommand({ defaultDatasetBucket: "" });
+    const command = storageApiCommand(
+        { defaultDatasetBucket: "" },
+        { autoCreateBuckets: false }
+    );
     assert.equal(argValues(command, "--defaultDatasetBucket"), undefined);
+});
+
+/** Asserts the render fails, naming the settings that fix it. */
+function assertBlankBucketFailure(result) {
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /blank bucket name/);
+    assert.match(result.stderr, /global\.defaultDatasetBucket/);
+    assert.match(result.stderr, /storage-api\.autoCreateBuckets/);
+}
+
+test("fails when it would create a bucket from a blank global.defaultDatasetBucket", () => {
+    assertBlankBucketFailure(render({ defaultDatasetBucket: "" }));
+    assertBlankBucketFailure(render({ defaultDatasetBucket: "  " }));
+});
+
+test("fails when defaultBuckets has a blank entry", () => {
+    assertBlankBucketFailure(
+        render(
+            { defaultDatasetBucket: "site-datasets" },
+            { defaultBuckets: ["site-datasets", ""] }
+        )
+    );
+});
+
+test("allows a blank bucket name when it creates no buckets", () => {
+    const command = storageApiCommand(
+        { defaultDatasetBucket: "" },
+        { autoCreateBuckets: false }
+    );
+    assert.deepEqual(argValues(command, "--autoCreateBuckets"), ["false"]);
 });
