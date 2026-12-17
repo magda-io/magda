@@ -7,7 +7,7 @@
     "mgd": "./bin/mgd.js"
   },
   "engines": {
-    "node": ">=22.0.0"
+    "node": ">=22.13.0"
   },
   "scripts": {
     "prebuild": "rimraf bin",
@@ -45,6 +45,9 @@
   },
   "mocha": {
     "import": "tsx/esm",
+    "require": [
+      "src/test/lockFolder.ts"
+    ],
     "spec": [
       "src/test/**/*.spec.ts"
     ]
