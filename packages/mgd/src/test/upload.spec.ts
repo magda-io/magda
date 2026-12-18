@@ -592,6 +592,128 @@ describe("uploadFile", () => {
         expect(Math.max(...partSizes)).to.be.at.most(1000);
     });
 
+    describe("an upload session that doesn't report maxParts", () => {
+        // 1,600 one-byte parts: fine with 10,000 parts, too many for 1,500
+        const tinyParts = {
+            recommendedPartSizeBytes: 1,
+            maxPartSizeBytes: 1,
+            minPartSizeBytes: 1
+        };
+
+        it("keeps to 1,500 parts, even after the config reported 10,000", async () => {
+            // e.g. an older replica answered during a rolling upgrade
+            const { routes, attempts } = multipartSite(
+                { ...tinyParts, maxParts: 10000 },
+                undefined,
+                undefined,
+                { ...tinyParts, minPartSize: 1 }
+            );
+            const { err, requests } = await uploadError(routes, {
+                size: 1600,
+                forceMultipart: true
+            });
+            expect(err).to.be.instanceOf(MgdApiError);
+            expect(err.code).to.equal("file-too-large");
+            expect(attempts).to.deep.equal([]);
+            expect(requests.at(-1)).to.match(/^DELETE .*abort/);
+        });
+
+        it("uses the session's own maxParts when it reports one", async () => {
+            // the site refuses the first part, so the test stops once mgd
+            // has planned 1,600 parts and started sending them
+            const { routes, attempts } = multipartSite(
+                { ...tinyParts, maxParts: 10000 },
+                1,
+                (res) =>
+                    res
+                        .writeHead(400, { "content-type": "application/json" })
+                        .end(JSON.stringify({ message: "stop here" })),
+                { ...tinyParts, minPartSize: 1, maxParts: 10000 }
+            );
+            const { err } = await uploadError(routes, {
+                size: 1600,
+                forceMultipart: true
+            });
+            expect(err).to.be.instanceOf(MgdApiError);
+            expect(err.status).to.equal(400);
+            expect(attempts).to.deep.equal([1]);
+        });
+    });
+
+    describe("--part-size on a file that needs more than 1,500 parts", () => {
+        /** A sparse 32 GiB file: 2,048 parts of 16 MiB. */
+        async function bigFile(): Promise<string> {
+            const local = path.join(tmp, "huge.bin");
+            const handle = await fs.open(local, "w");
+            await handle.truncate(2048 * 16 * MiB);
+            await handle.close();
+            return local;
+        }
+
+        /** Upload `local` to a site with `routes`; the requests it made. */
+        async function tryUpload(routes: any[], local: string) {
+            const server = await startMockServer(routes);
+            try {
+                const client = new MagdaClient({ baseUrl: server.url });
+                const err = await uploadFile(client, {
+                    localPath: local,
+                    bucket: "b",
+                    key: "k/huge.bin",
+                    partSize: 16 * MiB
+                }).then(
+                    () => undefined,
+                    (e) => e
+                );
+                return {
+                    err,
+                    requests: server.requests.map(
+                        (r) => `${r.method} ${r.url.split("?")[0]}`
+                    )
+                };
+            } finally {
+                await server.close();
+            }
+        }
+
+        // stop at the upload session: these tests are about what comes before
+        const refuseSession = {
+            method: "POST",
+            path: /multipart\/initiate/,
+            status: 400,
+            body: { message: "stop here" }
+        };
+
+        it("waits for the upload session when the config lookup fails", async () => {
+            const { err, requests } = await tryUpload(
+                [
+                    {
+                        // not the storage API's answer (and not retried)
+                        method: "GET",
+                        path: "/v0/storage/config",
+                        headers: { "content-type": "text/html" },
+                        body: "<html>proxy error</html>"
+                    },
+                    refuseSession
+                ],
+                await bigFile()
+            );
+            expect(err).to.be.instanceOf(MgdApiError);
+            expect(err.message).to.match(/stop here/);
+            expect(requests.some((r) => /initiate/.test(r))).to.equal(true);
+        });
+
+        it("is refused up front on a site known to be older", async () => {
+            // no config endpoint (404): an older storage API
+            const { err, requests } = await tryUpload(
+                [refuseSession],
+                await bigFile()
+            );
+            expect(err).to.be.instanceOf(UsageError);
+            expect(err.message).to.match(/1,500 parts/);
+            expect(requests.some((r) => /initiate/.test(r))).to.equal(false);
+        });
+    });
+
     it("refuses --single-shot for a file over the site's single-request limit", async () => {
         const { routes } = multipartSite({
             uploadLimitBytes: 65 * 1024 + 100

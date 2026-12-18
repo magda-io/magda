@@ -270,21 +270,29 @@ function checkSingleRequest(
     );
 }
 
-/** The site's upload limits, if its storage API reports them. */
-async function siteUploadLimits(client: MagdaClient): Promise<UploadLimits> {
+/**
+ * The site's upload limits as its storage API reports them, or undefined if
+ * they can't be found out right now. A storage API without the config
+ * endpoint (404), or one that doesn't report `maxParts`, is older: its
+ * limits are known to be the older ones.
+ */
+async function siteUploadLimits(
+    client: MagdaClient
+): Promise<UploadLimits | undefined> {
+    let config: Awaited<ReturnType<MagdaClient["storageConfig"]>>;
     try {
-        const config = await client.storageConfig();
-        return {
-            uploadLimitBytes: config?.uploadLimitBytes,
-            recommendedPartSizeBytes: config?.recommendedPartSizeBytes,
-            maxPartSizeBytes: config?.maxPartSizeBytes,
-            minPartSizeBytes: config?.minPartSizeBytes,
-            maxParts: config?.maxParts
-        };
+        config = await client.storageConfig();
     } catch {
         // The upload itself will report a storage API that can't be reached.
-        return {};
+        return undefined;
     }
+    return {
+        uploadLimitBytes: config?.uploadLimitBytes,
+        recommendedPartSizeBytes: config?.recommendedPartSizeBytes,
+        maxPartSizeBytes: config?.maxPartSizeBytes,
+        minPartSizeBytes: config?.minPartSizeBytes,
+        maxParts: config?.maxParts
+    };
 }
 
 /** The part limits an `initiate` response gives for its upload session. */
@@ -351,7 +359,8 @@ export async function uploadFile(
     opts: UploadOptions
 ): Promise<UploadResult> {
     const size = (await fsp.stat(opts.localPath)).size;
-    const siteLimits = await siteUploadLimits(client);
+    const discovered = await siteUploadLimits(client);
+    const siteLimits = discovered ?? {};
     const wantMultipart =
         opts.forceMultipart ||
         (!opts.singleShot && size >= multipartThreshold(siteLimits));
@@ -359,7 +368,13 @@ export async function uploadFile(
     if (wantMultipart) {
         // Fail before starting an upload session if the site's limits rule
         // the upload out; the session's own limits are checked again below.
-        choosePartSize(size, siteLimits, opts.partSize);
+        // Limits that couldn't be found out are left to the session: only
+        // the fixed ones (at most MAX_PARTS parts) apply here.
+        choosePartSize(
+            size,
+            discovered ?? { maxParts: MAX_PARTS },
+            opts.partSize
+        );
     } else {
         checkSingleRequest(
             size,
@@ -411,9 +426,13 @@ export async function uploadFile(
 
     const handle = await fsp.open(opts.localPath, "r");
     try {
+        // The session's own answer sets the part count: a storage API that
+        // doesn't report maxParts there is older, even if the config came
+        // from a newer one (e.g. replicas part way through an upgrade).
+        const session = sessionLimits(init);
         const partSize = choosePartSize(
             size,
-            { ...siteLimits, ...sessionLimits(init) },
+            { ...siteLimits, ...session, maxParts: session.maxParts },
             opts.partSize
         );
         for (const part of planParts(size, partSize)) {
