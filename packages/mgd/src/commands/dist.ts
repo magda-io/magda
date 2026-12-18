@@ -11,6 +11,7 @@ import {
 import { MgdApiError, UsageError } from "../errors.js";
 import { printData, resolveMode, note } from "../output.js";
 import { resolveDownloadUrl, downloadToFile, uploadFile } from "../transfer.js";
+import { withBucketHint, warnIfNotSiteBucket } from "../datasetsBucket.js";
 import { makeProgress } from "../progress.js";
 import { mergeAspect, collect, withAspectHint, fetchOwner } from "./dataset.js";
 import { publishDistribution, renderPublishResult } from "../publishing.js";
@@ -18,8 +19,7 @@ import {
     parseAspectArg,
     storageDownloadUrl,
     getValidObjectKey,
-    detectFormat,
-    DATASETS_BUCKET_DEFAULT
+    detectFormat
 } from "../recordBuilders.js";
 import {
     reconcileVersion,
@@ -178,7 +178,10 @@ export function registerDistCommands(program: Command): void {
             "--format <format>",
             "data format (default: from file extension)"
         )
-        .option("--bucket <bucket>", "storage bucket", DATASETS_BUCKET_DEFAULT)
+        .option(
+            "--bucket <bucket>",
+            "storage bucket (default: MGD_BUCKET, the profile's, else the site's)"
+        )
         .option("--keep-old", "never delete the superseded storage object")
         .option("--json", "output JSON result")
         .action(async (distributionId: string, localFile: string, opts) => {
@@ -232,14 +235,18 @@ export function registerDistCommands(program: Command): void {
                 fileName
             );
 
+            const bucket = await client.datasetsBucket(opts.bucket);
+            await warnIfNotSiteBucket(client, bucket);
             const progress = makeProgress(`upload ${fileName}`);
-            const uploaded = await uploadFile(client, {
-                localPath: localFile,
-                bucket: opts.bucket,
-                key: newKey,
-                recordId: datasetId,
-                onProgress: progress.update
-            });
+            const uploaded = await withBucketHint(client, bucket, () =>
+                uploadFile(client, {
+                    localPath: localFile,
+                    bucket,
+                    key: newKey,
+                    recordId: datasetId,
+                    onProgress: progress.update
+                })
+            );
             progress.done();
 
             const title = opts.title ?? fileName;
@@ -265,7 +272,7 @@ export function registerDistCommands(program: Command): void {
                 try {
                     await client.request(
                         "DELETE",
-                        storageObject(opts.bucket, newKey)
+                        storageObject(bucket, newKey)
                     );
                 } catch {
                     // best-effort cleanup
@@ -310,7 +317,7 @@ export function registerDistCommands(program: Command): void {
                     (v: any) => v.internalDataFileUrl === oldDownloadURL
                 )
             ) {
-                const resolved = resolveDownloadUrl(oldDownloadURL);
+                const resolved = resolveDownloadUrl(oldDownloadURL, bucket);
                 if (resolved.kind === "storage") {
                     try {
                         await client.request("DELETE", resolved.path);
@@ -350,8 +357,8 @@ export function registerDistCommands(program: Command): void {
         )
         .option(
             "--bucket <bucket>",
-            "storage bucket the data files live in",
-            DATASETS_BUCKET_DEFAULT
+            "storage bucket the data files live in " +
+                "(default: MGD_BUCKET, the profile's, else the site's)"
         )
         .option("--json", "output JSON result")
         .action(async (distributionId: string, opts) => {
@@ -392,6 +399,36 @@ export function registerDistCommands(program: Command): void {
                     ]
                 }
             );
+            const urls = new Set<string>();
+            const dl: unknown =
+                dist.aspects?.["dcat-distribution-strings"]?.downloadURL;
+            if (typeof dl === "string") urls.add(dl);
+            for (const v of dist.aspects?.version?.versions ?? []) {
+                if (typeof v?.internalDataFileUrl === "string")
+                    urls.add(v.internalDataFileUrl);
+            }
+            const storedUrls = opts.keepFiles
+                ? []
+                : [...urls].filter((url) =>
+                      url.startsWith("magda://storage-api/")
+                  );
+            // Find the bucket before changing anything: once the record is
+            // deleted, nothing points to its stored files any more.
+            let bucket: string | undefined;
+            if (storedUrls.length) {
+                try {
+                    bucket = await client.datasetsBucket(opts.bucket);
+                } catch (e) {
+                    if (!(e instanceof MgdApiError)) throw e;
+                    throw new MgdApiError(
+                        `${e.message} Nothing was changed.`,
+                        e.status,
+                        e.code,
+                        (e.hint ? `${e.hint} ` : "") +
+                            "Or pass --keep-files to remove the distribution without deleting its stored files."
+                    );
+                }
+            }
             const owner = await fetchOwner(client);
             const now = new Date();
 
@@ -428,26 +465,15 @@ export function registerDistCommands(program: Command): void {
             await client.request("DELETE", registryRecord(distributionId));
 
             // 6. best-effort storage cleanup (current file + all versions)
-            const urls = new Set<string>();
-            const dl: unknown =
-                dist.aspects?.["dcat-distribution-strings"]?.downloadURL;
-            if (typeof dl === "string") urls.add(dl);
-            for (const v of dist.aspects?.version?.versions ?? []) {
-                if (typeof v?.internalDataFileUrl === "string")
-                    urls.add(v.internalDataFileUrl);
-            }
             const filesDeleted: string[] = [];
-            if (!opts.keepFiles) {
-                for (const url of urls) {
-                    if (!url.startsWith("magda://storage-api/")) continue;
-                    const resolved = resolveDownloadUrl(url, opts.bucket);
-                    if (resolved.kind !== "storage") continue;
-                    try {
-                        await client.request("DELETE", resolved.path);
-                        filesDeleted.push(url);
-                    } catch {
-                        note(`Warning: could not delete stored object ${url}.`);
-                    }
+            for (const url of storedUrls) {
+                const resolved = resolveDownloadUrl(url, bucket);
+                if (resolved.kind !== "storage") continue;
+                try {
+                    await client.request("DELETE", resolved.path);
+                    filesDeleted.push(url);
+                } catch {
+                    note(`Warning: could not delete stored object ${url}.`);
                 }
             }
 
@@ -480,6 +506,10 @@ export function registerDistCommands(program: Command): void {
         .description("Download a distribution's data file")
         .option("-o, --output <path>", "output file path, - for stdout")
         .option("--resume", "resume an interrupted download")
+        .option(
+            "--bucket <bucket>",
+            "storage bucket (default: MGD_BUCKET, the profile's, else the site's)"
+        )
         .action(async (distributionId: string, opts) => {
             const client = await clientFromProfile();
             const aspect = await client.json<any>(
@@ -495,16 +525,21 @@ export function registerDistCommands(program: Command): void {
                     "no-download-url"
                 );
             }
-            const resolved = resolveDownloadUrl(url);
+            const bucket = url.startsWith("magda://storage-api/")
+                ? await client.datasetsBucket(opts.bucket)
+                : undefined;
+            const resolved = resolveDownloadUrl(url, bucket);
             const fetcher =
                 resolved.kind === "storage"
                     ? (rangeStart?: number) =>
-                          client.request("GET", resolved.path, {
-                              headers:
-                                  rangeStart !== undefined
-                                      ? { Range: `bytes=${rangeStart}-` }
-                                      : undefined
-                          })
+                          withBucketHint(client, bucket as string, () =>
+                              client.request("GET", resolved.path, {
+                                  headers:
+                                      rangeStart !== undefined
+                                          ? { Range: `bytes=${rangeStart}-` }
+                                          : undefined
+                              })
+                          )
                     : async (rangeStart?: number) => {
                           const res = await fetch(resolved.url, {
                               headers:

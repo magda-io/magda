@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { UsageError } from "./errors.js";
+import { siteRootUrl } from "./datasetsBucket.js";
 
 export interface CachedAgentSkillSource {
     key: string;
@@ -15,6 +16,11 @@ export interface Profile {
     baseUrl: string;
     apiKeyId?: string;
     apiKey?: string;
+    /**
+     * Storage bucket for dataset files, when the site's own
+     * `defaultDatasetBucket` shouldn't be used (#3706).
+     */
+    bucket?: string;
     /** Last online-verified Agent Skill source identity for offline activation. */
     agentSkillSource?: CachedAgentSkillSource;
 }
@@ -77,11 +83,22 @@ export function resolveProfile(
             ? {
                   baseUrl: env.MGD_BASE_URL || fromFile?.baseUrl || "",
                   apiKeyId: env.MGD_API_KEY_ID || fromFile?.apiKeyId,
-                  apiKey: env.MGD_API_KEY || fromFile?.apiKey
+                  apiKey: env.MGD_API_KEY || fromFile?.apiKey,
+                  // A stored bucket belongs to the stored site, not to another
+                  // one named by MGD_BASE_URL.
+                  bucket:
+                      env.MGD_BUCKET ||
+                      (!env.MGD_BASE_URL ||
+                      (fromFile &&
+                          siteRootUrl(env.MGD_BASE_URL) ===
+                              siteRootUrl(fromFile.baseUrl))
+                          ? fromFile?.bucket
+                          : undefined)
               }
             : undefined;
     if (overridden && !overridden.apiKeyId) delete overridden.apiKeyId;
     if (overridden && !overridden.apiKey) delete overridden.apiKey;
+    if (overridden && !overridden.bucket) delete overridden.bucket;
     return {
         name: env.MGD_BASE_URL && !fromFile ? "env" : name,
         profile: overridden

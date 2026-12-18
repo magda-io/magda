@@ -27,7 +27,7 @@ resources:
 # </ul>
 autoCreateSecrets: true
 
-# -- Create `defaultBuckets` on startup.
+# -- Create `defaultBuckets` on startup. Installation fails if a bucket to create has a blank name.
 autoCreateBuckets: true
 
 # -- Default buckets to create on startup.

@@ -441,6 +441,7 @@ subcommand **except `list`** takes a required positional `<name>`.
 ```sh
 mgd profile create prod --url https://prod.example.com   # create a new profile
 mgd profile update prod --key-id <id> --key <key>        # patch only the given fields
+mgd profile update prod --bucket my-bucket               # store a storage bucket ("" clears it)
 mgd profile list                                         # list profiles
 mgd profile use prod                                     # switch the active profile
 mgd profile remove prod                                  # delete a profile
@@ -448,8 +449,10 @@ mgd auth status                                          # who am I, where
 ```
 
 - **`profile update <name>`** changes **only** the fields you pass
-  (`--url` / `--key-id` / `--key`); it does **not** prompt, errors if you pass no
-  field, and errors if the profile doesn't exist. Handy for rotating a key.
+  (`--url` / `--key-id` / `--key` / `--bucket`); it does **not** prompt, errors if
+  you pass no field, and errors if the profile doesn't exist. Handy for rotating a
+  key. Moving a profile to another site with `--url` drops its stored bucket
+  unless you pass `--bucket` too.
 - **`profile remove <name>`** deletes the profile; if it was the active one, the
   active profile resets to `default`.
 - **`mgd auth login`** is a **deprecated** alias of `profile create` (it keeps
@@ -484,6 +487,7 @@ ephemeral containers. When all three of `MGD_BASE_URL`, `MGD_API_KEY_ID` and
 | `MGD_API_KEY_ID`           | API key ID                                                                                                                                                           |
 | `MGD_API_KEY`              | API key value                                                                                                                                                        |
 | `MGD_PROFILE`              | Select a stored profile by name                                                                                                                                      |
+| `MGD_BUCKET`               | Storage bucket for dataset files                                                                                                                                     |
 | `MGD_AGENT_SKILL_LOCK_DIR` | Agent Skill lock folder, an absolute path (default `~/.local/state/mgd/locks` in the account's home); use the same value in every process that shares a skill folder |
 | `NO_COLOR`                 | Disable ANSI colour (also via `--no-color`)                                                                                                                          |
 
@@ -493,6 +497,48 @@ export MGD_API_KEY_ID="…"
 export MGD_API_KEY="…"
 mgd auth status
 ```
+
+### Storage bucket
+
+Dataset files live in the site's storage bucket, which varies between sites
+(`magda-datasets` is only magda's default). Records refer to a file as
+`magda://storage-api/<datasetId>/<distId>/<file>`, without the bucket, so
+`dataset add-file`, `dist download`, `dist replace-file` and `dist remove` need
+to know it. They pick it in this order:
+
+1. **`--bucket <bucket>`**;
+2. **`MGD_BUCKET`** (environment);
+3. the profile's **`bucket`** (`mgd profile create|update --bucket`);
+4. the site's own `defaultDatasetBucket`, which mgd asks the storage API for
+   (`GET /v0/storage/config`, once per command, never saved). Only a storage
+   API too old to have that endpoint (it answers 404) makes mgd ask
+   `<site>/server-config.js` instead;
+5. `magda-datasets`, when an older site doesn't say either: it has no
+   `server-config.js` (404), or one that doesn't name the bucket.
+
+If the storage API can't be reached within 10 seconds (retries included),
+answers with an error, or answers with a configuration that doesn't name the
+bucket, mgd reports that rather than guessing. So does an older site whose
+`server-config.js` can't be read or isn't a magda site configuration. Pass
+`--bucket` or set `MGD_BUCKET` to skip the lookup.
+`dist remove` finds the bucket before it changes anything, so such an error
+leaves the distribution in place (`--keep-files` removes it without touching
+its stored files). A profile's stored bucket is used only for the profile's own
+site: not when `MGD_BASE_URL` points mgd at another site.
+
+**Bucket overrides are for supplying or correcting the site's dataset bucket,
+not for storing individual distributions elsewhere.** The web client, and mgd
+without the same override, look for a distribution's file in the site's
+bucket, so a file stored in another bucket can't be downloaded from the web
+UI. `dataset add-file` and `dist replace-file` warn when the bucket they're
+about to use isn't the one the site reports. To store a file in another bucket
+on purpose, use `mgd file upload`; `file upload` and `file download` always
+take the bucket explicitly.
+
+When the storage API refuses a request to a bucket the site doesn't use (for
+example `400 … Valid and authorized credentials required` for a bucket that
+doesn't exist), the error's hint names the bucket the site keeps dataset files
+in.
 
 ## Output modes, scripting and exit codes
 
@@ -567,7 +613,7 @@ Distribution records carry metadata under aspects such as
 ```sh
 mgd dist download magda-dist-<uuid> -o data.csv         # to a file
 mgd dist download magda-dist-<uuid> -o - | head         # stream to stdout
-mgd file download magda-datasets/<datasetId>/<distId>/<fileName> -o data.csv   # by bucket/key
+mgd file download <bucket>/<datasetId>/<distId>/<fileName> -o data.csv   # by bucket/key
 ```
 
 `mgd dist download` resolves the distribution's `downloadURL`: MAGDA-hosted
@@ -714,7 +760,7 @@ attach custom aspect data at create/update time.
 ## Uploading files directly to storage
 
 ```sh
-mgd file upload ./big.tif --bucket magda-datasets --key path/to/big.tif --record-id magda-ds-<uuid>
+mgd file upload ./big.tif --bucket <bucket> --key path/to/big.tif --record-id magda-ds-<uuid>
 ```
 
 Files **at or above 16 MB** automatically use resumable **multipart** upload (one

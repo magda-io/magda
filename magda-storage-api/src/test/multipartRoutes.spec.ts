@@ -71,6 +71,7 @@ describe("Multipart routes", () => {
                 uploadLimit: "100mb",
                 autoCreateBuckets: false,
                 defaultBuckets: [],
+                defaultDatasetBucket: "magda-datasets",
                 recommendedPartSize: "16mb",
                 maxPartSize: "64mb",
                 multipartUploadExpiry: "24h",

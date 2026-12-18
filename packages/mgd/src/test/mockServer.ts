@@ -75,8 +75,11 @@ export async function startMockServer(routes: MockRoute[]) {
         url: `http://127.0.0.1:${port}`,
         requests,
         close: () =>
-            new Promise<void>((resolve, reject) =>
-                server.close((e) => (e ? reject(e) : resolve()))
-            )
+            new Promise<void>((resolve, reject) => {
+                server.close((e) => (e ? reject(e) : resolve()));
+                // Node 22 keeps a connection the client gave up on open until
+                // the handler answers and keep-alive expires: drop it now.
+                server.closeAllConnections();
+            })
     };
 }
