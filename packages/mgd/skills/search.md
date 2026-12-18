@@ -50,7 +50,8 @@ mgd dataset distributions ds-abc --jsonl \
 ```
 
 Large files: downloads resume with `--resume`; uploads switch to multipart
-automatically at 16 MB — no flags needed.
+automatically at the site's recommended part size (16 MB by default), or sooner
+when the site's single-request limit is lower — no flags needed.
 
 **Downloading.** A distribution's `downloadURL` is often an internal address
 (`magda://storage-api/...`), not a fetchable URL. Always download with
