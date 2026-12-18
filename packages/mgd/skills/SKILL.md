@@ -128,6 +128,17 @@ asking, quick vs guided path, confirm-then-write) for any create/edit conversati
 - `semantic-search-unavailable` → use keyword search only (see `search.md`).
 - Network errors mention the base URL — verify `mgd auth status` and the site
   URL before concluding the service is down.
+- An error whose hint says mgd asks which bucket holds dataset files ("Pass
+  --bucket or set MGD_BUCKET…") → mgd couldn't find out which bucket the site
+  keeps dataset files in. Report it; **don't guess a bucket**. Pass
+  `--bucket` (or set `MGD_BUCKET`) only with a bucket name the user or the
+  site's administrator gives you, and never to put one distribution in a
+  different bucket: the web client couldn't download it.
+- `file-too-large`, or "storage settings rule out uploads in parts" → the site's
+  upload limits don't allow this file. Report the limit and the setting the
+  error names (e.g. `storage-api.maxPartSize`, `storage-api.uploadLimit`) for
+  the site's administrator. Don't work around it with `--single-shot`, a
+  guessed `--part-size`, or by splitting the file.
 - An Agent Skill write error with `outcome: "unknown"` is **not** a confirmed
   rejection; do not blindly retry. Once connectivity returns, inspect the
   exact type/ID/checksum as instructed by `agent-skills.md`.
