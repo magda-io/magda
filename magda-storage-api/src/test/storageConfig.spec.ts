@@ -47,7 +47,7 @@ describe("GET /v0/storage/config", () => {
         return app;
     }
 
-    it("tells anyone the dataset bucket, the default buckets, the size limits and the upload expiries", async () => {
+    it("tells anyone the dataset bucket, the default buckets, the size and part limits and the upload expiries", async () => {
         const res = await request(appWith(["site-datasets", "site-extra"])).get(
             "/v0/config"
         );
@@ -67,6 +67,8 @@ describe("GET /v0/storage/config", () => {
             recommendedPartSizeBytes: 16777216,
             maxPartSize: "64mb",
             maxPartSizeBytes: 67108864,
+            minPartSizeBytes: 5242880,
+            maxParts: 10000,
             multipartUploadExpiry: "24h",
             multipartUploadExpirySeconds: 86400,
             incompleteUploadExpiryDays: 7,

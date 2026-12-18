@@ -200,12 +200,7 @@ export class MagdaClient {
         }
         const shouldRetry =
             opts.retry ?? (method === "GET" || method === "HEAD");
-        // A write is retried only when the caller says it's safe to repeat
-        // (`retry: true`), e.g. re-sending a multipart upload part.
-        const maxAttempts =
-            shouldRetry && (!MUTATING.has(method) || opts.retry === true)
-                ? 3
-                : 1;
+        const maxAttempts = shouldRetry && !MUTATING.has(method) ? 3 : 1;
         const baseDelay = opts.retryDelayMs ?? 300;
 
         const deadline = opts.timeoutMs ? Date.now() + opts.timeoutMs : 0;

@@ -225,32 +225,4 @@ describe("MagdaClient", () => {
             await server.close();
         }
     });
-
-    it("retries a PUT that the caller marks as safe to repeat", async () => {
-        let calls = 0;
-        const server = await startMockServer([
-            {
-                method: "PUT",
-                path: "/v0/part",
-                handler: (_req, res) => {
-                    calls++;
-                    if (calls < 3) res.writeHead(503).end("busy");
-                    else
-                        res.writeHead(200, {
-                            "content-type": "application/json"
-                        }).end("{}");
-                }
-            }
-        ]);
-        try {
-            const client = new MagdaClient({ baseUrl: server.url });
-            await client.json("PUT", "/v0/part", {
-                retry: true,
-                retryDelayMs: 1
-            });
-            expect(calls).to.equal(3);
-        } finally {
-            await server.close();
-        }
-    });
 });

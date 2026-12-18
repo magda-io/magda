@@ -71,8 +71,76 @@ describe("multipartThreshold", () => {
 describe("choosePartSize", () => {
     const site = {
         recommendedPartSizeBytes: 16 * MiB,
-        maxPartSizeBytes: 64 * MiB
+        maxPartSizeBytes: 64 * MiB,
+        maxParts: 10000
     };
+
+    function chooseError(...args: Parameters<typeof choosePartSize>): any {
+        try {
+            choosePartSize(...args);
+        } catch (e) {
+            return e;
+        }
+        return undefined;
+    }
+
+    it("keeps an automatic part size within the site's maximum", () => {
+        expect(
+            choosePartSize(1024 * MiB, { ...site, maxPartSizeBytes: 8 * MiB })
+        ).to.equal(8 * MiB);
+    });
+
+    it("raises an automatic part size to the site's minimum", () => {
+        expect(
+            choosePartSize(100 * MiB, {
+                ...site,
+                recommendedPartSizeBytes: 1 * MiB
+            })
+        ).to.equal(5 * MiB);
+        expect(
+            choosePartSize(100 * MiB, {
+                ...site,
+                recommendedPartSizeBytes: 1 * MiB,
+                minPartSizeBytes: 6 * MiB
+            })
+        ).to.equal(6 * MiB);
+    });
+
+    it("refuses when the site's maximum part size is below its minimum", () => {
+        const err = chooseError(100 * MiB, {
+            ...site,
+            maxPartSizeBytes: 2 * MiB
+        });
+        expect(err).to.be.instanceOf(MgdApiError);
+        expect(err.code).to.equal("invalid-storage-config");
+        expect(err.hint).to.include("storage-api.maxPartSize");
+        // a file that fits in one part doesn't need the minimum
+        expect(
+            choosePartSize(1 * MiB, { ...site, maxPartSizeBytes: 2 * MiB })
+        ).to.equal(2 * MiB);
+    });
+
+    it("keeps to 1,500 parts on a site that doesn't report maxParts", () => {
+        // older storage APIs refuse a longer part list when completing
+        const legacy = { recommendedPartSizeBytes: 16 * MiB };
+        const size = 1501 * 16 * MiB;
+        const partSize = choosePartSize(size, legacy);
+        expect(Math.ceil(size / partSize)).to.be.at.most(1500);
+        expect(choosePartSize(1500 * 16 * MiB, legacy)).to.equal(16 * MiB);
+        expect(() => choosePartSize(size, legacy, 16 * MiB)).to.throw(
+            UsageError,
+            /1,500 parts/
+        );
+    });
+
+    it("follows the site's maxParts", () => {
+        const size = 4000 * 16 * MiB;
+        expect(choosePartSize(size, { ...site, maxParts: 5000 })).to.equal(
+            16 * MiB
+        );
+        const partSize = choosePartSize(size, { ...site, maxParts: 2000 });
+        expect(Math.ceil(size / partSize)).to.be.at.most(2000);
+    });
 
     it("uses the recommended part size when the file fits in 10,000 parts", () => {
         expect(choosePartSize(1024 * MiB, site)).to.equal(16 * MiB);
@@ -307,9 +375,19 @@ describe("uploadFile", () => {
         }
     });
 
-    /** A storage API that reports `config` and accepts a multipart upload. */
-    function multipartSite(config: Record<string, unknown>, failPart?: number) {
+    /**
+     * A storage API that reports `config` and accepts a multipart upload.
+     * The first attempt at part `failPart` gets `failWith` (default: a 503).
+     */
+    function multipartSite(
+        config: Record<string, unknown>,
+        failPart?: number,
+        failWith: (res: any, partNumber: number) => void = (res) =>
+            res.writeHead(503).end("busy"),
+        initiate: Record<string, unknown> = {}
+    ) {
         const attempts: number[] = [];
+        const partSizes: number[] = [];
         let failed = false;
         const routes = [
             {
@@ -324,7 +402,8 @@ describe("uploadFile", () => {
                     uploadId: "tok",
                     recommendedPartSizeBytes: 1024,
                     maxPartSizeBytes: 4096,
-                    minPartSize: 1
+                    minPartSize: 1,
+                    ...initiate
                 }
             },
             {
@@ -337,9 +416,10 @@ describe("uploadFile", () => {
                         )
                     );
                     attempts.push(partNumber);
+                    partSizes.push(recorded.body.length);
                     if (partNumber === failPart && !failed) {
                         failed = true;
-                        res.writeHead(503).end("busy");
+                        failWith(res, partNumber);
                         return;
                     }
                     res.writeHead(200, {
@@ -353,8 +433,180 @@ describe("uploadFile", () => {
             { method: "DELETE", path: /multipart\/abort/, body: {} },
             { method: "POST", path: /^\/v0\/storage\/upload\//, body: {} }
         ];
-        return { routes, attempts };
+        return { routes, attempts, partSizes };
     }
+
+    /** `uploadFile`'s error, or undefined if it succeeded. */
+    async function uploadError(
+        routes: any[],
+        opts: Partial<Parameters<typeof uploadFile>[1]> & { size: number }
+    ): Promise<{ err: any; requests: string[] }> {
+        const local = path.join(tmp, "big.bin");
+        await fs.writeFile(local, Buffer.alloc(opts.size, 1));
+        const server = await startMockServer(routes);
+        try {
+            const client = new MagdaClient({ baseUrl: server.url });
+            const err = await uploadFile(client, {
+                localPath: local,
+                bucket: "b",
+                key: "k/big.bin",
+                retryDelayMs: 1,
+                ...opts
+            }).then(
+                () => undefined,
+                (e) => e
+            );
+            return {
+                err,
+                requests: server.requests.map(
+                    (r) => `${r.method} ${r.url.split("?")[0].split("/b/")[0]}`
+                )
+            };
+        } finally {
+            await server.close();
+        }
+    }
+
+    it("retries a part whose response is cut off", async () => {
+        const { routes, attempts } = multipartSite(
+            { maxParts: 10000 },
+            2,
+            (res) => {
+                res.writeHead(200, {
+                    "content-type": "application/json",
+                    "content-length": "100"
+                });
+                // headers and the start of the body arrive, then the
+                // connection drops while mgd reads the rest
+                res.write('{"partNumber":');
+                setTimeout(() => res.socket.destroy(), 50);
+            }
+        );
+        const { err } = await uploadError(routes, {
+            size: 3000,
+            forceMultipart: true
+        });
+        expect(err).to.equal(undefined);
+        expect(attempts).to.deep.equal([1, 2, 2, 3]);
+    });
+
+    it("retries a part whose response has no etag", async () => {
+        const { routes, attempts } = multipartSite(
+            { maxParts: 10000 },
+            2,
+            (res, partNumber) =>
+                res
+                    .writeHead(200, { "content-type": "application/json" })
+                    .end(JSON.stringify({ partNumber }))
+        );
+        const { err } = await uploadError(routes, {
+            size: 3000,
+            forceMultipart: true
+        });
+        expect(err).to.equal(undefined);
+        expect(attempts).to.deep.equal([1, 2, 2, 3]);
+    });
+
+    it("doesn't retry a part the site refuses", async () => {
+        const { routes, attempts } = multipartSite(
+            { maxParts: 10000 },
+            2,
+            (res) =>
+                res
+                    .writeHead(413, { "content-type": "application/json" })
+                    .end(JSON.stringify({ message: "too large" }))
+        );
+        const { err, requests } = await uploadError(routes, {
+            size: 3000,
+            forceMultipart: true
+        });
+        expect(err).to.be.instanceOf(MgdApiError);
+        expect(err.status).to.equal(413);
+        expect(attempts).to.deep.equal([1, 2]);
+        expect(requests.at(-1)).to.match(/^DELETE .*abort/);
+    });
+
+    it("gives up on a part after three attempts", async () => {
+        const { routes, attempts } = multipartSite({ maxParts: 10000 });
+        const part = routes.find((r: any) => r.method === "PUT")!;
+        part.handler = (_req: any, res: any, recorded: any) => {
+            attempts.push(
+                Number(
+                    new URL(recorded.url, "http://x").searchParams.get(
+                        "partNumber"
+                    )
+                )
+            );
+            res.writeHead(503).end("busy");
+        };
+        const { err, requests } = await uploadError(routes, {
+            size: 3000,
+            forceMultipart: true
+        });
+        expect(err).to.be.instanceOf(MgdApiError);
+        expect(err.status).to.equal(503);
+        expect(attempts).to.deep.equal([1, 1, 1]);
+        expect(requests.at(-1)).to.match(/^DELETE .*abort/);
+    });
+
+    it("doesn't retry completing the upload", async () => {
+        const { routes } = multipartSite({ maxParts: 10000 });
+        const complete = routes.find((r: any) =>
+            /complete/.test(String(r.path))
+        )!;
+        Object.assign(complete, { status: 503, body: { message: "busy" } });
+        const { err, requests } = await uploadError(routes, {
+            size: 3000,
+            forceMultipart: true
+        });
+        expect(err).to.be.instanceOf(MgdApiError);
+        expect(requests.filter((r) => /complete/.test(r))).to.have.length(1);
+    });
+
+    it("keeps parts within the limits the upload session reports", async () => {
+        const { routes, partSizes } = multipartSite(
+            { recommendedPartSizeBytes: 8192, maxParts: 10000 },
+            undefined,
+            undefined,
+            { recommendedPartSizeBytes: 8192, maxPartSizeBytes: 1000 }
+        );
+        const { err } = await uploadError(routes, {
+            size: 3000,
+            forceMultipart: true
+        });
+        expect(err).to.equal(undefined);
+        expect(Math.max(...partSizes)).to.be.at.most(1000);
+    });
+
+    it("refuses --single-shot for a file over the site's single-request limit", async () => {
+        const { routes } = multipartSite({
+            uploadLimitBytes: 65 * 1024 + 100
+        });
+        const { err, requests } = await uploadError(routes, {
+            size: 3000,
+            singleShot: true
+        });
+        expect(err).to.be.instanceOf(MgdApiError);
+        expect(err.code).to.equal("file-too-large");
+        expect(err.hint).to.match(/--single-shot/);
+        expect(requests).to.deep.equal(["GET /v0/storage/config"]);
+    });
+
+    it("refuses to fall back to a single request the site's limit rules out", async () => {
+        const { routes } = multipartSite({
+            uploadLimitBytes: 65 * 1024 + 100
+        });
+        const init = routes.find((r: any) => /initiate/.test(String(r.path)))!;
+        Object.assign(init, { status: 404, body: { message: "no route" } });
+        const { err, requests } = await uploadError(routes, {
+            size: 3000,
+            forceMultipart: true
+        });
+        expect(err).to.be.instanceOf(MgdApiError);
+        expect(err.code).to.equal("file-too-large");
+        expect(requests.some((r) => r.startsWith("POST /v0/storage/upload"))).to
+            .be.false;
+    });
 
     it("uses multipart for a file over the site's single-request limit", async () => {
         const local = path.join(tmp, "mid.bin");

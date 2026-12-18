@@ -21,6 +21,10 @@ export interface StorageConfig {
     uploadLimitBytes?: number;
     recommendedPartSizeBytes?: number;
     maxPartSizeBytes?: number;
+    /** Smallest part, except the last, of a multipart upload. */
+    minPartSizeBytes?: number;
+    /** Most parts of a multipart upload; older storage APIs don't say. */
+    maxParts?: number;
 }
 
 function positiveInteger(value: unknown): number | undefined {
@@ -85,7 +89,9 @@ export function parseStorageConfig(body: unknown): StorageConfig | undefined {
     for (const key of [
         "uploadLimitBytes",
         "recommendedPartSizeBytes",
-        "maxPartSizeBytes"
+        "maxPartSizeBytes",
+        "minPartSizeBytes",
+        "maxParts"
     ] as const) {
         const value = positiveInteger(config[key]);
         if (value !== undefined) sizes[key] = value;

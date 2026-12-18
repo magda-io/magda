@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { setTimeout as sleep } from "node:timers/promises";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { openAsBlob } from "node:fs";
@@ -120,6 +121,14 @@ export const SINGLE_SHOT_MAX = 16 * 1024 * 1024;
 
 /** The most parts a multipart upload can have. */
 export const MAX_PARTS = 10_000;
+/**
+ * The most parts mgd uses on a site that doesn't report `maxParts`. Older
+ * storage APIs refuse a "complete" request over 100 KB, which a list of about
+ * 1,650 parts reaches; 1,500 parts with 32-character etags is about 92 KB.
+ */
+export const LEGACY_MAX_PARTS = 1_500;
+/** Attempts at each part before the upload is abandoned. */
+const PART_ATTEMPTS = 3;
 /** The smallest part (except the last) a multipart upload accepts. */
 export const MIN_PART_SIZE = 5 * 1024 * 1024;
 const MiB = 1024 * 1024;
@@ -132,6 +141,7 @@ export interface UploadLimits {
     recommendedPartSizeBytes?: number;
     maxPartSizeBytes?: number;
     minPartSizeBytes?: number;
+    maxParts?: number;
 }
 
 const BYTE_UNITS: Record<string, number> = {
@@ -178,8 +188,9 @@ export function multipartThreshold(limits: UploadLimits): number {
 /**
  * The part size for a multipart upload of `fileSize` bytes: `requested`
  * (`--part-size`) if the site's limits allow it, else the site's recommended
- * size, raised (to whole MiB) when the file would need more than 10,000
- * parts. Throws before anything is uploaded when no part size can work.
+ * size, raised (to whole MiB) when the file would need more parts than the
+ * site allows, and kept between the site's minimum and maximum part size.
+ * Throws before anything is uploaded when no part size can work.
  */
 export function choosePartSize(
     fileSize: number,
@@ -188,7 +199,8 @@ export function choosePartSize(
 ): number {
     const min = limits.minPartSizeBytes ?? MIN_PART_SIZE;
     const max = limits.maxPartSizeBytes;
-    const needed = Math.ceil(fileSize / MAX_PARTS);
+    const maxParts = limits.maxParts ?? LEGACY_MAX_PARTS;
+    const needed = Math.ceil(fileSize / maxParts);
     if (requested !== undefined) {
         if (!Number.isSafeInteger(requested) || requested <= 0)
             throw new UsageError(
@@ -204,25 +216,58 @@ export function choosePartSize(
             );
         if (requested < needed)
             throw new UsageError(
-                `--part-size ${requested} would need more than 10,000 parts for this ${fileSize}-byte file; use at least ${needed}.`
+                `--part-size ${requested} would need more than ${maxParts.toLocaleString(
+                    "en-US"
+                )} parts for this ${fileSize}-byte file; use at least ${needed}.`
             );
         return requested;
     }
-    const recommended = limits.recommendedPartSizeBytes ?? SINGLE_SHOT_MAX;
-    if (needed <= recommended) return recommended;
     if (max !== undefined && needed > max) {
         throw new MgdApiError(
             `The file is too large for this site: ${fileSize} bytes needs parts of at least ${needed} bytes, ` +
                 `but the largest part the site accepts is ${max} bytes (at most ${
-                    max * MAX_PARTS
+                    max * maxParts
                 } bytes per file).`,
             413,
             "file-too-large",
             "Ask the site's administrator to raise storage-api.maxPartSize."
         );
     }
-    const rounded = Math.ceil(needed / MiB) * MiB;
-    return max !== undefined ? Math.min(rounded, max) : rounded;
+    const recommended = limits.recommendedPartSizeBytes ?? SINGLE_SHOT_MAX;
+    let size =
+        needed <= recommended ? recommended : Math.ceil(needed / MiB) * MiB;
+    size = Math.max(size, min);
+    if (max !== undefined) size = Math.min(size, max);
+    if (size < min && size < fileSize) {
+        throw new MgdApiError(
+            `This site's storage settings rule out uploads in parts: its largest part (${max} bytes) ` +
+                `is smaller than the smallest part it accepts (${min} bytes).`,
+            0,
+            "invalid-storage-config",
+            "Ask the site's administrator to fix storage-api.maxPartSize."
+        );
+    }
+    return size;
+}
+
+/**
+ * Refuse, before uploading, a single-request upload of a file larger than
+ * the site accepts in one request. Unknown limits are left to the server.
+ */
+function checkSingleRequest(
+    size: number,
+    limits: UploadLimits,
+    hint: string
+): void {
+    if (!limits.uploadLimitBytes) return;
+    const max = limits.uploadLimitBytes - FORM_OVERHEAD_BYTES;
+    if (size <= max) return;
+    throw new MgdApiError(
+        `The file (${size} bytes) is larger than this site accepts in one request (about ${max} bytes).`,
+        413,
+        "file-too-large",
+        hint
+    );
 }
 
 /** The site's upload limits, if its storage API reports them. */
@@ -232,7 +277,9 @@ async function siteUploadLimits(client: MagdaClient): Promise<UploadLimits> {
         return {
             uploadLimitBytes: config?.uploadLimitBytes,
             recommendedPartSizeBytes: config?.recommendedPartSizeBytes,
-            maxPartSizeBytes: config?.maxPartSizeBytes
+            maxPartSizeBytes: config?.maxPartSizeBytes,
+            minPartSizeBytes: config?.minPartSizeBytes,
+            maxParts: config?.maxParts
         };
     } catch {
         // The upload itself will report a storage API that can't be reached.
@@ -250,9 +297,11 @@ function sessionLimits(init: any): UploadLimits {
     const recommended = positive(init?.recommendedPartSizeBytes);
     const max = positive(init?.maxPartSizeBytes);
     const min = positive(init?.minPartSize);
+    const maxParts = positive(init?.maxParts);
     if (recommended) limits.recommendedPartSizeBytes = recommended;
     if (max) limits.maxPartSizeBytes = max;
     if (min) limits.minPartSizeBytes = min;
+    if (maxParts) limits.maxParts = maxParts;
     return limits;
 }
 
@@ -312,6 +361,11 @@ export async function uploadFile(
         // the upload out; the session's own limits are checked again below.
         choosePartSize(size, siteLimits, opts.partSize);
     } else {
+        checkSingleRequest(
+            size,
+            siteLimits,
+            "Leave out --single-shot to upload it in parts."
+        );
         await singleShotUpload(client, opts, size);
         return { bucket: opts.bucket, key: opts.key, size, multipart: false };
     }
@@ -331,7 +385,12 @@ export async function uploadFile(
         );
     } catch (e) {
         if (e instanceof MgdApiError && e.status === 404) {
-            if (size >= SINGLE_SHOT_MAX) {
+            checkSingleRequest(
+                size,
+                siteLimits,
+                "This site's storage API doesn't take uploads in parts. Ask the site's administrator to raise storage-api.uploadLimit."
+            );
+            if (!siteLimits.uploadLimitBytes && size >= SINGLE_SHOT_MAX) {
                 note(
                     "Server lacks multipart upload support; attempting single-shot upload of a large file — this may exceed the server's body-size limit."
                 );
@@ -363,19 +422,15 @@ export async function uploadFile(
             if (length > 0) {
                 await handle.read(buffer, 0, length, part.start);
             }
-            const res = await client.json<any>(
-                "PUT",
-                multipartPart(opts.bucket, opts.key),
-                {
-                    query: { uploadId, partNumber: part.partNumber },
-                    headers: { "content-type": "application/octet-stream" },
-                    body: new Uint8Array(buffer),
-                    // re-sending a part replaces it, so it's safe to retry
-                    retry: true,
-                    retryDelayMs: opts.retryDelayMs
-                }
+            etags.push(
+                await uploadPart(
+                    client,
+                    opts,
+                    uploadId,
+                    part.partNumber,
+                    new Uint8Array(buffer)
+                )
             );
-            etags.push({ partNumber: res.partNumber, etag: res.etag });
             opts.onProgress?.(part.end, size);
         }
         await client.json("POST", multipartComplete(opts.bucket, opts.key), {
@@ -398,6 +453,53 @@ export async function uploadFile(
         await handle.close();
     }
     return { bucket: opts.bucket, key: opts.key, size, multipart: true };
+}
+
+/**
+ * Upload one part, retrying the whole exchange (sending it, then reading and
+ * checking its etag) when it fails in a way a retry may fix: a network
+ * failure, a 5xx, or an answer that is cut off or has no etag. Re-sending a
+ * part replaces it, so this is safe; a 4xx isn't retried.
+ */
+async function uploadPart(
+    client: MagdaClient,
+    opts: UploadOptions,
+    uploadId: string,
+    partNumber: number,
+    body: Uint8Array
+): Promise<{ partNumber: number; etag: string }> {
+    const baseDelay = opts.retryDelayMs ?? 300;
+    for (let attempt = 1; ; attempt++) {
+        try {
+            const res = await client.json<any>(
+                "PUT",
+                multipartPart(opts.bucket, opts.key),
+                {
+                    query: { uploadId, partNumber },
+                    headers: { "content-type": "application/octet-stream" },
+                    body
+                }
+            );
+            if (typeof res?.etag !== "string" || !res.etag) {
+                throw new MgdApiError(
+                    `The storage API's answer for part ${partNumber} has no etag.`,
+                    200,
+                    "response-unreadable",
+                    undefined,
+                    "unknown"
+                );
+            }
+            return { partNumber, etag: res.etag };
+        } catch (e) {
+            const retryable =
+                e instanceof MgdApiError &&
+                (e.status === 0 ||
+                    e.status >= 500 ||
+                    e.code === "response-unreadable");
+            if (!retryable || attempt >= PART_ATTEMPTS) throw e;
+            await sleep(baseDelay * 2 ** (attempt - 1));
+        }
+    }
 }
 
 async function singleShotUpload(

@@ -168,6 +168,89 @@ describe("Multipart routes", () => {
             .expect(400);
     });
 
+    it("reports the most parts an upload can have when it starts one", async () => {
+        const initRes = await request(app)
+            .post(`/v0/multipart/initiate/${bucketName}/ds/dist/keyD.bin`)
+            .set("X-Magda-Session", session())
+            .set("Content-Type", "application/octet-stream")
+            .expect(200);
+        expect(initRes.body.maxParts).to.equal(10000);
+    });
+
+    describe("completing an upload", () => {
+        const key = "ds/dist/manifest.bin";
+        let uploadId: string;
+        const etag = (n: number) =>
+            crypto.createHash("md5").update(String(n)).digest("hex");
+        const parts = (count: number) =>
+            Array.from({ length: count }, (_, i) => ({
+                partNumber: i + 1,
+                etag: etag(i + 1)
+            }));
+        const complete = (body: unknown) =>
+            request(app)
+                .post(`/v0/multipart/complete/${bucketName}/${key}`)
+                .query({ uploadId })
+                .set("Content-Type", "application/json")
+                .send(body as object);
+
+        beforeEach(async () => {
+            const initRes = await request(app)
+                .post(`/v0/multipart/initiate/${bucketName}/${key}`)
+                .set("X-Magda-Session", session())
+                .set("Content-Type", "application/octet-stream")
+                .expect(200);
+            uploadId = initRes.body.uploadId;
+        });
+
+        it("reads a 10,000-part list", async () => {
+            // the parts were never uploaded, so the object store refuses
+            // them: the request got past the size limit and the checks
+            const res = await complete({ parts: parts(10000) });
+            expect(res.status).to.equal(400);
+            expect(res.body.message).to.match(
+                /^Failed to complete multipart upload/
+            );
+        });
+
+        it("refuses more than 10,000 parts", async () => {
+            const res = await complete({ parts: parts(10001) });
+            expect(res.status).to.equal(400);
+            expect(res.body.message).to.match(/at most 10000 parts/);
+        });
+
+        it("refuses part numbers outside 1 to 10,000", async () => {
+            for (const partNumber of [0, 10001, 1.5]) {
+                const res = await complete({
+                    parts: [{ partNumber, etag: etag(1) }]
+                });
+                expect(res.status, String(partNumber)).to.equal(400);
+                expect(res.body.message).to.match(/partNumber/);
+            }
+        });
+
+        it("refuses an empty or overlong etag", async () => {
+            for (const bad of ["", "a".repeat(129)]) {
+                const res = await complete({
+                    parts: [{ partNumber: 1, etag: bad }]
+                });
+                expect(res.status).to.equal(400);
+                expect(res.body.message).to.match(/etag/);
+            }
+        });
+
+        it("refuses a part listed twice", async () => {
+            const res = await complete({
+                parts: [
+                    { partNumber: 1, etag: etag(1) },
+                    { partNumber: 1, etag: etag(2) }
+                ]
+            });
+            expect(res.status).to.equal(400);
+            expect(res.body.message).to.match(/more than once/);
+        });
+    });
+
     it("aborts an upload", async () => {
         const key = "ds/dist/abort-me.bin";
         const initRes = await request(app)

@@ -769,14 +769,22 @@ limits from the storage API (`GET /v0/storage/config`) before it starts:
 
 - files from the site's recommended part size (16 MB by default), or too large
   for its single-request `uploadLimit`, go in parts;
-- parts are the site's recommended size, or bigger when the file would
-  otherwise need more than 10,000 parts. A file too large even at the site's
-  maximum part size is refused before anything is uploaded, naming the setting
-  to raise (`storage-api.maxPartSize`);
-- `--part-size <size>` (bytes, or e.g. `32mb`) is checked against the site's
-  maximum, the 5 MB minimum and the 10,000-part limit before the upload starts;
-- a part that fails with a network error or a server error is sent again (up to
-  3 attempts) before the upload is given up and its parts discarded.
+- parts are the site's recommended size, kept between its minimum (5 MB) and
+  maximum part size, or bigger when the file would otherwise need more parts
+  than the site allows (`maxParts`, 10,000). A site whose storage API doesn't
+  report `maxParts` is older and can't complete an upload of more than about
+  1,600 parts, so mgd keeps to 1,500 there. A file too large even at the
+  site's maximum part size is refused before anything is uploaded, naming the
+  setting to raise (`storage-api.maxPartSize`);
+- `--part-size <size>` (bytes, or e.g. `32mb`) is checked against the same
+  limits before the upload starts;
+- a part that fails with a network error or a server error, or whose answer is
+  cut off or has no etag, is sent again (up to 3 attempts) before the upload is
+  given up and its parts discarded. Starting and completing the upload aren't
+  retried;
+- `--single-shot`, and the single request mgd falls back to when the storage
+  API doesn't take uploads in parts, are refused before uploading when the
+  file is larger than the site's `uploadLimit`.
 
 Multipart needs a deployment that exposes the multipart storage endpoints
 (`/v0/storage/multipart/{initiate,part,complete,abort}`); older deployments fall
