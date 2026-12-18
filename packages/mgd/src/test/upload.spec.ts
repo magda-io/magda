@@ -490,6 +490,20 @@ describe("uploadFile", () => {
         expect(attempts).to.deep.equal([1, 2, 2, 3]);
     });
 
+    it("retries a part when the connection drops before the answer", async () => {
+        const { routes, attempts } = multipartSite(
+            { maxParts: 10000 },
+            2,
+            (res) => res.socket.destroy()
+        );
+        const { err } = await uploadError(routes, {
+            size: 3000,
+            forceMultipart: true
+        });
+        expect(err).to.equal(undefined);
+        expect(attempts).to.deep.equal([1, 2, 2, 3]);
+    });
+
     it("retries a part whose response has no etag", async () => {
         const { routes, attempts } = multipartSite(
             { maxParts: 10000 },
