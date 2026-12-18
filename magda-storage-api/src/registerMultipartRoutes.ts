@@ -11,6 +11,12 @@ import {
     UploadSession
 } from "./multipartToken.js";
 import type { ApiRouterOptions } from "./createApiRouter.js";
+import {
+    COMPLETE_BODY_LIMIT,
+    MAX_PARTS,
+    MIN_PART_SIZE,
+    invalidPartsReason
+} from "./multipartLimits.js";
 
 const bytes = require("bytes");
 
@@ -35,7 +41,6 @@ export default function registerMultipartRoutes(
     const recommendedPartSizeBytes = bytes(
         options.recommendedPartSize
     ) as number;
-    const MIN_PART_SIZE = 5 * 1024 * 1024;
 
     function getUploadSessionOwnerId(uploadSession: UploadSession) {
         // tokens signed before v7.1.0 don't carry `ownerId`. Those uploads were initiated with the uploader as the owner.
@@ -119,7 +124,8 @@ export default function registerMultipartRoutes(
      *        "recommendedPartSizeBytes": 16777216,
      *        "maxPartSize": "64mb",
      *        "maxPartSizeBytes": 67108864,
-     *        "minPartSize": 5242880
+     *        "minPartSize": 5242880,
+     *        "maxParts": 10000
      *    }
      *
      * @apiErrorExample {text} 400
@@ -209,7 +215,8 @@ export default function registerMultipartRoutes(
                     recommendedPartSizeBytes,
                     maxPartSize: options.maxPartSize,
                     maxPartSizeBytes,
-                    minPartSize: MIN_PART_SIZE
+                    minPartSize: MIN_PART_SIZE,
+                    maxParts: MAX_PARTS
                 });
             } catch (e) {
                 if (e instanceof ServerError) {
@@ -283,7 +290,11 @@ export default function registerMultipartRoutes(
             try {
                 const uploadSession: UploadSession = res.locals.uploadSession;
                 const partNumber = parseInt(req.query.partNumber as string, 10);
-                if (isNaN(partNumber) || partNumber < 1 || partNumber > 10000) {
+                if (
+                    isNaN(partNumber) ||
+                    partNumber < 1 ||
+                    partNumber > MAX_PARTS
+                ) {
                     return res.status(400).send({
                         message:
                             "partNumber must be an integer between 1 and 10000."
@@ -403,9 +414,9 @@ export default function registerMultipartRoutes(
      * @apiParam (Request path) {string} bucket The bucket of the in-progress upload (must match the `uploadId`).
      * @apiParam (Request path) {string} path The object key of the in-progress upload (must match the `uploadId`).
      * @apiParam (Request query) {string} uploadId The signed upload session token returned by "initiate".
-     * @apiParam (Request body) {Object[]} parts The uploaded parts.
-     * @apiParam (Request body) {number} parts.partNumber The part number (1-10000).
-     * @apiParam (Request body) {string} parts.etag The etag returned when the part was uploaded.
+     * @apiParam (Request body) {Object[]} parts The uploaded parts: at most 10000 (`maxParts`), each listed once. The body may be up to 2 MB.
+     * @apiParam (Request body) {number} parts.partNumber The part number, a whole number from 1 to 10000.
+     * @apiParam (Request body) {string} parts.etag The etag returned when the part was uploaded (at most 128 characters).
      *
      * @apiParamExample {json} Request-Example:
      *     {
@@ -441,7 +452,7 @@ export default function registerMultipartRoutes(
     router.post(
         "/multipart/complete/:bucket/*",
         requireValidUploadToken(),
-        express.json(),
+        express.json({ limit: COMPLETE_BODY_LIMIT }),
         requireStorageObjectPermission(
             options.authDecisionClient,
             options.registryClient,
@@ -476,22 +487,9 @@ export default function registerMultipartRoutes(
                     });
                 }
                 const parts = req.body?.parts;
-                if (!Array.isArray(parts) || !parts.length) {
-                    return res.status(400).send({
-                        message:
-                            "Request body must include a non-empty `parts` array."
-                    });
-                }
-                for (const p of parts) {
-                    if (
-                        typeof p?.partNumber !== "number" ||
-                        typeof p?.etag !== "string"
-                    ) {
-                        return res.status(400).send({
-                            message:
-                                "Each part must have a numeric partNumber and a string etag."
-                        });
-                    }
+                const invalid = invalidPartsReason(parts);
+                if (invalid) {
+                    return res.status(400).send({ message: invalid });
                 }
                 const encodeBucketname = encodeURIComponent(
                     uploadSession.bucket

@@ -763,8 +763,35 @@ attach custom aspect data at create/update time.
 mgd file upload ./big.tif --bucket <bucket> --key path/to/big.tif --record-id magda-ds-<uuid>
 ```
 
-Files **at or above 16 MB** automatically use resumable **multipart** upload (one
-bounded part at a time, constant memory); smaller files use a single request.
+Large files automatically use **multipart** upload (one bounded part at a time,
+constant memory); smaller files use a single request. mgd reads the site's
+limits from the storage API (`GET /v0/storage/config`) before it starts:
+
+- files from the site's recommended part size (16 MB by default), or too large
+  for its single-request `uploadLimit`, go in parts;
+- parts are the site's recommended size, kept between its minimum (5 MB) and
+  maximum part size, or bigger when the file would otherwise need more parts
+  than the site allows (`maxParts`, 10,000). A site whose storage API doesn't
+  report `maxParts` is older and can't complete an upload of more than about
+  1,600 parts, so mgd keeps to 1,500 there. The response that starts the
+  upload decides: if it doesn't report `maxParts`, the upload keeps to 1,500
+  parts. Full 10,000-part support needs every storage API replica upgraded;
+  while replicas are part way through an upgrade, a large upload can still be
+  refused when it completes. A file too large even at the site's maximum part
+  size is refused before anything is uploaded, naming the setting to raise
+  (`storage-api.maxPartSize`);
+- `--part-size <size>` (bytes, or e.g. `32mb`) is checked against the same
+  limits before the upload starts. When the site's limits can't be read, only
+  the fixed ones (10,000 parts, 5 MB minimum) are checked then, and the
+  response that starts the upload decides the rest;
+- a part that fails with a network error or a server error, or whose answer is
+  cut off or has no etag, is sent again (up to 3 attempts) before the upload is
+  given up and its parts discarded. Starting and completing the upload aren't
+  retried;
+- `--single-shot`, and the single request mgd falls back to when the storage
+  API doesn't take uploads in parts, are refused before uploading when the
+  file is larger than the site's `uploadLimit`.
+
 Multipart needs a deployment that exposes the multipart storage endpoints
 (`/v0/storage/multipart/{initiate,part,complete,abort}`); older deployments fall
 back to single-shot upload automatically (`--single-shot` forces it). Pass

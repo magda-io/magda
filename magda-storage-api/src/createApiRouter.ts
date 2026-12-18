@@ -2,6 +2,7 @@ import express, { Request, Response } from "express";
 import { readFileSync } from "node:fs";
 import { require } from "@magda/esm-utils";
 import MagdaMinioClient from "./MagdaMinioClient.js";
+import { MAX_PARTS, MIN_PART_SIZE } from "./multipartLimits.js";
 const { fileParser } = require("express-multipart-file-parser");
 const bytes = require("bytes");
 import { getUserId } from "magda-typescript-common/src/authorization-api/authMiddleware.js";
@@ -131,7 +132,9 @@ export default function createApiRouter(options: ApiRouterOptions) {
      * created in other ways, and none is created when `autoCreateBuckets` is
      * off.
      *
-     * Sizes are given as configured and in bytes. `multipartUploadExpiry` is
+     * Sizes are given as configured and in bytes. A multipart upload has at
+     * most `maxParts` parts, each at most `maxPartSizeBytes` and, except the
+     * last, at least `minPartSizeBytes`. `multipartUploadExpiry` is
      * how long a multipart upload session (its `uploadId`) stays valid, as
      * configured and in seconds (null if it isn't a valid expiry).
      * `incompleteUploadExpiryDays` is when the bucket lifecycle rule removes
@@ -149,6 +152,8 @@ export default function createApiRouter(options: ApiRouterOptions) {
      *        "recommendedPartSizeBytes": 16777216,
      *        "maxPartSize": "64mb",
      *        "maxPartSizeBytes": 67108864,
+     *        "minPartSizeBytes": 5242880,
+     *        "maxParts": 10000,
      *        "multipartUploadExpiry": "24h",
      *        "multipartUploadExpirySeconds": 86400,
      *        "incompleteUploadExpiryDays": 7,
@@ -166,6 +171,8 @@ export default function createApiRouter(options: ApiRouterOptions) {
             recommendedPartSizeBytes: bytes(options.recommendedPartSize),
             maxPartSize: options.maxPartSize,
             maxPartSizeBytes: bytes(options.maxPartSize),
+            minPartSizeBytes: MIN_PART_SIZE,
+            maxParts: MAX_PARTS,
             multipartUploadExpiry: options.multipartUploadExpiry,
             multipartUploadExpirySeconds: uploadTokenLifetimeSeconds(
                 options.multipartUploadExpiry
