@@ -217,6 +217,74 @@ describe("MagdaClient.datasetsBucket", () => {
         }
     });
 
+    /** The error `datasetsBucket()` rejects with on a site with these routes. */
+    async function bucketError(routes: MockRoute[]): Promise<any> {
+        const server = await startMockServer(routes);
+        try {
+            const client = new MagdaClient({ baseUrl: server.url });
+            return await client.datasetsBucket().then(
+                (bucket) => bucket,
+                (e) => e
+            );
+        } finally {
+            await server.close();
+        }
+    }
+
+    it("uses magda-datasets when an older site's server-config.js names no bucket", async () => {
+        const result = await bucketError([
+            {
+                method: "GET",
+                path: "/server-config.js",
+                headers: { "content-type": "application/javascript" },
+                body: 'window.magda_server_config = {"baseUrl":"/"};'
+            }
+        ]);
+        expect(result).to.equal("magda-datasets");
+    });
+
+    it("reports a failing server-config.js on an older site instead of guessing", async () => {
+        const err = await bucketError([
+            {
+                method: "GET",
+                path: "/server-config.js",
+                status: 503,
+                body: { message: "unavailable" }
+            }
+        ]);
+        expect(err).to.be.instanceOf(MgdApiError);
+        expect(err.status).to.equal(503);
+        expect(err.hint).to.match(/--bucket/);
+        expect(err.hint).to.match(/MGD_BUCKET/);
+    });
+
+    it("reports an unreachable server-config.js on an older site", async () => {
+        const err = await bucketError([
+            {
+                method: "GET",
+                path: "/server-config.js",
+                handler: (req) => req.socket.destroy()
+            }
+        ]);
+        expect(err).to.be.instanceOf(MgdApiError);
+        expect(err.code).to.equal("network-error");
+        expect(err.hint).to.match(/--bucket/);
+    });
+
+    it("reports a server-config.js that isn't a site configuration", async () => {
+        const err = await bucketError([
+            {
+                method: "GET",
+                path: "/server-config.js",
+                headers: { "content-type": "text/html" },
+                body: "<html>sign in</html>"
+            }
+        ]);
+        expect(err).to.be.instanceOf(MgdApiError);
+        expect(err.code).to.equal("invalid-site-config");
+        expect(err.hint).to.match(/--bucket/);
+    });
+
     it("falls back to magda-datasets when the site doesn't say", async () => {
         const server = await startMockServer([]);
         try {

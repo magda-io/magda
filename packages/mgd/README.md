@@ -513,11 +513,14 @@ to know it. They pick it in this order:
    (`GET /v0/storage/config`, once per command, never saved). Only a storage
    API too old to have that endpoint (it answers 404) makes mgd ask
    `<site>/server-config.js` instead;
-5. `magda-datasets`, when an older site doesn't say either.
+5. `magda-datasets`, when an older site doesn't say either: it has no
+   `server-config.js` (404), or one that doesn't name the bucket.
 
-If the storage API can't be reached within 10 seconds, answers with an error,
-or answers with a configuration that doesn't name the bucket, mgd reports that
-rather than guessing; pass `--bucket` or set `MGD_BUCKET` to skip the lookup.
+If the storage API can't be reached within 10 seconds (retries included),
+answers with an error, or answers with a configuration that doesn't name the
+bucket, mgd reports that rather than guessing. So does an older site whose
+`server-config.js` can't be read or isn't a magda site configuration. Pass
+`--bucket` or set `MGD_BUCKET` to skip the lookup.
 `dist remove` finds the bucket before it changes anything, so such an error
 leaves the distribution in place (`--keep-files` removes it without touching
 its stored files). A profile's stored bucket is used only for the profile's own

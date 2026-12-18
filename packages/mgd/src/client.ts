@@ -33,7 +33,7 @@ export interface RequestOptions {
     body?: BodyInit;
     retry?: boolean;
     retryDelayMs?: number;
-    /** Give up on each attempt after this long (default: no limit). */
+    /** Give up after this long, retries included (default: no limit). */
     timeoutMs?: number;
 }
 
@@ -203,16 +203,24 @@ export class MagdaClient {
         const maxAttempts = shouldRetry && !MUTATING.has(method) ? 3 : 1;
         const baseDelay = opts.retryDelayMs ?? 300;
 
+        const deadline = opts.timeoutMs ? Date.now() + opts.timeoutMs : 0;
         let lastError: unknown;
         for (let attempt = 0; attempt < maxAttempts; attempt++) {
-            if (attempt > 0) await sleep(baseDelay * 2 ** (attempt - 1));
+            if (attempt > 0) {
+                const delay = baseDelay * 2 ** (attempt - 1);
+                // no retry that couldn't start before the deadline
+                if (deadline && Date.now() + delay >= deadline) break;
+                await sleep(delay);
+            }
             try {
                 const res = await fetch(url, {
                     method,
                     headers,
                     body: opts.body,
-                    signal: opts.timeoutMs
-                        ? AbortSignal.timeout(opts.timeoutMs)
+                    signal: deadline
+                        ? AbortSignal.timeout(
+                              Math.max(1, deadline - Date.now())
+                          )
                         : undefined
                 });
                 if (res.status >= 500 && attempt < maxAttempts - 1) {

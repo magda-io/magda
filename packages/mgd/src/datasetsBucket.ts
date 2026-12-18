@@ -38,14 +38,27 @@ export function siteRootUrl(baseUrl: string): string {
  * (`window.magda_server_config = {...};`), or undefined if it isn't there.
  */
 export function parseServerConfigBucket(script: string): string | undefined {
+    const bucket = parseServerConfig(script)?.defaultDatasetBucket;
+    return typeof bucket === "string" && bucket.trim()
+        ? bucket.trim()
+        : undefined;
+}
+
+/**
+ * The object a `/server-config.js` body assigns to
+ * `window.magda_server_config`, or undefined if `script` isn't one.
+ */
+function parseServerConfig(
+    script: string
+): Record<string, unknown> | undefined {
     const start = script.indexOf("{");
     const end = script.lastIndexOf("}");
-    if (start < 0 || end < start) return undefined;
+    if (!/magda_server_config/.test(script) || start < 0 || end < start)
+        return undefined;
     try {
-        const bucket = JSON.parse(script.slice(start, end + 1))
-            ?.defaultDatasetBucket;
-        return typeof bucket === "string" && bucket.trim()
-            ? bucket.trim()
+        const config = JSON.parse(script.slice(start, end + 1));
+        return config && typeof config === "object" && !Array.isArray(config)
+            ? config
             : undefined;
     } catch {
         return undefined;
@@ -152,19 +165,51 @@ export async function warnIfNotSiteBucket(
 }
 
 /**
- * Ask the site which bucket it stores dataset files in. Best effort: any
- * failure means "the site didn't say".
+ * Ask an older site's web server (`/server-config.js`) which bucket it stores
+ * dataset files in. Undefined means the site doesn't say: no such file (404),
+ * or a configuration without the bucket. A failure to read it is an error, as
+ * guessing could pick the wrong bucket on a site with its own.
  */
 export async function fetchSiteDatasetsBucket(
     baseUrl: string
 ): Promise<string | undefined> {
+    const url = `${siteRootUrl(baseUrl)}/server-config.js`;
+    const hint =
+        "mgd asks the site which bucket holds dataset files. " +
+        "Pass --bucket or set MGD_BUCKET to name it yourself.";
+    let script: string;
     try {
-        const res = await fetch(`${siteRootUrl(baseUrl)}/server-config.js`, {
+        const res = await fetch(url, {
             signal: AbortSignal.timeout(SITE_CONFIG_TIMEOUT_MS)
         });
-        if (!res.ok) return undefined;
-        return parseServerConfigBucket(await res.text());
-    } catch {
-        return undefined;
+        if (res.status === 404) return undefined;
+        if (!res.ok) {
+            throw new MgdApiError(
+                `Could not read the site's configuration (${url}): ${res.status} ${res.statusText}`,
+                res.status,
+                "site-config-unavailable",
+                hint
+            );
+        }
+        script = await res.text();
+    } catch (e) {
+        if (e instanceof MgdApiError) throw e;
+        throw new MgdApiError(
+            `Could not read the site's configuration (${url}): ${
+                (e as Error).message
+            }`,
+            0,
+            "network-error",
+            hint
+        );
     }
+    if (!parseServerConfig(script)) {
+        throw new MgdApiError(
+            `The site's configuration (${url}) isn't valid: it isn't a magda server-config.js.`,
+            200,
+            "invalid-site-config",
+            hint
+        );
+    }
+    return parseServerConfigBucket(script);
 }
