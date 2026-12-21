@@ -77,7 +77,7 @@ const VersionItemBox: FunctionComponent<{
                         {" "}
                         (Created on{" "}
                         {moment(createTime).format(
-                            "Mo MMM YYYY hh:mm a"
+                            "Do MMM YYYY hh:mm a"
                         )} by <UserNameLabel userId={creatorId} />)
                     </span>
                     {isCurrentVersion ? (
