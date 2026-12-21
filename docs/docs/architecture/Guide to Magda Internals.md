@@ -566,7 +566,7 @@ Constraints let an administrator delegate the management of resources, instead o
 
 For a `create` operation, the decision is made on the resource to be created. So an ownership constrained create permission only lets a user create resources they own, and an org unit constrained one only lets them create resources in the org units they manage.
 
-Each resource type's policy decides which constraints it honours, and for which operations. A resource that is only managed centrally can honour unconstrained permissions only: e.g. roles and permissions themselves (`authObject/role/*`, `authObject/permission/*`). Registry records have one extra rule: an org unit constrained `read` also covers records with no org unit.
+Each resource type's policy decides which constraints it honours, and for which operations. A resource that is only managed centrally can honour unconstrained permissions only: e.g. roles and permissions themselves (`authObject/role/*`, `authObject/permission/*`). Registry records have one extra rule: an org unit constrained `read` also covers records with no org unit. Storage objects don't: an org unit constrained `storage/object/read` only covers objects whose own `orgUnitId` is in the user's sub tree, and a file linked to a record (`recordId`) is readable by anyone who can read the record.
 
 Org units themselves (`authObject/orgUnit/*`) honour unconstrained and org unit constrained permissions. With an org unit constrained permission, a user can read, create (under), update and move org units within their own org unit's sub tree, which includes their own org unit, and delete empty org units and sub trees below it:
 
