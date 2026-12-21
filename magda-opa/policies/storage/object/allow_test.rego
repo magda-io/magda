@@ -441,36 +441,119 @@ test_agent_skill_prefix_lookalike_retains_generic_read_semantics {
 	}
 }
 
-test_legacy_standalone_object_missing_org_remains_readable {
-	reader := storageReader(user_skill_reader, false, true, ["org-1"])
+# An org unit constrained Storage read only covers objects whose own `orgUnitId`
+# is in the user's org unit sub tree. An object with no org unit isn't readable
+# through it: a linked object follows its record, and a standalone one is
+# readable by admins and unconstrained grants only.
+
+test_org_unit_read_allows_object_in_managed_org_unit {
+	reader := storageReader(user_skill_reader, false, true, ["org-1", "org-1-child"])
 	allow with input as {
 		"operationUri": "storage/object/read",
 		"user": reader,
-		"storage": {"object": {"name": "legacy/data.csv", "exists": true}},
+		"storage": {"object": {"name": "datasets/example/data.csv", "orgUnitId": "org-1-child", "exists": true}},
 	}
 }
 
-test_legacy_standalone_object_empty_org_remains_readable {
+test_org_unit_read_denies_object_in_other_org_unit {
 	reader := storageReader(user_skill_reader, false, true, ["org-1"])
-	allow with input as {
+	not allow with input as {
 		"operationUri": "storage/object/read",
 		"user": reader,
-		"storage": {"object": {"name": "legacy/data.csv", "orgUnitId": "", "exists": true}},
+		"storage": {"object": {"name": "datasets/example/data.csv", "orgUnitId": "org-2", "exists": true}},
 	}
 }
 
-test_legacy_dataset_file_missing_org_remains_readable {
+test_org_unit_read_denies_standalone_object_without_org_unit {
 	reader := storageReader(user_skill_reader, false, true, ["org-1"])
-	allow with input as {
+	not allow with input as {
 		"operationUri": "storage/object/read",
 		"user": reader,
-		"storage": {"object": {
-			"name": "datasets/example/distribution.csv",
-			"recordId": "distribution-record",
-			"exists": true,
-		}},
-		"object": {"record": {"id": "distribution-record"}},
+		"storage": {"object": {"name": "standalone/data.csv", "exists": true}},
 	}
+}
+
+test_org_unit_read_denies_standalone_object_with_empty_org_unit {
+	reader := storageReader(user_skill_reader, false, true, ["org-1"])
+	not allow with input as {
+		"operationUri": "storage/object/read",
+		"user": reader,
+		"storage": {"object": {"name": "standalone/data.csv", "orgUnitId": "", "exists": true}},
+	}
+}
+
+# Uploads don't set an org unit on the object, so this is how a file of a draft
+# or private dataset looks: the record decides.
+test_org_unit_read_denies_linked_object_without_org_unit_when_record_unreadable {
+	reader := storageReader(user_skill_reader, false, true, ["org-1"])
+	not allow with input as {
+		"operationUri": "storage/object/read",
+		"user": reader,
+		"storage": {"object": {"name": "ds-1/dist-1/data.csv", "recordId": "dist-1", "exists": true}},
+		"object": {"record": draft_distribution},
+	}
+}
+
+recordPermission(id, resourceUri, operationUri, org, preAuthorised, allowExemption) = {
+	"id": id,
+	"resourceUri": resourceUri,
+	"userOwnershipConstraint": false,
+	"orgUnitOwnershipConstraint": org,
+	"preAuthorisedConstraint": preAuthorised,
+	"allowExemption": allowExemption,
+	"operations": [{"uri": operationUri}],
+}
+
+# The built-in published distribution read: org unit constrained, honours exemption.
+published_distribution_reader := {
+	"id": "00000000-0000-4000-8000-000000000201",
+	"permissions": [recordPermission("00000000-0000-4000-8000-000000000301", "object/distribution/published", "object/distribution/published/read", true, false, true)],
+	"managingOrgUnitIds": ["org-1"],
+}
+
+access_group_permission_id := "00000000-0000-4000-8000-000000000302"
+
+# An access group's members hold a pre-authorised generic record permission.
+access_group_member := {
+	"id": "00000000-0000-4000-8000-000000000202",
+	"permissions": [recordPermission(access_group_permission_id, "object/record", "object/record/read", false, true, false)],
+	"managingOrgUnitIds": ["org-1"],
+}
+
+distribution_record(accessControl, state) = {
+	"id": "dist-1",
+	"dcat-distribution-strings": {"title": "data.csv"},
+	"publishing": {"state": state},
+	"access-control": accessControl,
+}
+
+draft_distribution := distribution_record({"ownerId": "someone-else"}, "draft")
+
+linked_object_input(user, record) = {
+	"operationUri": "storage/object/read",
+	"user": user,
+	"storage": {"object": {"name": "ds-1/dist-1/data.csv", "recordId": record.id, "exists": true}},
+	"object": {"record": record},
+}
+
+test_linked_object_readable_through_published_distribution_without_org_unit {
+	allow with input as linked_object_input(published_distribution_reader, distribution_record({"ownerId": "someone-else"}, "published"))
+}
+
+test_linked_object_readable_through_exempt_published_distribution {
+	allow with input as linked_object_input(published_distribution_reader, distribution_record({"ownerId": "someone-else", "orgUnitId": "org-2", "constraintExemption": true}, "published"))
+}
+
+test_linked_object_not_readable_through_published_distribution_in_other_org_unit {
+	not allow with input as linked_object_input(published_distribution_reader, distribution_record({"ownerId": "someone-else", "orgUnitId": "org-2"}, "published"))
+}
+
+test_linked_object_not_readable_through_draft_distribution_without_org_unit {
+	not allow with input as linked_object_input(published_distribution_reader, draft_distribution)
+}
+
+test_linked_object_readable_by_access_group_member {
+	allow with input as linked_object_input(access_group_member, distribution_record({"ownerId": "someone-else", "orgUnitId": "org-2", "preAuthorisedPermissionIds": [access_group_permission_id]}, "published"))
 }
 
 # Agent Skill archives are written by Agent Services only (as an admin), admins
