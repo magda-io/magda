@@ -1015,34 +1015,39 @@ export default function createAccessGroupApiRouter(options: ApiRouterOptions) {
                             "access-group-details"
                         ]?.resourceUri;
                     if (isAgentSkillAccessGroupResource(resourceUri)) {
-                        validateAgentSkillGroupOperations(
+                        // Agent Services matches the typed read (e.g. `object/agentSkill/user/read`) exactly, so
+                        // it is stored as validated, never lowercased.
+                        accessGroupDetailsAspectData[
+                            "operationUris"
+                        ] = validateAgentSkillGroupOperations(
                             resourceUri,
                             data.operationUris
                         );
+                    } else {
+                        let operationUris = data?.operationUris?.length
+                            ? [...data.operationUris]
+                            : [];
+                        if (!operationUris.length) {
+                            throw new ServerError(
+                                "Supplied `operationUris` is empty",
+                                400
+                            );
+                        }
+                        operationUris = operationUris
+                            .filter((item) => !!item)
+                            .map((item) => `${item}`.trim().toLowerCase())
+                            .filter((item) => !!item);
+                        if (!operationUris.length) {
+                            throw new ServerError(
+                                "Supplied `operationUris` contains invalid items",
+                                400
+                            );
+                        }
+                        operationUris = uniq(operationUris);
+                        accessGroupDetailsAspectData[
+                            "operationUris"
+                        ] = operationUris;
                     }
-                    let operationUris = data?.operationUris?.length
-                        ? [...data.operationUris]
-                        : [];
-                    if (!operationUris.length) {
-                        throw new ServerError(
-                            "Supplied `operationUris` is empty",
-                            400
-                        );
-                    }
-                    operationUris = operationUris
-                        .filter((item) => !!item)
-                        .map((item) => `${item}`.trim().toLowerCase())
-                        .filter((item) => !!item);
-                    if (!operationUris.length) {
-                        throw new ServerError(
-                            "Supplied `operationUris` contains invalid items",
-                            400
-                        );
-                    }
-                    operationUris = uniq(operationUris);
-                    accessGroupDetailsAspectData[
-                        "operationUris"
-                    ] = operationUris;
                 }
 
                 accessGroupDetailsAspectData["editBy"] = userId;
