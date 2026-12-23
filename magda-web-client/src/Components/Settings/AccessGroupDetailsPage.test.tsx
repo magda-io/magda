@@ -168,15 +168,13 @@ describe("AccessGroupDetailsPage", () => {
             operationUris: ["object/agentSkill/user/read"]
         };
 
-        for (const path of [
+        it.each([
             `/settings/accessGroups/${groupId}`,
             `/settings/accessGroups/${groupId}/datasets`,
             `/settings/accessGroups/${groupId}/users`
-        ]) {
-            it(`opening ${path.replace(
-                groupId,
-                ":id"
-            )} shows only a notice, even to a manager`, async () => {
+        ])(
+            "opening %s shows only a notice, even to a manager",
+            async (path: string) => {
                 mockGetAccessGroupById.mockResolvedValue(shareGroup);
                 mockCanManageAccessGroup.mockResolvedValue(true);
                 await render(path);
@@ -193,7 +191,7 @@ describe("AccessGroupDetailsPage", () => {
                 expect(container.textContent).not.toContain(
                     "object/agentSkill/user/read"
                 );
-            });
-        }
+            }
+        );
     });
 });

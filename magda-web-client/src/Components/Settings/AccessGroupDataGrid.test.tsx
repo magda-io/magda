@@ -71,7 +71,7 @@ jest.mock("./ConfirmDialog", () => ({ open: jest.fn() }));
 jest.mock("../VisibleForUser", () => ({ children }: any) => <>{children}</>);
 jest.mock("rsuite/Table", () => {
     // the same React as react-dom (see the "react" mock above)
-    const ReactActual = require("react");
+    const ReactActual = jest.requireMock("react");
     const RowsContext = ReactActual.createContext([]);
     const Table = ({ children, data }: any) => (
         <RowsContext.Provider value={data || []}>
@@ -90,7 +90,7 @@ jest.mock("rsuite/Table", () => {
     Table.HeaderCell = ({ children }: any) => (
         <span data-header="true">{children}</span>
     );
-    Table.Cell = ({ children, dataKey }: any) => {
+    function MockCell({ children, dataKey }: any) {
         const rows = ReactActual.useContext(RowsContext);
         return (
             <>
@@ -103,7 +103,8 @@ jest.mock("rsuite/Table", () => {
                 ))}
             </>
         );
-    };
+    }
+    Table.Cell = MockCell;
     return Table;
 });
 
@@ -183,18 +184,19 @@ function columns() {
 }
 
 describe("AccessGroupDataGrid", () => {
-    for (const [who, roles] of [
+    it.each([
         ["a user without the admin role", []],
         ["an admin", [ADMIN_ROLE]]
-    ] as [string, string[]][]) {
-        it(`always leaves out Agent Skill share groups for ${who}, with no option to show them`, async () => {
+    ])(
+        "always leaves out Agent Skill share groups for %s, with no option to show them",
+        async (_who: string, roles: string[]) => {
             setUser(roles);
             await render();
             expect(lastQueries()).toEqual(EXCLUDE_SHARE_GROUPS);
             expect(container.textContent).not.toContain("Agent Skill share");
             expect(container.querySelector("input[type=checkbox]")).toBeNull();
-        });
-    }
+        }
+    );
 
     it("has no Description column, and every column but Action can be resized", async () => {
         setUser([]);
