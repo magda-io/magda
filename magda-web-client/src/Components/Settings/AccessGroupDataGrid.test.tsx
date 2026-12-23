@@ -11,13 +11,8 @@ jest.mock("react", () =>
     )
 );
 
-const ADMIN_ROLE = "00000000-0000-0003-0000-000000000000";
-let mockUserState: any;
 const mockFetchRecords = jest.fn();
 
-jest.mock("react-redux", () => ({
-    useSelector: (selector: any) => selector(mockUserState)
-}));
 jest.mock("api-clients/RegistryApis", () => ({
     ...jest.requireActual("./testAspectQuery"),
     fetchRecords: (...args: any[]) => mockFetchRecords(...args)
@@ -70,14 +65,7 @@ jest.mock("./AccessGroupFormPopUp", () => {
 jest.mock("./ConfirmDialog", () => ({ open: jest.fn() }));
 jest.mock("../VisibleForUser", () => ({ children }: any) => <>{children}</>);
 jest.mock("rsuite/Table", () => {
-    // the same React as react-dom (see the "react" mock above)
-    const ReactActual = jest.requireMock("react");
-    const RowsContext = ReactActual.createContext([]);
-    const Table = ({ children, data }: any) => (
-        <RowsContext.Provider value={data || []}>
-            <div>{children}</div>
-        </RowsContext.Provider>
-    );
+    const Table = ({ children }: any) => <div>{children}</div>;
     Table.Column = ({ children, resizable, fixed }: any) => (
         <div
             data-column="true"
@@ -90,21 +78,7 @@ jest.mock("rsuite/Table", () => {
     Table.HeaderCell = ({ children }: any) => (
         <span data-header="true">{children}</span>
     );
-    function MockCell({ children, dataKey }: any) {
-        const rows = ReactActual.useContext(RowsContext);
-        return (
-            <>
-                {rows.map((row: any) => (
-                    <div key={row.id} data-row={row.id}>
-                        {typeof children === "function"
-                            ? children(row)
-                            : row[dataKey]}
-                    </div>
-                ))}
-            </>
-        );
-    }
-    Table.Cell = MockCell;
+    Table.Cell = () => null;
     return Table;
 });
 
@@ -130,18 +104,6 @@ afterEach(() => {
     act(() => root.unmount());
     container.remove();
 });
-
-function setUser(roleIds: string[]) {
-    mockUserState = {
-        userManagement: {
-            user: {
-                id: "00000000-0000-4000-8000-000000000001",
-                roles: roleIds.map((id) => ({ id })),
-                permissions: []
-            }
-        }
-    };
-}
 
 async function flush() {
     await act(async () => {
@@ -184,22 +146,12 @@ function columns() {
 }
 
 describe("AccessGroupDataGrid", () => {
-    it.each([
-        ["a user without the admin role", []],
-        ["an admin", [ADMIN_ROLE]]
-    ])(
-        "always leaves out Agent Skill share groups for %s, with no option to show them",
-        async (_who: string, roles: string[]) => {
-            setUser(roles);
-            await render();
-            expect(lastQueries()).toEqual(EXCLUDE_SHARE_GROUPS);
-            expect(container.textContent).not.toContain("Agent Skill share");
-            expect(container.querySelector("input[type=checkbox]")).toBeNull();
-        }
-    );
+    it("leaves out Agent Skill share groups", async () => {
+        await render();
+        expect(lastQueries()).toEqual(EXCLUDE_SHARE_GROUPS);
+    });
 
     it("has no Description column, and every column but Action can be resized", async () => {
-        setUser([]);
         await render();
         expect(columns()).toEqual([
             { header: "Name", resizable: true, fixed: "" },

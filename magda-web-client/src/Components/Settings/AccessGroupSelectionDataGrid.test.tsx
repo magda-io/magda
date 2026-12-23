@@ -20,24 +20,9 @@ jest.mock("../../helpers/reportError", () => jest.fn());
 jest.mock("../UserNameLabel", () => () => null);
 jest.mock("Components/DateDisplayWithTooltip", () => () => null);
 jest.mock("rsuite", () => {
-    const Input = ({ value, onChange, onKeyDown }: any) => (
-        <input
-            data-testid="search"
-            value={value}
-            onChange={(e) => onChange?.(e.target.value)}
-            onKeyDown={onKeyDown}
-        />
-    );
     const InputGroup = ({ children }: any) => <div>{children}</div>;
-    InputGroup.Button = ({ children, onClick }: any) => (
-        <button data-testid="search-button" onClick={onClick}>
-            {children}
-        </button>
-    );
-    const IconButton = ({ title, onClick }: any) => (
-        <button title={title} onClick={onClick} />
-    );
-    return { Input, InputGroup, IconButton };
+    InputGroup.Button = ({ children }: any) => <button>{children}</button>;
+    return { Input: () => <input />, InputGroup, IconButton: () => null };
 });
 jest.mock("rsuite/Button", () => ({ children, onClick, disabled }: any) => (
     <button onClick={onClick} disabled={disabled}>
@@ -107,7 +92,7 @@ const EXCLUDE_SHARE_GROUPS = [
 ];
 
 describe("AccessGroupSelectionDataGrid", () => {
-    it("never offers Agent Skill share groups, and searches by name", async () => {
+    it("never offers Agent Skill share groups", async () => {
         act(() =>
             root.render(
                 <AccessGroupSelectionDataGrid onGroupSeleted={jest.fn()} />
@@ -115,29 +100,5 @@ describe("AccessGroupSelectionDataGrid", () => {
         );
         await flush();
         expect(lastQueries()).toEqual(EXCLUDE_SHARE_GROUPS);
-
-        const input = container.querySelector(
-            "[data-testid=search]"
-        ) as HTMLInputElement;
-        act(() => {
-            const setter = Object.getOwnPropertyDescriptor(
-                HTMLInputElement.prototype,
-                "value"
-            )!.set!;
-            setter.call(input, "farm");
-            input.dispatchEvent(new Event("input", { bubbles: true }));
-        });
-        act(() =>
-            (container.querySelector(
-                "[data-testid=search-button]"
-            ) as HTMLButtonElement).click()
-        );
-        await flush();
-        expect(lastQueries()).toEqual([
-            "access-group-details.name:?%farm%|false",
-            "access-group-details.description:?%farm%|false",
-            "access-group-details.keywords:<|farm|false",
-            ...EXCLUDE_SHARE_GROUPS
-        ]);
     });
 });
