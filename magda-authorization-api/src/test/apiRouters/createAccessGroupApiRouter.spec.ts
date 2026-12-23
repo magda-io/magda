@@ -1571,6 +1571,15 @@ describe("Access Group API Router", function () {
                 expect(res.status).to.equal(403);
             });
 
+            it("PUT returns 403 when a manager without an unconstrained grant sets the generic Agent Skill share keyword", async () => {
+                const groupId = useGroup();
+                notUnconstrained = true;
+                const res = await request(app)
+                    .put(`/v0/auth/accessGroups/${groupId}`)
+                    .send({ keywords: ["a", "agent-skill-share"] });
+                expect(res.status).to.equal(403);
+            });
+
             it("POST / returns 403 when a constrained creator sets an Agent Skill share keyword", async () => {
                 notUnconstrained = true;
                 let written = false;
@@ -1600,6 +1609,26 @@ describe("Access Group API Router", function () {
                     ownerId: null,
                     orgUnitId: null
                 });
+            });
+
+            it("POST / returns 403 when a constrained creator sets the generic Agent Skill share keyword", async () => {
+                notUnconstrained = true;
+                let written = false;
+                registryScope.post("/records").reply(200, () => {
+                    written = true;
+                    return {};
+                });
+                const res = await request(app)
+                    .post("/v0/auth/accessGroups")
+                    .set("X-Magda-Session", buildJwt(argv.jwtSecret, uuidV4()))
+                    .send({
+                        name: "A group",
+                        resourceUri: "object/record",
+                        keywords: ["agent-skill-share"],
+                        operationUris: ["object/record/read"]
+                    });
+                expect(res.status).to.equal(403);
+                expect(written).to.be.false;
             });
 
             it("remove-user returns 400 when the stored role isn't the group's member role", async () => {
@@ -1657,6 +1686,54 @@ describe("Access Group API Router", function () {
             expect(
                 registryRequestBody.aspects["access-group-details"].keywords
             ).to.deep.equal(["agent-skill-share-0123abcd"]);
+        });
+
+        it("POST / allows an unconstrained creator to set the generic Agent Skill share keyword", async () => {
+            registryScope
+                .post("/records", (body) => {
+                    registryRequestBody = body;
+                    return true;
+                })
+                .reply(200, () => ({ id: registryRequestBody.id }));
+            const res = await request(app)
+                .post("/v0/auth/accessGroups")
+                .set("X-Magda-Session", buildJwt(argv.jwtSecret, uuidV4()))
+                .send({
+                    name: "Agent Skill share",
+                    resourceUri: "object/agentSkill/user",
+                    keywords: [
+                        "agent-skill-share",
+                        "agent-skill-share-0123abcd"
+                    ],
+                    operationUris: ["object/agentSkill/user/read"]
+                });
+            expect(res.status).to.equal(200);
+            expect(
+                registryRequestBody.aspects["access-group-details"].keywords
+            ).to.deep.equal([
+                "agent-skill-share",
+                "agent-skill-share-0123abcd"
+            ]);
+        });
+
+        it("POST / allows a constrained creator a keyword that only starts with the generic share keyword", async () => {
+            notUnconstrained = true;
+            registryScope
+                .post("/records", (body) => {
+                    registryRequestBody = body;
+                    return true;
+                })
+                .reply(200, () => ({ id: registryRequestBody.id }));
+            const res = await request(app)
+                .post("/v0/auth/accessGroups")
+                .set("X-Magda-Session", buildJwt(argv.jwtSecret, uuidV4()))
+                .send({
+                    name: "A group",
+                    resourceUri: "object/record",
+                    keywords: ["agent-skill-shared"],
+                    operationUris: ["object/record/read"]
+                });
+            expect(res.status).to.equal(200);
         });
 
         it("POST / skips the unconstrained check without a share keyword", async () => {
