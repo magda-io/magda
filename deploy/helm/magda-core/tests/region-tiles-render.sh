@@ -74,7 +74,7 @@ function searchConf(name) {
     assert.ok(m, "deploy-application.conf not found");
     return JSON.parse(JSON.parse(m[1]).replace(/^\s*include "application"$/m, ""));
 }
-const sources = ["STE_2021", "SA1_2021", "SA2_2021", "SA3_2021", "SA4_2021", "LGA_2023", "ELB_2021", "POA_2021"];
+const sources = ["STE_2021", "SA1_2021", "SA2_2021", "SA3_2021", "SA4_2021", "LGA_2023", "CED_2021", "POA_2021"];
 const tileRoutes = (r) => Object.keys(r).filter((k) => k.startsWith("region-tiles")).sort();
 
 // default: service deployed, one read-only route per source, local template, no old host

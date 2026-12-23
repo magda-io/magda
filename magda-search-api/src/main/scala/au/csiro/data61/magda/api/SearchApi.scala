@@ -435,6 +435,7 @@ class SearchApi(
             * @api {get} /v0/search/region-types Get Region Types
             * @apiDescription Returns a list of region types.
             * A `server` URL template that starts with `/` is a path on the origin of this API.
+            * `attribution` is the HTML credit the region map shows for the boundaries.
             *
             * @apiSuccess {string} comments Notes for programmers.
             * @apiSuccess {RegionWMSMap[]} regionWmsMap A mapping of string to WMS layer metadata.
@@ -447,6 +448,7 @@ class SearchApi(
             *                "layerName": "STE_2021",
             *                "server": "/api/v0/region-tiles/STE_2021/{z}/{x}/{y}",
             *                "regionProp": "STATE_CODE_2021",
+            *                "attribution": "Boundaries &copy; ...",
             *                ...
             *            },
             *            ...

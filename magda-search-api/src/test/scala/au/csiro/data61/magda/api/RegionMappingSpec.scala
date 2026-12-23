@@ -3,6 +3,7 @@ package au.csiro.data61.magda.api
 import com.typesafe.config.{Config, ConfigFactory}
 import org.scalatest.{FunSpec, Matchers}
 import spray.json._
+import spray.json.DefaultJsonProtocol._
 
 class RegionMappingSpec extends FunSpec with Matchers {
 
@@ -13,7 +14,7 @@ class RegionMappingSpec extends FunSpec with Matchers {
     "SA3" -> "SA3_2021",
     "SA4" -> "SA4_2021",
     "LGA" -> "LGA_2023",
-    "ELB" -> "ELB_2021",
+    "ELB" -> "CED_2021",
     "POA" -> "POA_2021"
   )
 
@@ -48,6 +49,24 @@ class RegionMappingSpec extends FunSpec with Matchers {
     it("doesn't refer to tiles.magda.io") {
       RegionMapping.regionTypesResponse(config("")) should not include "tiles.magda.io"
       builtIn should not include "tiles.magda.io"
+    }
+
+    it("credits the ABS for the boundaries of every region") {
+      regions(RegionMapping.regionTypesResponse(config(""))).values.foreach {
+        region =>
+          region.asJsObject.fields("attribution").convertTo[String] should
+            include("DATA_LICENSES.md\">ABS</a>")
+      }
+    }
+
+    it("identifies electoral divisions by the field the region index uses") {
+      val elb =
+        regions(RegionMapping.regionTypesResponse(config("")))("ELB").asJsObject
+      val source = ConfigFactory
+        .parseResources("common.conf")
+        .getConfig("regionSources.ELB")
+      elb.fields("regionProp") shouldEqual JsString(source.getString("idField"))
+      elb.fields("nameProp") shouldEqual JsString(source.getString("nameField"))
     }
 
     it("treats a blank template as absent") {
