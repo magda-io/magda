@@ -22,26 +22,30 @@ import AccessGroupFormPopUp, {
 import Whisper from "rsuite/Whisper";
 import Popover from "rsuite/Popover";
 import List from "rsuite/List";
-import {
-    fetchRecords,
-    AspectQuery,
-    AspectQueryOperators
-} from "api-clients/RegistryApis";
+import Checkbox from "rsuite/Checkbox";
+import { useSelector } from "react-redux";
+import { fetchRecords } from "api-clients/RegistryApis";
 import { deleteAccessGroup, AccessGroup } from "api-clients/AuthApis";
 import uniq from "lodash/uniq";
 import ConfirmDialog from "./ConfirmDialog";
 import DateDisplayWithTooltip from "Components/DateDisplayWithTooltip";
 import VisibleForUser from "../VisibleForUser";
 import { User } from "reducers/userManagementReducer";
+import { StateType } from "reducers/reducer";
+import { accessGroupListAspectQueries } from "./accessGroupListQueries";
 import "./AccessGroupDataGrid.scss";
 import { ADMIN_USERS_ROLE_ID } from "@magda/typescript-common/dist/authorization-api/constants.js";
 import { getUrlWithPopUpQueryString } from "helpers/popupUtils";
+
+function isAdminUser(userData?: User): boolean {
+    return !!userData?.roles?.find((r) => r.id === ADMIN_USERS_ROLE_ID);
+}
 
 function hasAccessGroupCreationPermission(userData: User): boolean {
     if (!userData) {
         return false;
     }
-    if (userData?.roles?.find((r) => r.id === ADMIN_USERS_ROLE_ID)) {
+    if (isAdminUser(userData)) {
         return true;
     }
     return !!userData?.permissions?.find(
@@ -72,37 +76,29 @@ const AccessGroupDataGrid: FunctionComponent<PropsType> = (
 
     const accessGroupFormRef = useRef<AccessGroupFormPopUpRefType>(null);
 
+    // Agent Skill share groups are managed by Agent Services (from each
+    // skill's sharing settings), so they're hidden. Admins can show them to
+    // audit or clean up.
+    const isAdmin = useSelector<StateType, boolean>((state) =>
+        isAdminUser(state?.userManagement?.user)
+    );
+    const [showShareGroupsOption, setShowShareGroupsOption] = useState<boolean>(
+        false
+    );
+    const showAgentSkillShareGroups = isAdmin && showShareGroupsOption;
+
     const { result, loading: isLoading } = useAsync(
         async (
             keyword: string,
+            showAgentSkillShareGroups: boolean,
             pageToken?: string,
             dataReloadToken?: string
         ) => {
             try {
-                const aspectQueries: AspectQuery[] = [];
-                keyword = keyword.trim();
-                if (keyword) {
-                    aspectQueries.push(
-                        new AspectQuery(
-                            "access-group-details.title",
-                            AspectQueryOperators.patternMatch,
-                            `%${keyword}%`,
-                            false
-                        ),
-                        new AspectQuery(
-                            "access-group-details.description",
-                            AspectQueryOperators.patternMatch,
-                            `%${keyword}%`,
-                            false
-                        ),
-                        new AspectQuery(
-                            "access-group-details.keywords",
-                            AspectQueryOperators.arrayContains,
-                            `${keyword}`,
-                            false
-                        )
-                    );
-                }
+                const aspectQueries = accessGroupListAspectQueries(
+                    keyword,
+                    showAgentSkillShareGroups
+                );
 
                 const records = await fetchRecords({
                     aspects: ["access-group-details"],
@@ -120,7 +116,7 @@ const AccessGroupDataGrid: FunctionComponent<PropsType> = (
                 throw e;
             }
         },
-        [keyword, pageToken, dataReloadToken]
+        [keyword, showAgentSkillShareGroups, pageToken, dataReloadToken]
     );
 
     const deleteAccessGroupHandler = (groupId: string, groupName: string) => {
@@ -184,6 +180,20 @@ const AccessGroupDataGrid: FunctionComponent<PropsType> = (
                         <AccessGroupFormPopUp ref={accessGroupFormRef} />
                     </>
                 </VisibleForUser>
+                {isAdmin ? (
+                    <div className="show-share-groups-option">
+                        <Checkbox
+                            checked={showShareGroupsOption}
+                            onChange={(_value, checked) => {
+                                setShowShareGroupsOption(checked);
+                                setPageToken(undefined);
+                                setPageTokenList([]);
+                            }}
+                        >
+                            Show Agent Skill share groups
+                        </Checkbox>
+                    </div>
+                ) : null}
                 <div className="search-button-inner-wrapper">
                     <InputGroup size="md" inside>
                         <Input
@@ -210,37 +220,11 @@ const AccessGroupDataGrid: FunctionComponent<PropsType> = (
                     data={groups as any}
                     loading={isLoading}
                 >
-                    <Column width={350}>
-                        <HeaderCell> Name</HeaderCell>
-                        <Cell dataKey="name" />
+                    <Column width={450} resizable>
+                        <HeaderCell>Name</HeaderCell>
+                        <Cell dataKey="name" fullText />
                     </Column>
-                    <Column width={150} flexGrow={1}>
-                        <HeaderCell>Description</HeaderCell>
-                        <Cell>
-                            {(rowData: any) =>
-                                rowData?.description ? (
-                                    <Whisper
-                                        trigger="hover"
-                                        placement={"topStart"}
-                                        enterable={true}
-                                        controlId={`control-id-desc-${rowData.id}`}
-                                        speaker={
-                                            <Popover>
-                                                <pre>
-                                                    {rowData?.description}
-                                                </pre>
-                                            </Popover>
-                                        }
-                                    >
-                                        <div>{rowData?.description}</div>
-                                    </Whisper>
-                                ) : (
-                                    ""
-                                )
-                            }
-                        </Cell>
-                    </Column>
-                    <Column width={140}>
+                    <Column width={140} resizable>
                         <HeaderCell>Allowed Operations</HeaderCell>
                         <Cell align="center">
                             {(rowData: AccessGroup) => (

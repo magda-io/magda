@@ -294,7 +294,7 @@ const AccessGroupDetailsPage: FunctionComponent<PropsType> = (props) => {
                                         <tr>
                                             <td valign="top">Description:</td>
                                             <td colSpan={3}>
-                                                <pre>
+                                                <pre className="description-text">
                                                     {accessGroup?.description
                                                         ? accessGroup?.description
                                                         : "N/A"}
