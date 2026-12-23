@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="720" viewBox="0 0 1200 720" role="img" aria-labelledby="title description">
+<title id="title">Current architecture — external boundary tile hosting</title><desc id="description">The browser receives region metadata via the gateway and search API, then retrieves vector tiles directly from public GCS. The region index is independently built from magda-regions NDJSON.</desc>
+<defs><marker id="arrow" viewBox="0 0 9 9" refX="8" refY="4.5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L9 4.5 L0 9 z" fill="#60788f"/></marker><marker id="green" viewBox="0 0 9 9" refX="8" refY="4.5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L9 4.5 L0 9 z" fill="#24835c"/></marker><marker id="orange" viewBox="0 0 9 9" refX="8" refY="4.5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L9 4.5 L0 9 z" fill="#c57224"/></marker></defs>
+<rect x="0" y="0" width="1200" height="720" rx="14" fill="#f8fafc"/>
+<text x="34" y="35" font-family="Arial, Helvetica, sans-serif" font-size="24" fill="#192d43" font-weight="bold" text-anchor="start">Current architecture — external boundary tile hosting</text>
+<path d="M34 52 H1166" stroke="#d0dae4" stroke-width="1.5"/>
+<rect x="380" y="75" width="440" height="92" rx="12" fill="#ffffff" stroke="#407ab2" stroke-width="1.6"/>
+<text x="600.0" y="104" font-family="Arial, Helvetica, sans-serif" font-size="20" fill="#192d43" font-weight="bold" text-anchor="middle">MAGDA web client</text>
+<text x="600.0" y="128" font-family="Arial, Helvetica, sans-serif" font-size="16" fill="#506579" font-weight="normal" text-anchor="middle">Region filter panel • Leaflet MVT renderer</text>
+<rect x="32" y="217" width="814" height="449" rx="15" fill="#eaf2fb" stroke="#407ab2" stroke-width="1.6" stroke-dasharray="6 5"/>
+<text x="50" y="244" font-family="Arial, Helvetica, sans-serif" font-size="15" fill="#407ab2" font-weight="bold" text-anchor="start">MAGDA Kubernetes deployment</text>
+<rect x="80" y="263" width="310" height="75" rx="12" fill="#ffffff" stroke="#407ab2" stroke-width="1.6"/>
+<text x="235.0" y="292" font-family="Arial, Helvetica, sans-serif" font-size="20" fill="#192d43" font-weight="bold" text-anchor="middle">Gateway</text>
+<text x="235.0" y="316" font-family="Arial, Helvetica, sans-serif" font-size="16" fill="#506579" font-weight="normal" text-anchor="middle">/api/v0/search/region-types</text>
+<rect x="80" y="388" width="310" height="82" rx="12" fill="#ffffff" stroke="#407ab2" stroke-width="1.6"/>
+<text x="235.0" y="417" font-family="Arial, Helvetica, sans-serif" font-size="20" fill="#192d43" font-weight="bold" text-anchor="middle">Search API</text>
+<text x="235.0" y="441" font-family="Arial, Helvetica, sans-serif" font-size="16" fill="#506579" font-weight="normal" text-anchor="middle">regionMapping.json / config override</text>
+<rect x="80" y="549" width="310" height="78" rx="12" fill="#ffffff" stroke="#407ab2" stroke-width="1.6"/>
+<text x="235.0" y="578" font-family="Arial, Helvetica, sans-serif" font-size="20" fill="#192d43" font-weight="bold" text-anchor="middle">OpenSearch</text>
+<text x="235.0" y="602" font-family="Arial, Helvetica, sans-serif" font-size="16" fill="#506579" font-weight="normal" text-anchor="middle">Region index and dataset search</text>
+<rect x="495" y="549" width="300" height="78" rx="12" fill="#ffffff" stroke="#407ab2" stroke-width="1.6"/>
+<text x="645.0" y="578" font-family="Arial, Helvetica, sans-serif" font-size="20" fill="#192d43" font-weight="bold" text-anchor="middle">Indexer</text>
+<text x="645.0" y="602" font-family="Arial, Helvetica, sans-serif" font-size="16" fill="#506579" font-weight="normal" text-anchor="middle">Loads region source files</text>
+<rect x="912" y="256" width="256" height="111" rx="12" fill="#fff2e5" stroke="#c57224" stroke-width="1.6"/>
+<text x="1040.0" y="285" font-family="Arial, Helvetica, sans-serif" font-size="20" fill="#c57224" font-weight="bold" text-anchor="middle">tiles.magda.io</text>
+<text x="1040.0" y="309" font-family="Arial, Helvetica, sans-serif" font-size="16" fill="#506579" font-weight="normal" text-anchor="middle">Public GCS bucket</text>
+<text x="1040.0" y="329" font-family="Arial, Helvetica, sans-serif" font-size="16" fill="#506579" font-weight="normal" text-anchor="middle">XYZ PBF files</text>
+<rect x="912" y="405" width="256" height="84" rx="12" fill="#ffffff" stroke="#adc0d0" stroke-width="1.6"/>
+<text x="1040.0" y="434" font-family="Arial, Helvetica, sans-serif" font-size="20" fill="#192d43" font-weight="bold" text-anchor="middle">boundary-tiles</text>
+<text x="1040.0" y="458" font-family="Arial, Helvetica, sans-serif" font-size="16" fill="#506579" font-weight="normal" text-anchor="middle">Offline MVT generator</text>
+<rect x="912" y="538" width="256" height="89" rx="12" fill="#ffffff" stroke="#adc0d0" stroke-width="1.6"/>
+<text x="1040.0" y="567" font-family="Arial, Helvetica, sans-serif" font-size="20" fill="#192d43" font-weight="bold" text-anchor="middle">magda-regions</text>
+<text x="1040.0" y="591" font-family="Arial, Helvetica, sans-serif" font-size="16" fill="#506579" font-weight="normal" text-anchor="middle">NDJSON region sources</text>
+<path d="M500 167 V200 H320 V263" fill="none" stroke="#60788f" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
+<text x="255" y="194" font-family="Arial, Helvetica, sans-serif" font-size="15" fill="#506579" font-weight="normal" text-anchor="start">1  Region types / URL templates</text>
+<path d="M235 338 V388" fill="none" stroke="#60788f" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
+<path d="M235 470 V549" fill="none" stroke="#60788f" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
+<text x="251" y="511" font-family="Arial, Helvetica, sans-serif" font-size="15" fill="#506579" font-weight="normal" text-anchor="start">Spatial queries</text>
+<path d="M495 588 H390" fill="none" stroke="#60788f" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<text x="446" y="578" font-family="Arial, Helvetica, sans-serif" font-size="15" fill="#506579" font-weight="normal" text-anchor="middle">Indexes</text>
+<path d="M912 581 H795" fill="none" stroke="#60788f" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<text x="875" y="571" font-family="Arial, Helvetica, sans-serif" font-size="15" fill="#506579" font-weight="normal" text-anchor="middle">Loads</text>
+<path d="M740 167 V199 H1040 V256" fill="none" stroke="#c57224" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#orange)" marker-start="url(#orange)"/>
+<text x="1040" y="190" font-family="Arial, Helvetica, sans-serif" font-size="15" fill="#c57224" font-weight="normal" text-anchor="middle">2  Fetch MVT tiles</text>
+<path d="M1040 405 V367" fill="none" stroke="#c57224" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#orange)" stroke-dasharray="6 5"/>
+<text x="1054" y="392" font-family="Arial, Helvetica, sans-serif" font-size="15" fill="#c57224" font-weight="normal" text-anchor="start">Publishes</text>
+<text x="34" y="700" font-family="Arial, Helvetica, sans-serif" font-size="15" fill="#506579" font-weight="normal" text-anchor="start">Only the MAGDA-hosted vector boundary overlay is in scope; the existing region index and raster/preview basemaps remain separate.</text>
+</svg>
