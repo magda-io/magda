@@ -159,4 +159,41 @@ describe("AccessGroupDetailsPage", () => {
             container.querySelector('[data-testid="users-panel"]')
         ).not.toBeNull();
     });
+
+    describe("an Agent Skill share group", () => {
+        const shareGroup = {
+            ...group,
+            name: "Agent Skill share",
+            resourceUri: "object/agentSkill/user",
+            operationUris: ["object/agentSkill/user/read"]
+        };
+
+        for (const path of [
+            `/settings/accessGroups/${groupId}`,
+            `/settings/accessGroups/${groupId}/datasets`,
+            `/settings/accessGroups/${groupId}/users`
+        ]) {
+            it(`opening ${path.replace(
+                groupId,
+                ":id"
+            )} shows only a notice, even to a manager`, async () => {
+                mockGetAccessGroupById.mockResolvedValue(shareGroup);
+                mockCanManageAccessGroup.mockResolvedValue(true);
+                await render(path);
+                expect(container.textContent).toContain(
+                    "managed by Agent Services"
+                );
+                expect(container.querySelector("button[data-key]")).toBeNull();
+                expect(
+                    container.querySelector('[data-testid="users-panel"]')
+                ).toBeNull();
+                expect(
+                    container.querySelector('[data-testid="datasets-panel"]')
+                ).toBeNull();
+                expect(container.textContent).not.toContain(
+                    "object/agentSkill/user/read"
+                );
+            });
+        }
+    });
 });

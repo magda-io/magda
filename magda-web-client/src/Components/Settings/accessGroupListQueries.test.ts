@@ -3,13 +3,12 @@ jest.mock("api-clients/RegistryApis", () =>
 );
 
 // eslint-disable-next-line import/first
-import {
-    accessGroupListAspectQueries,
-    isAgentSkillShareGroup
-} from "./accessGroupListQueries";
+import { accessGroupListAspectQueries } from "./accessGroupListQueries";
+// eslint-disable-next-line import/first
+import { isAgentSkillShareGroup } from "./agentSkillShareGroups";
 
-function describeQueries(keyword: string, show: boolean): string[] {
-    return accessGroupListAspectQueries(keyword, show).map(
+function describeQueries(keyword: string): string[] {
+    return accessGroupListAspectQueries(keyword).map(
         (q) => `${q.path}${q.operator}${q.value}|${q.isAndQuery}`
     );
 }
@@ -20,13 +19,12 @@ const EXCLUDE_SHARE_GROUPS = [
 ];
 
 describe("accessGroupListAspectQueries", () => {
-    it("leaves out both Agent Skill resource types with AND queries unless asked to show them", () => {
-        expect(describeQueries("", false)).toEqual(EXCLUDE_SHARE_GROUPS);
-        expect(describeQueries("", true)).toEqual([]);
+    it("always leaves out both Agent Skill resource types with AND queries", () => {
+        expect(describeQueries("")).toEqual(EXCLUDE_SHARE_GROUPS);
     });
 
     it("matches a trimmed keyword on name, description or keywords (OR), alongside the exclusion", () => {
-        expect(describeQueries("  farm ", false)).toEqual([
+        expect(describeQueries("  farm ")).toEqual([
             "access-group-details.name:?%farm%|false",
             "access-group-details.description:?%farm%|false",
             "access-group-details.keywords:<|farm|false",

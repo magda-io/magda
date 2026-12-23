@@ -22,8 +22,6 @@ import AccessGroupFormPopUp, {
 import Whisper from "rsuite/Whisper";
 import Popover from "rsuite/Popover";
 import List from "rsuite/List";
-import Checkbox from "rsuite/Checkbox";
-import { useSelector } from "react-redux";
 import { fetchRecords } from "api-clients/RegistryApis";
 import { deleteAccessGroup, AccessGroup } from "api-clients/AuthApis";
 import uniq from "lodash/uniq";
@@ -31,24 +29,16 @@ import ConfirmDialog from "./ConfirmDialog";
 import DateDisplayWithTooltip from "Components/DateDisplayWithTooltip";
 import VisibleForUser from "../VisibleForUser";
 import { User } from "reducers/userManagementReducer";
-import { StateType } from "reducers/reducer";
-import {
-    accessGroupListAspectQueries,
-    isAgentSkillShareGroup
-} from "./accessGroupListQueries";
+import { accessGroupListAspectQueries } from "./accessGroupListQueries";
 import "./AccessGroupDataGrid.scss";
 import { ADMIN_USERS_ROLE_ID } from "@magda/typescript-common/dist/authorization-api/constants.js";
 import { getUrlWithPopUpQueryString } from "helpers/popupUtils";
-
-function isAdminUser(userData?: User): boolean {
-    return !!userData?.roles?.find((r) => r.id === ADMIN_USERS_ROLE_ID);
-}
 
 function hasAccessGroupCreationPermission(userData: User): boolean {
     if (!userData) {
         return false;
     }
-    if (isAdminUser(userData)) {
+    if (userData?.roles?.find((r) => r.id === ADMIN_USERS_ROLE_ID)) {
         return true;
     }
     return !!userData?.permissions?.find(
@@ -79,29 +69,15 @@ const AccessGroupDataGrid: FunctionComponent<PropsType> = (
 
     const accessGroupFormRef = useRef<AccessGroupFormPopUpRefType>(null);
 
-    // Agent Skill share groups are managed by Agent Services (from each
-    // skill's sharing settings), so they're hidden. Admins can show them to
-    // audit or clean up (view or delete, never edit).
-    const isAdmin = useSelector<StateType, boolean>((state) =>
-        isAdminUser(state?.userManagement?.user)
-    );
-    const [showShareGroupsOption, setShowShareGroupsOption] = useState<boolean>(
-        false
-    );
-    const showAgentSkillShareGroups = isAdmin && showShareGroupsOption;
-
     const { result, loading: isLoading } = useAsync(
         async (
             keyword: string,
-            showAgentSkillShareGroups: boolean,
             pageToken?: string,
             dataReloadToken?: string
         ) => {
             try {
-                const aspectQueries = accessGroupListAspectQueries(
-                    keyword,
-                    showAgentSkillShareGroups
-                );
+                // Leaves out Agent Skill share groups: Agent Services manages them.
+                const aspectQueries = accessGroupListAspectQueries(keyword);
 
                 const records = await fetchRecords({
                     aspects: ["access-group-details"],
@@ -119,7 +95,7 @@ const AccessGroupDataGrid: FunctionComponent<PropsType> = (
                 throw e;
             }
         },
-        [keyword, showAgentSkillShareGroups, pageToken, dataReloadToken]
+        [keyword, pageToken, dataReloadToken]
     );
 
     const deleteAccessGroupHandler = (groupId: string, groupName: string) => {
@@ -183,20 +159,6 @@ const AccessGroupDataGrid: FunctionComponent<PropsType> = (
                         <AccessGroupFormPopUp ref={accessGroupFormRef} />
                     </>
                 </VisibleForUser>
-                {isAdmin ? (
-                    <div className="show-share-groups-option">
-                        <Checkbox
-                            checked={showShareGroupsOption}
-                            onChange={(_value, checked) => {
-                                setShowShareGroupsOption(checked);
-                                setPageToken(undefined);
-                                setPageTokenList([]);
-                            }}
-                        >
-                            Show Agent Skill share groups
-                        </Checkbox>
-                    </div>
-                ) : null}
                 <div className="search-button-inner-wrapper">
                     <InputGroup size="md" inside>
                         <Input
@@ -317,28 +279,22 @@ const AccessGroupDataGrid: FunctionComponent<PropsType> = (
                                                 icon={<MdPreview />}
                                             />
                                         </Link>
-                                        {/* The form manages record groups only: saving a share group
-                                            through it would break the skill's sharing. */}
-                                        {isAgentSkillShareGroup(
-                                            rowData
-                                        ) ? null : (
-                                            <IconButton
-                                                size="md"
-                                                title="Edit the access group"
-                                                aria-label="Edit the access group"
-                                                icon={<MdBorderColor />}
-                                                onClick={() =>
-                                                    accessGroupFormRef?.current?.open(
-                                                        rowData?.id,
-                                                        () => {
-                                                            setDataReloadToken(
-                                                                `${Math.random()}`
-                                                            );
-                                                        }
-                                                    )
-                                                }
-                                            />
-                                        )}
+                                        <IconButton
+                                            size="md"
+                                            title="Edit the access group"
+                                            aria-label="Edit the access group"
+                                            icon={<MdBorderColor />}
+                                            onClick={() =>
+                                                accessGroupFormRef?.current?.open(
+                                                    rowData?.id,
+                                                    () => {
+                                                        setDataReloadToken(
+                                                            `${Math.random()}`
+                                                        );
+                                                    }
+                                                )
+                                            }
+                                        />
                                         <IconButton
                                             size="md"
                                             title="Delete the access group"

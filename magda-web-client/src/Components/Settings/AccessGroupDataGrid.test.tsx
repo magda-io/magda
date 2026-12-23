@@ -106,16 +106,6 @@ jest.mock("rsuite/Table", () => {
     };
     return Table;
 });
-jest.mock("rsuite/Checkbox", () => ({ children, checked, onChange }: any) => (
-    <label>
-        <input
-            type="checkbox"
-            checked={!!checked}
-            onChange={(e) => onChange?.(undefined, e.target.checked, e)}
-        />
-        {children}
-    </label>
-));
 
 // eslint-disable-next-line import/first
 import AccessGroupDataGrid from "./AccessGroupDataGrid";
@@ -182,13 +172,6 @@ const EXCLUDE_SHARE_GROUPS = [
     "access-group-details.resourceUri:!object/agentSkill/system|true"
 ];
 
-function showShareGroupsBox(): HTMLInputElement | null {
-    const label = Array.from(container.querySelectorAll("label")).find((l) =>
-        l.textContent?.includes("Show Agent Skill share groups")
-    );
-    return label ? label.querySelector("input") : null;
-}
-
 function columns() {
     return Array.from(
         container.querySelectorAll<HTMLElement>("[data-column]")
@@ -200,30 +183,18 @@ function columns() {
 }
 
 describe("AccessGroupDataGrid", () => {
-    it("leaves out Agent Skill share groups for a user without the admin role, with no option to show them", async () => {
-        setUser([]);
-        await render();
-        expect(lastQueries()).toEqual(EXCLUDE_SHARE_GROUPS);
-        expect(showShareGroupsBox()).toBeNull();
-    });
-
-    it("lets an admin show Agent Skill share groups, hidden by default", async () => {
-        setUser([ADMIN_ROLE]);
-        await render();
-        expect(lastQueries()).toEqual(EXCLUDE_SHARE_GROUPS);
-
-        const box = showShareGroupsBox();
-        expect(box).not.toBeNull();
-        expect(box!.checked).toBe(false);
-
-        act(() => box!.click());
-        await flush();
-        expect(lastQueries()).toEqual([]);
-
-        act(() => showShareGroupsBox()!.click());
-        await flush();
-        expect(lastQueries()).toEqual(EXCLUDE_SHARE_GROUPS);
-    });
+    for (const [who, roles] of [
+        ["a user without the admin role", []],
+        ["an admin", [ADMIN_ROLE]]
+    ] as [string, string[]][]) {
+        it(`always leaves out Agent Skill share groups for ${who}, with no option to show them`, async () => {
+            setUser(roles);
+            await render();
+            expect(lastQueries()).toEqual(EXCLUDE_SHARE_GROUPS);
+            expect(container.textContent).not.toContain("Agent Skill share");
+            expect(container.querySelector("input[type=checkbox]")).toBeNull();
+        });
+    }
 
     it("has no Description column, and every column but Action can be resized", async () => {
         setUser([]);
@@ -234,49 +205,6 @@ describe("AccessGroupDataGrid", () => {
             { header: "Create By", resizable: true, fixed: "" },
             { header: "Create Time", resizable: true, fixed: "" },
             { header: "Action", resizable: false, fixed: "right" }
-        ]);
-    });
-
-    it("offers no Edit button on an Agent Skill share group, but keeps View and Delete", async () => {
-        setUser([ADMIN_ROLE]);
-        mockFetchRecords.mockResolvedValue({
-            hasMore: false,
-            records: [
-                {
-                    id: "record-group",
-                    aspects: {
-                        "access-group-details": {
-                            name: "Records",
-                            resourceUri: "object/record",
-                            operationUris: ["object/record/read"]
-                        }
-                    }
-                },
-                {
-                    id: "share-group",
-                    aspects: {
-                        "access-group-details": {
-                            name: "Agent Skill share",
-                            resourceUri: "object/agentSkill/user",
-                            operationUris: ["object/agentSkill/user/read"]
-                        }
-                    }
-                }
-            ]
-        });
-        await render();
-        const titles = (rowId: string) =>
-            Array.from(
-                container.querySelectorAll(`[data-row="${rowId}"] button`)
-            ).map((b) => b.getAttribute("title"));
-        expect(titles("record-group")).toEqual([
-            "Open the access group details",
-            "Edit the access group",
-            "Delete the access group"
-        ]);
-        expect(titles("share-group")).toEqual([
-            "Open the access group details",
-            "Delete the access group"
         ]);
     });
 });

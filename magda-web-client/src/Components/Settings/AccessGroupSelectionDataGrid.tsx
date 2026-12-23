@@ -40,12 +40,8 @@ const AccessGroupSelectionDataGrid: FunctionComponent<PropsType> = (
     const { result, loading: isLoading } = useAsync(
         async (keyword: string, pageToken?: string) => {
             try {
-                // Agent Skill share groups are managed by Agent Services: never
-                // offer them for adding datasets or users.
-                const aspectQueries = accessGroupListAspectQueries(
-                    keyword,
-                    false
-                );
+                // Leaves out Agent Skill share groups: Agent Services manages them.
+                const aspectQueries = accessGroupListAspectQueries(keyword);
 
                 const records = await fetchRecords({
                     aspects: ["access-group-details"],
