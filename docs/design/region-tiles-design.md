@@ -2,9 +2,9 @@
 
 ## Status
 
-**Proposed — design for review, not an implemented or benchmarked capability.**
+**Proposed — design for review. The format is decided from benchmarks on the real tile set: Martin with PMTiles archives (section 3.3). Not released yet.**
 
-This proposal targets the MAGDA `next` branch. It defines a new independently released module, `magda-io/magda-region-tiles`, and the integration changes required in MAGDA core. The preferred implementation is Martin serving immutable local tile archives. MBTiles and PMTiles are both candidates; the archive format and resource defaults will be confirmed against the existing tile collection before implementation is finalised.
+This proposal targets the MAGDA `next` branch. It defines a new independently released module, `magda-io/magda-region-tiles`, and the integration changes required in MAGDA core. The implementation is Martin serving immutable local PMTiles archives. The format and the resource defaults were chosen by benchmarking NGINX, Martin + MBTiles and Martin + PMTiles with the existing tile collection.
 
 ## 1. Motivation and scope
 
@@ -67,18 +67,18 @@ Other map dependencies are distinct: `web-server.regionFacetBaseMap` configures 
 
 ### 3.1. Existing data characteristics
 
-The maintainer has a local copy of the static tiles. Reported figures (not independently measured in this proposal):
+Measured on the maintainer's copy of the static tiles (all eight layers):
 
 | Quantity | Value |
 | --- | ---: |
-| Reported item count (may include directories) | 1,131,251 |
-| Logical bytes | 849,413,008 bytes (~849 MB / 810 MiB) |
-| Allocated disk space on the source filesystem | ~4.82 GB |
-| Mean logical bytes per reported item | ~751 bytes |
-| Allocated/logical ratio | ~5.67× |
-| Disk overhead relative to logical bytes | ~3.97 GB (~82.4%) |
+| Tiles | 1,123,298 |
+| Directories | 7,945 |
+| Tile bytes | 849,216,501 (~849 MB / 810 MiB) |
+| Allocated disk space on the source filesystem | 4.82 GB (5.7× the tile bytes) |
+| Mean / largest tile | 756 bytes / 3.3 MB (SA1, zoom 4) |
+| Distinct tiles | 222,421 (20%) |
 
-These figures demonstrate a small-file problem, not 4.82 GB of MVT payload. The count may include directories, so the actual file count and per-file mean should be measured during inventory. For illustration, if every reported item were a non-empty single-block file on a 4 KiB-block filesystem, the allocated blocks alone would occupy about 4.63 GB; actual filesystem data, metadata and inode allocation vary. Do not extrapolate the Mac disk allocation directly to all Linux container storage drivers or registry transfer sizes. A million small files also imply many directory/inode lookups, archive entries and image extract/delete operations. Kubernetes monitors both available space and inodes for node pressure ([Kubernetes documentation](https://kubernetes.io/docs/concepts/scheduling-eviction/node-pressure-eviction/)).
+The tiles are uncompressed MVT, none are empty, and all layers cover zoom 0–12. The size on disk is a small-file problem, not 4.82 GB of MVT payload: the mean tile is far smaller than a disk block. 80% of the tiles repeat another tile of their layer (mostly the inside of a large region), so an archive that stores identical tiles once saves space on top of packing. A million small files also mean many directory/inode lookups, archive entries and image extract/delete operations, and Kubernetes monitors both available space and inodes for node pressure ([Kubernetes documentation](https://kubernetes.io/docs/concepts/scheduling-eviction/node-pressure-eviction/)).
 
 ### 3.2. Candidate solutions
 
@@ -98,22 +98,40 @@ These figures demonstrate a small-file problem, not 4.82 GB of MVT payload. The 
 | Runtime dependencies | NGINX only | Martin (embedded SQLite; no DB server) | Martin | Server + spatial DB |
 | Maintenance | Very low | Low | Low | Higher |
 
-**Recommendation:** choose an archive-backed service (Martin with MBTiles or PMTiles) as the preferred direction. NGINX is the baseline and a credible fallback, especially for a smaller tile set or a deployment with plenty of storage/inodes and a strict requirement for the original URL shape. Dynamic PostGIS tiling adds unnecessary operational complexity for immutable public boundaries and is excluded from the MVP.
+**Recommendation:** choose an archive-backed service (Martin with PMTiles, see section 3.3). NGINX is the baseline and a credible fallback, especially for a smaller tile set or a deployment with plenty of storage/inodes and a strict requirement for the original URL shape. Dynamic PostGIS tiling adds unnecessary operational complexity for immutable public boundaries and is excluded from the MVP.
 
-NGINX can send files efficiently with `sendfile` and use a bounded `open_file_cache` ([NGINX core directives](https://nginx.org/en/docs/http/ngx_http_core_module.html)); it is likely to have the smallest application CPU/memory footprint. The larger issue is the storage and deployment cost of over a million filesystem entries on the nodes. Martin serves local archives without PostGIS ([tile sources](https://maplibre.org/martin/sources-tiles/), [MBTiles](https://maplibre.org/martin/sources-mbtiles/), [PMTiles](https://maplibre.org/martin/sources-pmtiles/)). MBTiles adds indexed SQL lookup and SQLite page caches; PMTiles uses a packed directory and is particularly appropriate for immutable data. Martin's docs describe MBTiles as somewhat faster and PMTiles as typically smaller, with little difference when cached; confirm on this dataset rather than transferring generic benchmarks. Serving PMTiles directly from NGINX using HTTP ranges would require PMTiles-aware clients; current MAGDA Leaflet clients expect individual XYZ tile responses.
+NGINX can send files efficiently with `sendfile` and use a bounded `open_file_cache` ([NGINX core directives](https://nginx.org/en/docs/http/ngx_http_core_module.html)); it is likely to have the smallest application CPU/memory footprint. The larger issue is the storage and deployment cost of over a million filesystem entries on the nodes. Martin serves local archives without PostGIS ([tile sources](https://maplibre.org/martin/sources-tiles/), [MBTiles](https://maplibre.org/martin/sources-mbtiles/), [PMTiles](https://maplibre.org/martin/sources-pmtiles/)). MBTiles adds indexed SQL lookup and SQLite page caches; PMTiles uses a packed directory and is particularly appropriate for immutable data. Martin's docs describe MBTiles as somewhat faster and PMTiles as typically smaller, with little difference when cached; on this dataset PMTiles was both smaller and at least as fast (section 3.3). Serving PMTiles directly from NGINX using HTTP ranges would require PMTiles-aware clients; current MAGDA Leaflet clients expect individual XYZ tile responses.
 
-If the runtime uses normal extracted image layers, the static files must be created/deleted individually on each node even if the compressed registry blob is smaller. Immutable layers are generally shared by pods on the same node, so estimate data storage per distinct node with the image cached, not per replica. For example, **if** the static layer allocated 4.82 GB per node and a packed archive layer measured 0.9 GB, on three nodes data alone would be ~14.46 GB versus ~2.7 GB (~11.76 GB saved). The 0.9 GB figure is illustrative only; actual packed size, compressed blobs, image base layers, storage backend and concurrent old/new versions must be measured. Node image storage is not the same as a pod's writable ephemeral-storage allocation. Allow room for rolling-upgrade image overlap and monitor `imagefs` disk/inodes.
+If the runtime uses normal extracted image layers, the static files must be created/deleted individually on each node even if the compressed registry blob is smaller. Immutable layers are generally shared by pods on the same node, so estimate data storage per distinct node with the image cached, not per replica. On three nodes the unpacked data alone is ~14.6 GB as static files versus ~1 GB as PMTiles. Node image storage is not the same as a pod's writable ephemeral-storage allocation. Allow room for rolling-upgrade image overlap and monitor `imagefs` disk/inodes.
 
-Martin currently documents a 512 MB default total cache budget, divided among tile, PMTiles directory, font and sprite caches ([configuration](https://maplibre.org/martin/config-file/)). This is a capacity, not an immediate RSS allocation. For this use case test disabling the application cache and limiting it to ~32 MB; account for the OS page cache, SQLite connections, runtime allocations and concurrency. NGINX can also cache file metadata, and per-file kernel cache entries may be significant as access becomes broad. Application RSS alone is therefore not the full cluster memory cost. Compare equivalent wire encoding (pre-compressed versus on-demand gzip) and account for the gateway's own overhead.
+Martin currently documents a 512 MB default total cache budget, divided among tile, PMTiles directory, font and sprite caches ([configuration](https://maplibre.org/martin/config-file/)). This is a capacity, not an immediate RSS allocation. For this use case the tile cache is off and only a small PMTiles directory cache is kept (section 3.3); account for the OS page cache, SQLite connections, runtime allocations and concurrency. NGINX can also cache file metadata, and per-file kernel cache entries may be significant as access becomes broad. Application RSS alone is therefore not the full cluster memory cost. Compare equivalent wire encoding (pre-compressed versus on-demand gzip) and account for the gateway's own overhead.
 
-| Initial sizing for benchmark (not measured minima) | NGINX | Martin, small/disabled cache |
-| --- | ---: | ---: |
-| CPU request | 10m | 25m |
-| Memory request | 16Mi | 64Mi |
-| Memory limit | 128Mi | 256Mi |
-| Replicas | 1 | 1 |
+### 3.3. Benchmark results and decision
 
-Prefer no tight CPU limit until measured; test with sufficiently large/concurrent tiles to detect OOMs, throttling and cache pressure. Set production requests/limits from measured behaviour, not this table.
+**Decision: Martin 2.1.0 + PMTiles**, no tile cache, an 8 MB PMTiles directory cache, 2 workers and one replica. Requests 25m CPU / 64Mi memory, memory limit 256Mi, no CPU limit.
+
+The three prototypes ran on minikube (arm64, 5 CPUs, one node) with the real tile set and the same request mixes. The full results, the harness and its limits are in [`magda-region-tiles/bench`](https://github.com/magda-io/magda-region-tiles/blob/main/bench/RESULTS.md).
+
+| | A: NGINX, static files | B: Martin + MBTiles | C: Martin + PMTiles |
+| --- | ---: | ---: | ---: |
+| Unpacked data on a node | 4.77–4.87 GB | 725 MB flat, 376 MB normalised | **324 MB** |
+| Inodes | 1.13 million | 9 | **9** |
+| Image size in the registry | 287–357 MB | 339–364 MB | 325 MB |
+| Pull + extract on a clean node (local registry) | 67–109 s | 2.6–4.6 s | **2.7–3.3 s** |
+| Image removal | 6–19 s | ~0.1 s | ~0.1 s |
+| Direct, 50 clients: requests/s, p95 | 10,600–17,300, 8–14 ms | 19,300, 7.1 ms | 24,800, 5.6 ms |
+| Cold tiles, 10 clients: requests/s, p95 | ~5,300, 4–5 ms | 18,600, 1.5 ms | 22,400, 1.3 ms |
+| CPU per tile (direct) | 0.04–0.07 ms | ~0.1 ms | ~0.05 ms |
+| Application memory under load | 15 MiB | 200–240 MiB | **30–50 MiB** |
+| Through MAGDA's gateway, 10 clients: requests/s, p95 | 306, 91 ms | 326, 92 ms | 312, 94 ms |
+
+(B without a tile cache and normalised, C with the directory cache only, except where stated.)
+
+- **Node cost decides against static files.** They need 1.13 million inodes and 15 times the disk on every node, and over a minute more to pull or upgrade. NGINX's low application memory is partly offset by ~90 MiB of kernel memory for the files it opened.
+- **Behind the gateway, the server makes no difference.** The gateway uses 0.5–0.8 ms of CPU per request, 4–6 times what Martin does, and its default 200m CPU limit throttles it at about 300 tile requests/s (about 25 region panel views per second). To serve more, raise the gateway's CPU or replicas.
+- **PMTiles over MBTiles**: smaller, and about a seventh of the memory in Martin. MBTiles got close to the 256Mi limit.
+- **Keep the PMTiles directory cache.** With `cache.size_mb: 0` alone, Martin also turns off the directory cache and uses 4–6 times the CPU per tile. A separate 8 MB directory cache avoids that; a 32 MB tile cache on top made no clear difference.
+- **Parity**: every tile of every archive was read back and compared with the original. All 1,123,298 match byte for byte after gunzipping, with none missing or extra.
 
 ## 4. Proposed deployment architecture
 
@@ -141,7 +159,7 @@ https://magda.example.com/api/v0/region-tiles/SA2_2021/12/3766/2459
 
 The URL lacks the previous `.pbf` suffix, but the client uses the URL template and binary response, not its extension. Test browser decoding through the gateway with correct MVT MIME type (e.g. `application/vnd.mapbox-vector-tile`), content encoding, response length and validators. Compressed data must not be delivered to a client as unlabelled compressed bytes or double-compressed in the proxy. If there is a concrete requirement for the old URL suffix, use an explicit compatibility rewrite/route rather than changing MVT payloads or creating a custom tile application. The NGINX fallback can retain `.pbf` exactly.
 
-Missing tile requests within valid layers (e.g. ocean areas) must not cause server errors; verify native 204/404 behaviour with the current Leaflet plugin. Invalid coordinates/unknown sources should be rejected; prevent arbitrary file access. `GET` and `HEAD` only for browser-facing routes (confirm `HEAD` support in the chosen pinned server). Keep health and operational/admin endpoints cluster-internal; disable unused web UI, mutation/reload endpoints and any remote source discovery. If the chosen server exposes operational endpoints on the same listener, restrict gateway routing to known source prefixes (section 6.1). Public TileJSON may be exposed for an individual known source, provided URLs do not advertise cluster-internal hosts or broken prefixes; the MVP does not depend on TileJSON or catalogue discovery.
+Missing tile requests within valid layers (e.g. ocean areas) must not cause server errors: Martin answers `204`, and the current Leaflet plugin draws nothing for it. Invalid coordinates/unknown sources should be rejected; prevent arbitrary file access. `GET` and `HEAD` only for browser-facing routes (confirm `HEAD` support in the chosen pinned server). Keep health and operational/admin endpoints cluster-internal; disable unused web UI, mutation/reload endpoints and any remote source discovery. If the chosen server exposes operational endpoints on the same listener, restrict gateway routing to known source prefixes (section 6.1). Public TileJSON may be exposed for an individual known source, provided URLs do not advertise cluster-internal hosts or broken prefixes; the MVP does not depend on TileJSON or catalogue discovery. Martin builds those URLs from the request's `Host`, which the gateway sets to the internal service, so the gateway doesn't expose TileJSON (section 6.1).
 
 Caching: set explicit tile `Cache-Control` and `ETag`/`Last-Modified` as supported. For unversioned URLs choose a bounded TTL (e.g. one day initially) to avoid stale tiles after upgrade; use long-lived `immutable` caching only for URLs that include an immutable asset version. Don't cache transient failures indefinitely. Avoid caching user-dependent responses publicly; these boundary tiles are public and identical for all users/tenants. Confirm normal gateway compression, credential stripping, cache handling and no extra auth/policy overhead per request. Monitor requests, response latency/size, invalid requests, 5xx and readiness. Use reasonable request concurrency/rate bounds and bounded logs to avoid resource pressure. No directory listing or tile-data writes from HTTP requests.
 
@@ -238,14 +256,14 @@ For the built-in Martin deployment, prefer generating an allowlisted set of sour
 gateway:
   additionalRoutes:
     region-tiles/SA2_2021:
-      to: http://region-tiles:3000/SA2_2021
+      to: http://region-tiles:3000/SA2_2021/
       methods: [get, head]
       auth: false
       accessControl: false
       statusCheck: false
 ```
 
-This maps the same client path `/api/v0/region-tiles/SA2_2021/12/3766/2459` to Martin's `/SA2_2021/12/3766/2459`; `/health`, `/config`, `/metrics`, `/reload`, and other non-source endpoints are not exposed by this mapping. Prove the route restriction and no fall-through to unsafe upstream endpoints with integration tests. For custom archives, expose explicitly configured source IDs through equivalent routes or a deployer-managed external HTTPS service. The service interface and URL template do not change if a broad path is used with a backend that safely restricts its public surface.
+This maps the same client path `/api/v0/region-tiles/SA2_2021/12/3766/2459` to Martin's `/SA2_2021/12/3766/2459`; `/health`, `/config`, `/metrics`, `/reload`, and other non-source endpoints are not exposed by this mapping. The trailing slash in `to` matters: a request for just `/api/v0/region-tiles/SA2_2021` becomes `/SA2_2021/`, which Martin answers with `404`, instead of its TileJSON with the internal service URL. Prove the route restriction and no fall-through to unsafe upstream endpoints with integration tests. For custom archives, expose explicitly configured source IDs through equivalent routes or a deployer-managed external HTTPS service. The service interface and URL template do not change if a broad path is used with a backend that safely restricts its public surface.
 
 Add conditional default routes in the gateway chart's [`templates/configmap.yaml`](../../deploy/helm/internal-charts/gateway/templates/configmap.yaml), after computing the effective routes (`additionalRoutes` takes precedence over `routes` today). An explicit operator-supplied broad `region-tiles` route suppresses generation of all built-in per-source routes; otherwise, generate only missing source routes and preserve explicit per-source overrides. This prevents a more specific generated route from taking precedence over an intentional broad override. Do not replace unrelated configured routes or enable unused endpoints. Coordinate the service name/port/source list and enabled flag with the `magda-core` chart. When the bundled service is disabled, don't install built-in routes. Handle `global.externalUrl` non-root base path (the gateway mounts its router under that path) and tenant domains. Site-level access control, ingress, HTTPS and proxy rules continue to apply. Confirm no user-specific headers/cookies are exposed to the tile server and that gateway default response caching does not override explicit tile cache headers.
 
@@ -362,6 +380,8 @@ Existing releases that offer the `regionMapping` override can use a separately i
 
 ## 8. Benchmark and validation plan
 
+**Done for the backend choice: the results and the decision are in section 3.3.** This section keeps the plan they followed.
+
 The chosen backend must be justified using the maintainer's actual copy, not generic server benchmarks. Do a small standalone spike before finalising image/chart versions and limits. Build A (static files + NGINX), B (Martin + MBTiles, consider normalised/deduplicated format) and C (Martin + PMTiles). Pin server versions. Use identical tile corpus, zooms and response semantics; measure local native and through MAGDA gateway; don't confuse compressed transfer size with unpacked disk allocation. Disable on-demand compression or compare equally pre-compressed responses where applicable. Record host architecture, filesystem/runtime/storage driver, CPU/memory limits, concurrency, caching settings and sample counts. For each archive format record actual size, tile count, coordinate coverage and decoded-content parity.
 
 | Metric / case | Purpose |
@@ -375,7 +395,7 @@ The chosen backend must be justified using the maintainer's actual copy, not gen
 | Resource use/throughput through the gateway as well as direct HTTP | Verify proxy is not the bottleneck or source of unexpected decoding problems |
 | Single/parallel users; sustained load and short bursts | Detect memory/CPU pressure; choose resource limits and verify scaling needs |
 
-For comparisons, predefine a repeatable request corpus and representative concurrent users (include single-user interactive bursts, and increasing concurrency, e.g. 1/10/50 clients), run at least several repeated trials with consistent cold/warm definitions, timings and settings. Use real tile sizes and max tiles as well as small average tiles. Don't drop the OS page cache on a shared production node; use isolated test nodes for cold trials. Set an acceptable UI latency/error baseline relative to the existing NGINX prototype; archive-backed solutions should not create noticeable region-panel regressions. The chosen format must substantially reduce inode/extraction burden and have node/image storage and runtime requirements suitable for MAGDA's typical cluster sizes. Prefer the smaller/simpler archive when both meet parity and latency goals; choose NGINX if the archive cost/compatibility or runtime regressions outweigh the node-storage advantage. Record results and the decision before publishing the default image. No measured results are claimed by this proposal.
+For comparisons, predefine a repeatable request corpus and representative concurrent users (include single-user interactive bursts, and increasing concurrency, e.g. 1/10/50 clients), run at least several repeated trials with consistent cold/warm definitions, timings and settings. Use real tile sizes and max tiles as well as small average tiles. Don't drop the OS page cache on a shared production node; use isolated test nodes for cold trials. Set an acceptable UI latency/error baseline relative to the existing NGINX prototype; archive-backed solutions should not create noticeable region-panel regressions. The chosen format must substantially reduce inode/extraction burden and have node/image storage and runtime requirements suitable for MAGDA's typical cluster sizes. Prefer the smaller/simpler archive when both meet parity and latency goals; choose NGINX if the archive cost/compatibility or runtime regressions outweigh the node-storage advantage. Record results and the decision before publishing the default image.
 
 ### Test and acceptance checklist
 
