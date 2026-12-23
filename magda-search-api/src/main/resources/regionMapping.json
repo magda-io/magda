@@ -3,7 +3,7 @@
     "regionWmsMap": {
         "STE": {
             "layerName": "STE_2021",
-            "server": "https://tiles.magda.io/STE_2021/{z}/{x}/{y}.pbf",
+            "server": "/api/v0/region-tiles/STE_2021/{z}/{x}/{y}",
             "serverType": "MVT",
             "serverMaxNativeZoom": 12,
             "serverMinZoom": 0,
@@ -18,7 +18,7 @@
         },
         "SA1": {
             "layerName": "SA1_2021",
-            "server": "https://tiles.magda.io/SA1_2021/{z}/{x}/{y}.pbf",
+            "server": "/api/v0/region-tiles/SA1_2021/{z}/{x}/{y}",
             "serverType": "MVT",
             "serverMaxNativeZoom": 12,
             "serverMinZoom": 0,
@@ -38,7 +38,7 @@
         },
         "SA2": {
             "layerName": "SA2_2021",
-            "server": "https://tiles.magda.io/SA2_2021/{z}/{x}/{y}.pbf",
+            "server": "/api/v0/region-tiles/SA2_2021/{z}/{x}/{y}",
             "serverType": "MVT",
             "serverMaxNativeZoom": 12,
             "serverMinZoom": 0,
@@ -58,7 +58,7 @@
         },
         "SA3": {
             "layerName": "SA3_2021",
-            "server": "https://tiles.magda.io/SA3_2021/{z}/{x}/{y}.pbf",
+            "server": "/api/v0/region-tiles/SA3_2021/{z}/{x}/{y}",
             "serverType": "MVT",
             "serverMaxNativeZoom": 12,
             "serverMinZoom": 0,
@@ -78,7 +78,7 @@
         },
         "SA4": {
             "layerName": "SA4_2021",
-            "server": "https://tiles.magda.io/SA4_2021/{z}/{x}/{y}.pbf",
+            "server": "/api/v0/region-tiles/SA4_2021/{z}/{x}/{y}",
             "serverType": "MVT",
             "serverMaxNativeZoom": 12,
             "serverMinZoom": 0,
@@ -98,7 +98,7 @@
         },
         "LGA": {
             "layerName": "LGA_2023",
-            "server": "https://tiles.magda.io/LGA_2023/{z}/{x}/{y}.pbf",
+            "server": "/api/v0/region-tiles/LGA_2023/{z}/{x}/{y}",
             "serverType": "MVT",
             "serverMaxNativeZoom": 12,
             "serverMinZoom": 0,
@@ -113,7 +113,7 @@
         },
         "ELB": {
             "layerName": "ELB_2021",
-            "server": "https://tiles.magda.io/ELB_2021/{z}/{x}/{y}.pbf",
+            "server": "/api/v0/region-tiles/ELB_2021/{z}/{x}/{y}",
             "serverType": "MVT",
             "serverMaxNativeZoom": 12,
             "serverMinZoom": 0,
@@ -128,7 +128,7 @@
         },
         "POA": {
             "layerName": "POA_2021",
-            "server": "https://tiles.magda.io/POA_2021/{z}/{x}/{y}.pbf",
+            "server": "/api/v0/region-tiles/POA_2021/{z}/{x}/{y}",
             "serverType": "MVT",
             "serverMaxNativeZoom": 12,
             "serverMinZoom": 0,
