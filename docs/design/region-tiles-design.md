@@ -20,6 +20,8 @@ Make a standard MAGDA installation self-contained for **region boundary overlays
 - Minimise operational, CPU, memory and node/image storage costs; reuse maintained open-source serving software rather than build a new application API.
 - Ship reproducible, versioned images and an OCI Helm chart via the existing MAGDA release conventions.
 
+> **Update, 24 December 2026: the electoral layer changes.** `ELB_2021` is replaced by `CED_2021`, the ABS version of the same 2021 divisions, on the map and in the region index. The AEC's licence limits what the people who receive the data may do with it, while the ABS data is CC BY 4.0 like the other layers. Division names and region IDs stay the same, and boundaries differ slightly. The region index version goes from 27 to 28, so this layer is an exception to the hosting-only goal and to the non-goals below. The other seven layers are unchanged. Where this document says `ELB_2021` / `Elect_div`, the implementation uses `CED_2021` / `CED_NAME_2021`.
+
 ### Non-goals
 
 - Replacing the region index, changing the search query engine, re-indexing datasets/regions or updating boundary vintages.
