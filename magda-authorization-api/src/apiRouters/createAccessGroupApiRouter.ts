@@ -151,16 +151,6 @@ export default function createAccessGroupApiRouter(options: ApiRouterOptions) {
         }
     }
 
-    // Agent Services tags each Agent Skill share group with `agent-skill-share` (the web client hides groups with
-    // it) and `agent-skill-share-<digest>` (binds the group to one skill). Both are reserved for its groups.
-    function isAgentSkillShareKeyword(keyword: unknown) {
-        return (
-            typeof keyword === "string" &&
-            (keyword === "agent-skill-share" ||
-                keyword.startsWith("agent-skill-share-"))
-        );
-    }
-
     // Whether the caller holds an unconstrained grant of an access group operation: the decision is made on a
     // group no ownership, org unit or pre-authorised constraint covers. For create, that's a group to be
     // created; for the other operations, a group record.
@@ -486,7 +476,7 @@ export default function createAccessGroupApiRouter(options: ApiRouterOptions) {
                 const keywords = res.locals.accessGroupCreationData
                     .keywords as string[];
                 if (
-                    keywords.some(isAgentSkillShareKeyword) &&
+                    keywords.some((k) => k.startsWith("agent-skill-share-")) &&
                     !(await hasUnconstrainedAccessGroupPermission(
                         req,
                         "object/accessGroup/create"
@@ -879,7 +869,11 @@ export default function createAccessGroupApiRouter(options: ApiRouterOptions) {
                     );
                 const usesShareKeyword =
                     isArray(data?.keywords) &&
-                    data.keywords.some(isAgentSkillShareKeyword);
+                    data.keywords.some(
+                        (k: any) =>
+                            typeof k === "string" &&
+                            k.startsWith("agent-skill-share-")
+                    );
                 if (
                     (widens || usesShareKeyword) &&
                     !(await hasUnconstrainedAccessGroupPermission(
