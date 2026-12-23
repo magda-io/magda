@@ -32,7 +32,10 @@ import DateDisplayWithTooltip from "Components/DateDisplayWithTooltip";
 import VisibleForUser from "../VisibleForUser";
 import { User } from "reducers/userManagementReducer";
 import { StateType } from "reducers/reducer";
-import { accessGroupListAspectQueries } from "./accessGroupListQueries";
+import {
+    accessGroupListAspectQueries,
+    isAgentSkillShareGroup
+} from "./accessGroupListQueries";
 import "./AccessGroupDataGrid.scss";
 import { ADMIN_USERS_ROLE_ID } from "@magda/typescript-common/dist/authorization-api/constants.js";
 import { getUrlWithPopUpQueryString } from "helpers/popupUtils";
@@ -78,7 +81,7 @@ const AccessGroupDataGrid: FunctionComponent<PropsType> = (
 
     // Agent Skill share groups are managed by Agent Services (from each
     // skill's sharing settings), so they're hidden. Admins can show them to
-    // audit or clean up.
+    // audit or clean up (view or delete, never edit).
     const isAdmin = useSelector<StateType, boolean>((state) =>
         isAdminUser(state?.userManagement?.user)
     );
@@ -314,22 +317,28 @@ const AccessGroupDataGrid: FunctionComponent<PropsType> = (
                                                 icon={<MdPreview />}
                                             />
                                         </Link>
-                                        <IconButton
-                                            size="md"
-                                            title="Edit the access group"
-                                            aria-label="Edit the access group"
-                                            icon={<MdBorderColor />}
-                                            onClick={() =>
-                                                accessGroupFormRef?.current?.open(
-                                                    rowData?.id,
-                                                    () => {
-                                                        setDataReloadToken(
-                                                            `${Math.random()}`
-                                                        );
-                                                    }
-                                                )
-                                            }
-                                        />
+                                        {/* The form manages record groups only: saving a share group
+                                            through it would break the skill's sharing. */}
+                                        {isAgentSkillShareGroup(
+                                            rowData
+                                        ) ? null : (
+                                            <IconButton
+                                                size="md"
+                                                title="Edit the access group"
+                                                aria-label="Edit the access group"
+                                                icon={<MdBorderColor />}
+                                                onClick={() =>
+                                                    accessGroupFormRef?.current?.open(
+                                                        rowData?.id,
+                                                        () => {
+                                                            setDataReloadToken(
+                                                                `${Math.random()}`
+                                                            );
+                                                        }
+                                                    )
+                                                }
+                                            />
+                                        )}
                                         <IconButton
                                             size="md"
                                             title="Delete the access group"

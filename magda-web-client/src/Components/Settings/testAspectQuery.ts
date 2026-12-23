@@ -3,6 +3,7 @@
  * pulls in typescript-common's SQL helpers, which jest can't load from here.
  */
 export enum AspectQueryOperators {
+    "!=" = ":!",
     patternMatch = ":?",
     arrayContains = ":<|",
     arrayNotContains = ":!<|"

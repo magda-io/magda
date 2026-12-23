@@ -5,7 +5,7 @@ jest.mock("api-clients/RegistryApis", () =>
 // eslint-disable-next-line import/first
 import {
     accessGroupListAspectQueries,
-    AGENT_SKILL_SHARE_KEYWORD
+    isAgentSkillShareGroup
 } from "./accessGroupListQueries";
 
 function describeQueries(keyword: string, show: boolean): string[] {
@@ -14,24 +14,39 @@ function describeQueries(keyword: string, show: boolean): string[] {
     );
 }
 
-describe("accessGroupListAspectQueries", () => {
-    it("uses Agent Services' share keyword", () => {
-        expect(AGENT_SKILL_SHARE_KEYWORD).toBe("agent-skill-share");
-    });
+const EXCLUDE_SHARE_GROUPS = [
+    "access-group-details.resourceUri:!object/agentSkill/user|true",
+    "access-group-details.resourceUri:!object/agentSkill/system|true"
+];
 
-    it("leaves out share groups with an AND query unless asked to show them", () => {
-        expect(describeQueries("", false)).toEqual([
-            "access-group-details.keywords:!<|agent-skill-share|true"
-        ]);
+describe("accessGroupListAspectQueries", () => {
+    it("leaves out both Agent Skill resource types with AND queries unless asked to show them", () => {
+        expect(describeQueries("", false)).toEqual(EXCLUDE_SHARE_GROUPS);
         expect(describeQueries("", true)).toEqual([]);
     });
 
-    it("matches a trimmed keyword on title, description or keywords (OR), alongside the exclusion", () => {
+    it("matches a trimmed keyword on name, description or keywords (OR), alongside the exclusion", () => {
         expect(describeQueries("  farm ", false)).toEqual([
-            "access-group-details.title:?%farm%|false",
+            "access-group-details.name:?%farm%|false",
             "access-group-details.description:?%farm%|false",
             "access-group-details.keywords:<|farm|false",
-            "access-group-details.keywords:!<|agent-skill-share|true"
+            ...EXCLUDE_SHARE_GROUPS
         ]);
+    });
+});
+
+describe("isAgentSkillShareGroup", () => {
+    it("is true only for the Agent Skill resource types", () => {
+        expect(
+            isAgentSkillShareGroup({ resourceUri: "object/agentSkill/user" })
+        ).toBe(true);
+        expect(
+            isAgentSkillShareGroup({ resourceUri: "object/agentSkill/system" })
+        ).toBe(true);
+        expect(isAgentSkillShareGroup({ resourceUri: "object/record" })).toBe(
+            false
+        );
+        expect(isAgentSkillShareGroup({})).toBe(false);
+        expect(isAgentSkillShareGroup(undefined)).toBe(false);
     });
 });

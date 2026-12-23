@@ -1,18 +1,25 @@
 import { AspectQuery, AspectQueryOperators } from "api-clients/RegistryApis";
 
 /**
- * Agent Services tags every Access Group it creates to share an Agent Skill
- * with this keyword (see magda-agent-manager `skills/access.ts`).
+ * Access groups of these resource types share one published Agent Skill.
+ * Agent Services creates and manages them (from each skill's sharing
+ * settings); the access group pages can't manage them.
  */
-export const AGENT_SKILL_SHARE_KEYWORD = "agent-skill-share";
+export const AGENT_SKILL_SHARE_GROUP_RESOURCE_URIS = [
+    "object/agentSkill/user",
+    "object/agentSkill/system"
+];
+
+export function isAgentSkillShareGroup(group?: Record<string, any>): boolean {
+    return AGENT_SKILL_SHARE_GROUP_RESOURCE_URIS.includes(group?.resourceUri);
+}
 
 /**
- * Aspect queries for the access group list.
+ * Aspect queries for an access group list.
  *
- * A keyword matches the title, description or keywords (OR). Unless
- * `showAgentSkillShareGroups` is set, Agent Skill share groups are left out
- * (AND). The registry treats a group with no keywords as not containing the
- * keyword, so such a group is still listed.
+ * A keyword matches the name, description or keywords (OR). Unless
+ * `showAgentSkillShareGroups` is set, Agent Skill share groups are left out by
+ * their resource type (AND).
  */
 export function accessGroupListAspectQueries(
     keyword: string,
@@ -23,7 +30,7 @@ export function accessGroupListAspectQueries(
     if (keyword) {
         aspectQueries.push(
             new AspectQuery(
-                "access-group-details.title",
+                "access-group-details.name",
                 AspectQueryOperators.patternMatch,
                 `%${keyword}%`,
                 false
@@ -44,11 +51,14 @@ export function accessGroupListAspectQueries(
     }
     if (!showAgentSkillShareGroups) {
         aspectQueries.push(
-            new AspectQuery(
-                "access-group-details.keywords",
-                AspectQueryOperators.arrayNotContains,
-                AGENT_SKILL_SHARE_KEYWORD,
-                true
+            ...AGENT_SKILL_SHARE_GROUP_RESOURCE_URIS.map(
+                (resourceUri) =>
+                    new AspectQuery(
+                        "access-group-details.resourceUri",
+                        AspectQueryOperators["!="],
+                        resourceUri,
+                        true
+                    )
             )
         );
     }
