@@ -31,6 +31,11 @@ render broad-route --set 'gateway.additionalRoutes.region-tiles.to=http://my-til
 render source-override --set 'gateway.additionalRoutes.region-tiles/SA2_2021.to=http://my-tiles:8080/SA2'
 render custom-routes --set 'gateway.routes.search.to=http://search-api/v0' \
     --set 'gateway.routes.search.auth=true'
+# what a preview deployment sets for the images built from this repo
+render global-image --set global.image.tag=my-branch \
+    --set global.image.repository=registry.example.com/magda
+render image-override --set global.image.tag=my-branch \
+    --set region-tiles.image.tag=custom
 render custom-sources --set 'gateway.regionTiles.sources={STE_2021,MY_REGIONS}'
 
 # Opting out with a web client and search API needs an alternative.
@@ -141,5 +146,14 @@ assert.equal(tileRoutes(r).length, sources.length);
 
 // custom source list
 assert.deepEqual(tileRoutes(routes("custom-sources")), ["region-tiles/MY_REGIONS", "region-tiles/STE_2021"]);
+
+// the service has its own releases: `global.image` (e.g. a branch tag) doesn't apply, its own `image` does
+const image = (name, deployment) =>
+    find(name, "Deployment", deployment).match(/^\s+image: "?([^"\s]+)"?$/m)[1];
+const tilesImage = image("default", "qualification-region-tiles");
+assert.match(tilesImage, /^ghcr\.io\/magda-io\/magda-region-tiles:\d+\.\d+\.\d+/);
+assert.equal(image("global-image", "gateway"), "registry.example.com/magda/magda-gateway:my-branch");
+assert.equal(image("global-image", "qualification-region-tiles"), tilesImage);
+assert.equal(image("image-override", "qualification-region-tiles"), "ghcr.io/magda-io/magda-region-tiles:custom");
 console.log("region tiles render checks passed");
 NODE
