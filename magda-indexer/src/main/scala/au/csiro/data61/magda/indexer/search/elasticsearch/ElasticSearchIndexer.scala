@@ -17,6 +17,7 @@ import au.csiro.data61.magda.model.misc.{DataSet, Distribution}
 import au.csiro.data61.magda.search.elasticsearch.ElasticSearchImplicits._
 import au.csiro.data61.magda.search.elasticsearch.Exceptions._
 import au.csiro.data61.magda.search.elasticsearch._
+import au.csiro.data61.magda.spatial.RegionSources
 import au.csiro.data61.magda.util.ErrorHandling.retry
 import com.sksamuel.elastic4s.requests.admin.OpenIndexRequest
 import com.sksamuel.elastic4s.requests.bulk.BulkRequest
@@ -364,7 +365,7 @@ class ElasticSearchIndexer(
               definition.name,
               definition.version
             )
-            Future.successful(Unit)
+            resumeIndex(client, definition)
           case None =>
             logger.info(
               "{} index version {} does not exist, creating",
@@ -374,6 +375,16 @@ class ElasticSearchIndexer(
             buildIndex(client, definition)
         }
     })
+
+  private def resumeIndex(
+      client: ElasticClient,
+      definition: IndexDefinition
+  ): Future[Any] =
+    definition.resume match {
+      case Some(resumeFunc) =>
+        resumeFunc(client, indices, config)(materializer, system)
+      case None => Future.successful(Unit)
+    }
 
   private def buildIndex(
       client: ElasticClient,
@@ -399,7 +410,8 @@ class ElasticSearchIndexer(
     }
 
     snapshotFuture flatMap {
-      case RestoreSuccess => Future.successful(Unit) // no need to reindex
+      case RestoreSuccess =>
+        resumeIndex(client, definition) // no need to reindex
       case RestoreFailure =>
         deleteIndex(client, definition)
           .flatMap { _ =>
@@ -457,6 +469,17 @@ class ElasticSearchIndexer(
       .map { _ =>
         Unit
       }
+
+  private lazy val regionSources = new RegionSources(
+    config.getConfig("regionSources")
+  ).sources
+
+  def missingRegionTypes(): Future[Seq[String]] =
+    setupFuture.flatMap(
+      client =>
+        new RegionIndexLoader(client, indices, regionSources)
+          .missingRegionTypes()
+    )
 
   def isEmpty(index: Indices.Index): Future[Boolean] = {
     for {

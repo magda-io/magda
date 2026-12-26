@@ -11,7 +11,7 @@ import au.csiro.data61.magda.indexer.external.registry.DatasetApi
 import au.csiro.data61.magda.indexer.search.SearchIndexer
 import com.typesafe.config.Config
 import akka.http.scaladsl.marshallers.sprayjson.SprayJsonSupport._
-import spray.json.{JsFalse, JsObject, JsTrue}
+import spray.json.{JsArray, JsObject, JsString, JsTrue, JsValue}
 
 class IndexerApi(
     crawler: Crawler,
@@ -53,15 +53,25 @@ class IndexerApi(
               complete(StatusCodes.OK, JsObject("live" -> JsTrue))
             }
           } ~
-            // indexer setup job including region indexing work that may take long time (30 mins) depends on config.
-            // therefore, you might not want to use this endpoint as k8s readiness probe endpoint
+            // Regions are loaded in the background, which may take long time (30 mins) depends on config.
+            // The indexer is ready before that. `missingRegionTypes` lists the region types that aren't loaded yet.
             path("ready") {
               get {
                 if (indexer.isReady) {
-                  complete(
-                    StatusCodes.OK,
-                    JsObject("ready" -> JsTrue)
-                  )
+                  onComplete(indexer.missingRegionTypes()) { result =>
+                    complete(
+                      StatusCodes.OK,
+                      JsObject(
+                        Map[String, JsValue]("ready" -> JsTrue) ++ result.toOption
+                          .map(
+                            types =>
+                              "missingRegionTypes" -> JsArray(
+                                types.map(JsString(_)).toVector
+                              )
+                          )
+                      )
+                    )
+                  }
                 } else {
                   complete(StatusCodes.ServiceUnavailable, "not ready")
                 }

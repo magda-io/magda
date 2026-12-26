@@ -2,6 +2,7 @@ package au.csiro.data61.magda.spatial
 
 import java.io.File
 import java.nio.charset.StandardCharsets
+import java.nio.file.{Files, StandardCopyOption}
 import java.security.MessageDigest
 import akka.actor.ActorSystem
 import akka.http.scaladsl.Http
@@ -117,14 +118,15 @@ class FileRegionLoader(regionSources: List[RegionSource])(
         file.getPath
       )
       file.getParentFile.mkdirs()
-      file.createNewFile()
+      // Download to another name first, so that an interrupted download isn't taken for a cached file
+      val downloadFile = new File(s"${file.getPath}.part")
 
       system.log.info("Indexing regions from {}", regionSource.url)
 
       sendRequestWithRedirects(regionSource.url.toString)
         .flatMap { response =>
           if (response.status == StatusCodes.OK) {
-            val fileSink = FileIO.toPath(file.toPath())
+            val fileSink = FileIO.toPath(downloadFile.toPath())
             response.entity.withoutSizeLimit().dataBytes.runWith(fileSink)
           } else {
             response.discardEntityBytes()
@@ -136,14 +138,25 @@ class FileRegionLoader(regionSources: List[RegionSource])(
           }
         }
         .flatMap { ioResult =>
-          if (ioResult.wasSuccessful) {
-            Future.successful(file)
-          } else {
+          if (!ioResult.wasSuccessful) {
             Future.failed(
               new RuntimeException(
                 s"Failed to write file: ${ioResult.getError.getMessage}"
               )
             )
+          } else if (ioResult.count == 0) {
+            Future.failed(
+              new RuntimeException(
+                s"Failed to download ${regionSource.url}: the file is empty"
+              )
+            )
+          } else {
+            Files.move(
+              downloadFile.toPath,
+              file.toPath,
+              StandardCopyOption.REPLACE_EXISTING
+            )
+            Future.successful(file)
           }
         }
         .recover {
@@ -152,9 +165,9 @@ class FileRegionLoader(regionSources: List[RegionSource])(
               "Encountered error {} while downloading shapes for {}, deleting {}",
               e.getMessage,
               regionSource.name,
-              file.getPath
+              downloadFile.getPath
             )
-            file.delete()
+            downloadFile.delete()
             throw e
         }
     }
@@ -180,6 +193,8 @@ class FileRegionLoader(regionSources: List[RegionSource])(
                 system.log.error(
                   s"region file processing failed: ${ex.getMessage}"
                 )
+                // It can't be read, so download it again next time
+                file.delete()
                 throw ex
             }
       }

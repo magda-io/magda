@@ -5,7 +5,7 @@ import akka.stream.Materializer
 import akka.stream.scaladsl.Sink
 import au.csiro.data61.magda.search.elasticsearch.ElasticSearchImplicits._
 import au.csiro.data61.magda.spatial.RegionSource.generateRegionId
-import au.csiro.data61.magda.spatial.{RegionLoader, RegionSource, RegionSources}
+import au.csiro.data61.magda.spatial.{RegionLoader, RegionSource}
 import au.csiro.data61.magda.spatial.GeometryUtils.createEnvelope
 import au.csiro.data61.magda.util.MwundoJTSConversions._
 import com.monsanto.labs.mwundo.GeoJson
@@ -55,6 +55,13 @@ case class IndexDefinition(
     indicesIndex: Indices.Index,
     definition: (Indices, Config) => CreateIndexRequest,
     create: Option[
+      (ElasticClient, Indices, Config) => (
+          Materializer,
+          ActorSystem
+      ) => Future[Any]
+    ] = None,
+    // Called when the indexer starts and the index already exists (`create` is only called for a new index)
+    resume: Option[
       (ElasticClient, Indices, Config) => (
           Materializer,
           ActorSystem
@@ -590,16 +597,22 @@ object IndexDefinition extends DefaultJsonProtocol {
             )
         applyIndexConfig(config, createIdxReq)
       },
-      create = Some(
-        (client, indices, config) =>
-          (materializer, actorSystem) => {
-            implicit val ec = actorSystem.dispatcher
-            setupRegions(client, indices)(config, materializer, actorSystem)
-            // do not return a future of setup region so that region setup won't block indexer processing request
-            Future(Unit)
-          }
-      )
+      create = Some(loadMissingRegions),
+      // the load may have failed or been interrupted
+      resume = Some(loadMissingRegions)
     )
+
+  private def loadMissingRegions(
+      client: ElasticClient,
+      indices: Indices,
+      config: Config
+  ): (Materializer, ActorSystem) => Future[Any] =
+    (materializer, actorSystem) => {
+      RegionIndexLoader(client, indices)(config, actorSystem, materializer)
+        .loadMissing()
+      // do not return the future of the region load, so that it won't block the indexer from processing requests
+      Future.successful(Unit)
+    }
 
   val publishers: IndexDefinition =
     new IndexDefinition(
@@ -692,20 +705,6 @@ object IndexDefinition extends DefaultJsonProtocol {
 
   val indices = Seq(dataSets, regions, publishers, formats)
 
-  def setupRegions(client: ElasticClient, indices: Indices)(
-      implicit
-      config: Config,
-      materializer: Materializer,
-      system: ActorSystem
-  ): Future[Any] = {
-    val regionSourceConfig = config.getConfig("regionSources")
-    val regionSources = new RegionSources(regionSourceConfig)
-
-    val loader = RegionLoader(regionSources.sources.toList)
-
-    setupRegions(client, loader, indices)
-  }
-
   implicit val geometryFactory =
     JtsSpatialContext.GEO.getShapeFactory.getGeometryFactory
 
@@ -738,6 +737,10 @@ object IndexDefinition extends DefaultJsonProtocol {
     }
   }
 
+  /**
+    * Indexes all regions of the loader. A region that OpenSearch doesn't accept is logged & counted in the result
+    * and doesn't stop the others. The future only fails if the regions can't be read or OpenSearch can't be reached.
+    */
   def setupRegions(
       client: ElasticClient,
       loader: RegionLoader,
@@ -747,7 +750,7 @@ object IndexDefinition extends DefaultJsonProtocol {
       config: Config,
       materializer: Materializer,
       system: ActorSystem
-  ): Future[Any] = {
+  ): Future[RegionIndexResult] = {
     implicit val ec = system.dispatcher
     val logger = system.log
     loader.setupRegions
@@ -912,37 +915,71 @@ object IndexDefinition extends DefaultJsonProtocol {
         logger.info("Indexing {} regions", values.length)
         client.execute(bulk(values))
       }
-      .map { result =>
-        result match {
-          case failure: RequestFailure =>
-            logger.error("Failure: {}", failure.error)
-            0
-          case results: RequestSuccess[BulkResponse] =>
-            if (result.result.errors) {
-              logger.error("Failure: {}", result.body)
-              0
-            } else {
-              logger.debug(
-                "Took {} seconds to execute request.",
-                results.result.took
-              )
-              results.result.successes.size
-            }
-        }
+      .map {
+        case failure: RequestFailure =>
+          logger.error("Failed to index regions: {}", failure.error)
+          RegionIndexResult(failed = 1)
+        case response: RequestSuccess[BulkResponse] =>
+          logger.debug(
+            "Took {} milliseconds to execute request.",
+            response.result.took
+          )
+          val failures = response.result.failures
+          failures
+            .take(10)
+            .foreach(
+              item =>
+                logger.error(
+                  "Failed to index region {}: {}",
+                  item.id,
+                  item.error.map(_.reason).getOrElse(item.status.toString)
+                )
+            )
+          // The same request can succeed later after "429 Too Many Requests" or a server error, but not after another
+          // client error, e.g. an invalid geometry
+          val (rejected, failed) = failures.partition(
+            item =>
+              item.status >= 400 && item.status < 500 && item.status != 429
+          )
+          RegionIndexResult(
+            indexed = response.result.successes.size,
+            rejected = rejected.size,
+            failed = failed.size
+          )
       }
       .recover {
         case e: Throwable =>
           logger.error(e, "Encountered error while indexing regions")
           throw e
       }
-      .runWith(
-        Sink.reduce(
-          (oldLength: AnyVal, latestValuesLength: AnyVal) =>
-            oldLength.asInstanceOf[Int] + latestValuesLength.asInstanceOf[Int]
+      .runFold(RegionIndexResult())(_ + _)
+      .map { result =>
+        logger.info(
+          "Indexed {} regions, {} rejected, {} failed",
+          result.indexed,
+          result.rejected,
+          result.failed
         )
-      )
-      .map { count =>
-        logger.info("Successfully indexed {} regions", count)
+        result
       }
   }
+}
+
+/**
+  * @param indexed number of regions in the index
+  * @param rejected number of regions that OpenSearch doesn't accept. Trying again won't help.
+  * @param failed number of failures that may not happen again, e.g. OpenSearch was too busy
+  */
+case class RegionIndexResult(
+    indexed: Int = 0,
+    rejected: Int = 0,
+    failed: Int = 0
+) {
+
+  def +(other: RegionIndexResult): RegionIndexResult =
+    RegionIndexResult(
+      indexed + other.indexed,
+      rejected + other.rejected,
+      failed + other.failed
+    )
 }
