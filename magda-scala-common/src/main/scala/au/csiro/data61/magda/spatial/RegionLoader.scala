@@ -4,6 +4,7 @@ import java.io.File
 import java.nio.charset.StandardCharsets
 import java.nio.file.{Files, StandardCopyOption}
 import java.security.MessageDigest
+import java.util.UUID
 import akka.actor.ActorSystem
 import akka.http.scaladsl.Http
 import akka.http.scaladsl.client.RequestBuilding
@@ -15,6 +16,7 @@ import akka.stream.scaladsl.{Sink, Source}
 import spray.json.JsObject
 import spray.json._
 import scala.concurrent.Future
+import scala.concurrent.duration._
 import com.typesafe.config.Config
 import scala.util.{Failure, Success}
 import au.csiro.data61.magda.util.RichConfig._
@@ -98,6 +100,20 @@ class FileRegionLoader(regionSources: List[RegionSource])(
     )
   }
 
+  /** Files that were written to recently may belong to another indexer that is still downloading */
+  private def deleteInterruptedDownloads(cacheFile: File): Unit = {
+    val oneHourAgo = System.currentTimeMillis - 1.hour.toMillis
+    Option(cacheFile.getParentFile.listFiles())
+      .getOrElse(Array.empty)
+      .filter(
+        file =>
+          file.getName.startsWith(cacheFile.getName) &&
+            file.getName.endsWith(".part") &&
+            file.lastModified < oneHourAgo
+      )
+      .foreach(_.delete())
+  }
+
   def loadABSRegions(regionSource: RegionSource): Future[File] = {
 
     val file = getCacheFile(regionSource)
@@ -118,8 +134,10 @@ class FileRegionLoader(regionSources: List[RegionSource])(
         file.getPath
       )
       file.getParentFile.mkdirs()
-      // Download to another name first, so that an interrupted download isn't taken for a cached file
-      val downloadFile = new File(s"${file.getPath}.part")
+      deleteInterruptedDownloads(file)
+      // Download to another name first, so that an interrupted download isn't taken for a cached file.
+      // The name is unique, as another indexer may use the same folder.
+      val downloadFile = new File(s"${file.getPath}.${UUID.randomUUID()}.part")
 
       system.log.info("Indexing regions from {}", regionSource.url)
 
@@ -154,7 +172,7 @@ class FileRegionLoader(regionSources: List[RegionSource])(
             Files.move(
               downloadFile.toPath,
               file.toPath,
-              StandardCopyOption.REPLACE_EXISTING
+              StandardCopyOption.ATOMIC_MOVE
             )
             Future.successful(file)
           }

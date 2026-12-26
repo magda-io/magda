@@ -11,7 +11,9 @@ import au.csiro.data61.magda.indexer.external.registry.DatasetApi
 import au.csiro.data61.magda.indexer.search.SearchIndexer
 import com.typesafe.config.Config
 import akka.http.scaladsl.marshallers.sprayjson.SprayJsonSupport._
-import spray.json.{JsArray, JsObject, JsString, JsTrue, JsValue}
+import spray.json.{JsArray, JsNull, JsObject, JsString, JsTrue}
+
+import scala.util.{Failure, Success}
 
 class IndexerApi(
     crawler: Crawler,
@@ -55,20 +57,26 @@ class IndexerApi(
           } ~
             // Regions are loaded in the background, which may take long time (30 mins) depends on config.
             // The indexer is ready before that. `missingRegionTypes` lists the region types that aren't loaded yet.
+            // It's `null` if that isn't known, e.g. because the search engine can't be reached.
             path("ready") {
               get {
                 if (indexer.isReady) {
                   onComplete(indexer.missingRegionTypes()) { result =>
+                    val missingRegionTypes = result match {
+                      case Success(types) =>
+                        JsArray(types.map(JsString(_)).toVector)
+                      case Failure(e) =>
+                        getLogger.warning(
+                          "Failed to get the missing region types: {}",
+                          e.getMessage
+                        )
+                        JsNull
+                    }
                     complete(
                       StatusCodes.OK,
                       JsObject(
-                        Map[String, JsValue]("ready" -> JsTrue) ++ result.toOption
-                          .map(
-                            types =>
-                              "missingRegionTypes" -> JsArray(
-                                types.map(JsString(_)).toVector
-                              )
-                          )
+                        "ready" -> JsTrue,
+                        "missingRegionTypes" -> missingRegionTypes
                       )
                     )
                   }

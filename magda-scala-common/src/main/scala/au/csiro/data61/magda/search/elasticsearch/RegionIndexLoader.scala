@@ -9,6 +9,7 @@ import au.csiro.data61.magda.util.RichConfig._
 import com.sksamuel.elastic4s.ElasticDsl._
 import com.sksamuel.elastic4s.requests.indexes.IndexMappings
 import com.sksamuel.elastic4s.requests.indexes.PutMappingResponse
+import com.sksamuel.elastic4s.requests.indexes.admin.RefreshIndexResponse
 import com.sksamuel.elastic4s.{ElasticClient, RequestFailure, RequestSuccess}
 import com.typesafe.config.Config
 
@@ -52,7 +53,6 @@ class RegionIndexLoader(
   import RegionIndexLoader._
 
   private case class Progress(
-      loaded: Map[String, Int],
       rejected: Set[String],
       failed: Set[String] = Set.empty
   )
@@ -101,7 +101,7 @@ class RegionIndexLoader(
           .mapAsyncUnordered(parallelism)(
             source => load(source).map((source.name, _))
           )
-          .runWith(Sink.foldAsync(Progress(loaded, rejected)) {
+          .runWith(Sink.foldAsync(Progress(rejected)) {
             case (progress, (regionType, result)) =>
               record(progress, regionType, result)
           })
@@ -118,7 +118,7 @@ class RegionIndexLoader(
             logger.info("Region index {} is complete", indexName)
           } else {
             logger.error(
-              "Region index {} is incomplete: some regions of {} were rejected. Correct the region files and restart the indexer.",
+              "Region index {} is incomplete: some regions of {} were rejected. Correct the region files and restart the indexer. If their URLs stay the same and `regionLoading.cachePath` is a persistent folder, delete the cached files first.",
               indexName,
               progress.rejected.mkString(", ")
             )
@@ -165,8 +165,20 @@ class RegionIndexLoader(
         progress.copy(rejected = progress.rejected + regionType)
       )
     } else {
-      val loaded = progress.loaded + (regionType -> result.indexed)
-      setLoadedTypes(loaded).map(_ => progress.copy(loaded = loaded))
+      for {
+        // A loaded region type should be searchable
+        _ <- refresh()
+        // Read it again, as another indexer may have loaded other types, e.g. the old Pod during an upgrade. If both
+        // write at the same time, a type can still get lost. It's then only loaded once more after a restart.
+        loaded <- getLoadedTypes()
+        _ <- setLoadedTypes(loaded + (regionType -> result.indexed))
+      } yield progress
+    }
+
+  private def refresh(): Future[Unit] =
+    client.execute(refreshIndex(indexName)).map {
+      case _: RequestSuccess[RefreshIndexResponse] => ()
+      case failure: RequestFailure                 => throw failure.error.asException
     }
 
   private def getLoadedTypes(): Future[Map[String, Int]] =

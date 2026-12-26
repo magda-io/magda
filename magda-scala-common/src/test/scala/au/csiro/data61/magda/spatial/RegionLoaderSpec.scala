@@ -10,15 +10,16 @@ import akka.http.scaladsl.Http
 import akka.http.scaladsl.model._
 import akka.http.scaladsl.model.headers.Location
 import akka.stream.ActorMaterializer
-import akka.stream.scaladsl.Sink
+import akka.stream.scaladsl.{Sink, Source}
 import akka.testkit.TestKit
+import akka.util.ByteString
 import au.csiro.data61.magda.AppConfig
 import com.typesafe.config.{Config, ConfigFactory, ConfigValueFactory}
 import org.scalatest.{BeforeAndAfterAll, FunSpec, Matchers}
 import spray.json._
 
 import scala.collection.JavaConverters._
-import scala.concurrent.{Await, Future}
+import scala.concurrent.{Await, Future, Promise}
 import scala.concurrent.duration._
 import scala.util.Try
 
@@ -36,6 +37,7 @@ class RegionLoaderSpec extends FunSpec with Matchers with BeforeAndAfterAll {
   private val requests = new ConcurrentLinkedQueue[String]()
   @volatile private var missingFileStatus: StatusCode = StatusCodes.NotFound
   @volatile private var brokenFileContent: String = ""
+  private val slowFileEnd = Promise[ByteString]()
 
   private val binding: Http.ServerBinding = Await.result(
     Http()
@@ -47,6 +49,15 @@ class RegionLoaderSpec extends FunSpec with Matchers with BeforeAndAfterAll {
           case "/v2.0.0/ELB_2021.ndjson" => HttpResponse(entity = aecRegion)
           case "/v2.1.0/CED_2021.ndjson" => HttpResponse(entity = absRegion)
           case "/broken.ndjson"          => HttpResponse(entity = brokenFileContent)
+          case "/slow.ndjson" =>
+            HttpResponse(
+              entity = HttpEntity.Chunked.fromData(
+                ContentTypes.`application/json`,
+                Source
+                  .single(ByteString(absRegion + "\n"))
+                  .concat(Source.fromFuture(slowFileEnd.future))
+              )
+            )
           case "/redirect" =>
             HttpResponse(
               StatusCodes.Found,
@@ -86,7 +97,14 @@ class RegionLoaderSpec extends FunSpec with Matchers with BeforeAndAfterAll {
       cacheDir: File,
       url: String,
       idField: String
-  ): List[JsObject] = {
+  ): List[JsObject] =
+    Await.result(startLoad(cacheDir, url, idField), 20.seconds)
+
+  private def startLoad(
+      cacheDir: File,
+      url: String,
+      idField: String
+  ): Future[List[JsObject]] = {
     implicit val config: Config = AppConfig
       .conf()
       .withValue(
@@ -103,13 +121,10 @@ class RegionLoaderSpec extends FunSpec with Matchers with BeforeAndAfterAll {
         ).asJava
       )
     ).sources.toList
-    Await
-      .result(
-        RegionLoader(sources).setupRegions().runWith(Sink.seq),
-        20.seconds
-      )
-      .map(_._2)
-      .toList
+    RegionLoader(sources)
+      .setupRegions()
+      .runWith(Sink.seq)
+      .map(_.map(_._2).toList)(system.dispatcher)
   }
 
   private val abs = List(absRegion.parseJson.asJsObject)
@@ -203,18 +218,41 @@ class RegionLoaderSpec extends FunSpec with Matchers with BeforeAndAfterAll {
 
     it("should not use a file whose download was interrupted") {
       withCacheDir { dir =>
-        // Get the name of the cached file, then leave what an interrupted download leaves
+        // Get the name of the cached file, then leave what interrupted downloads leave
         load(dir, "/v2.1.0/CED_2021.ndjson", "CED_NAME_2021") shouldBe abs
         val cached = dir.listFiles().head
         cached.delete()
-        val partial = new File(s"${cached.getPath}.part")
-        Files.write(
-          partial.toPath,
-          (absRegion + absRegion).dropRight(5).getBytes
-        )
+        def partialFile(name: String, ageInHours: Int): File = {
+          val file = new File(s"${cached.getPath}.$name.part")
+          Files.write(
+            file.toPath,
+            (absRegion + absRegion).dropRight(5).getBytes
+          )
+          file.setLastModified(
+            System.currentTimeMillis - ageInHours.hours.toMillis
+          )
+          file
+        }
+        partialFile("old", ageInHours = 2)
+        // may be a download that another indexer is still busy with
+        val recent = partialFile("recent", ageInHours = 0)
 
         load(dir, "/v2.1.0/CED_2021.ndjson", "CED_NAME_2021") shouldBe abs
-        dir.listFiles().toList shouldBe List(cached)
+        dir.listFiles().toSet shouldBe Set(cached, recent)
+      }
+    }
+
+    it("should allow two loaders to download the same file at the same time") {
+      withCacheDir { dir =>
+        val loads = List.fill(2)(
+          startLoad(dir, s"$baseUrl/slow.ndjson", "CED_NAME_2021")
+        )
+        while (requests.size < 2) Thread.sleep(50)
+        Thread.sleep(500)
+        slowFileEnd.success(ByteString(absRegion))
+
+        loads.foreach(Await.result(_, 20.seconds) shouldBe abs ++ abs)
+        dir.listFiles().length shouldBe 1
       }
     }
   }

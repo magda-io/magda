@@ -935,11 +935,10 @@ object IndexDefinition extends DefaultJsonProtocol {
                   item.error.map(_.reason).getOrElse(item.status.toString)
                 )
             )
-          // The same request can succeed later after "429 Too Many Requests" or a server error, but not after another
-          // client error, e.g. an invalid geometry
+          // Only a document that can't be parsed, e.g. because of an invalid geometry, will certainly fail again.
+          // The status isn't enough to tell: it's 403 for a write block and 400 for a closed index.
           val (rejected, failed) = failures.partition(
-            item =>
-              item.status >= 400 && item.status < 500 && item.status != 429
+            _.error.exists(_.`type` == "mapper_parsing_exception")
           )
           RegionIndexResult(
             indexed = response.result.successes.size,

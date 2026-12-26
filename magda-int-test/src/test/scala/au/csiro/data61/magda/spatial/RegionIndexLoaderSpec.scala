@@ -11,7 +11,13 @@ import akka.http.scaladsl.model._
 import akka.stream.ActorMaterializer
 import akka.stream.scaladsl.Source
 import akka.testkit.TestKit
-import au.csiro.data61.magda.client.EmbeddingApiClient
+import au.csiro.data61.magda.client.{
+  AuthApiClient,
+  EmbeddingApiClient,
+  RegistryExternalInterface
+}
+import au.csiro.data61.magda.indexer.IndexerApi
+import au.csiro.data61.magda.indexer.crawler.RegistryCrawler
 import au.csiro.data61.magda.indexer.search.elasticsearch.ElasticSearchIndexer
 import au.csiro.data61.magda.search.elasticsearch.{
   DefaultClientProvider,
@@ -21,6 +27,7 @@ import au.csiro.data61.magda.search.elasticsearch.{
 }
 import au.csiro.data61.magda.test.util.TestActorSystem
 import com.sksamuel.elastic4s.ElasticDsl._
+import com.sksamuel.elastic4s.Indexes
 import com.typesafe.config.{Config, ConfigFactory}
 import org.scalatest.concurrent.Eventually
 import org.scalatest.time.{Millis, Seconds, Span}
@@ -29,7 +36,7 @@ import spray.json._
 
 import scala.collection.JavaConverters._
 import scala.concurrent.duration._
-import scala.concurrent.{Await, Awaitable, ExecutionContext}
+import scala.concurrent.{Await, Awaitable, ExecutionContext, Promise}
 
 /**
   * Runs against a real OpenSearch
@@ -68,15 +75,20 @@ class RegionIndexLoaderSpec
       s"$prefix-${index.name}"
     lazy val regions: String = getIndex(config, Indices.RegionsIndex)
 
+    // Without automatic refreshes, a test only finds the regions that the loader made searchable
     def createRegions(): Unit =
-      await(client.execute(IndexDefinition.regions.definition(this, config))).isSuccess shouldBe true
+      await(
+        client.execute(
+          IndexDefinition.regions
+            .definition(this, config)
+            .indexSetting("refresh_interval", "-1")
+        )
+      ).isSuccess shouldBe true
 
-    def regionIds(): Set[String] = {
-      await(client.execute(refreshIndex(regions)))
+    def regionIds(): Set[String] =
       await(client.execute(search(regions).size(100))).result.hits.hits
         .map(_.id)
         .toSet
-    }
   }
 
   private def withIndices(test: TestIndices => Unit): Unit = {
@@ -236,6 +248,49 @@ class RegionIndexLoaderSpec
     }
   }
 
+  it("should try again when OpenSearch blocks writing to the index") {
+    withIndices { indices =>
+      indices.createRegions()
+      def blockWrites(block: Boolean) =
+        await(
+          client.execute(
+            updateSettings(
+              Indexes(indices.regions),
+              Map("index.blocks.write" -> block.toString)
+            )
+          )
+        ).isSuccess shouldBe true
+      blockWrites(true)
+      val loader = new TestLoader(indices, "A")(two)
+      val done = loader.loadMissing()
+      eventually(loader.loadedTypes.size should be >= 3)
+      done.isCompleted shouldBe false
+      await(loader.missingRegionTypes()) shouldBe Seq("A")
+
+      blockWrites(false)
+      await(done)
+      await(loader.missingRegionTypes()) shouldBe Seq()
+      indices.regionIds() shouldBe Set("a/1", "a/2")
+    }
+  }
+
+  it("should keep what another loader has recorded in the meantime") {
+    withIndices { indices =>
+      indices.createRegions()
+      val gate = Promise[JsObject]()
+      val slow =
+        new TestLoader(indices, "A")(_ => Source.fromFuture(gate.future))
+      val slowDone = slow.loadMissing()
+      eventually(slow.loadedTypes shouldBe List("A"))
+      await(new TestLoader(indices, "B")(two).loadMissing())
+
+      gate.success(region("1"))
+      await(slowDone)
+
+      await(new TestLoader(indices, "A", "B")(two).missingRegionTypes()) shouldBe Seq()
+    }
+  }
+
   it("should keep trying while the index isn't there") {
     withIndices { indices =>
       val loader = new TestLoader(indices, "A")(two)
@@ -251,6 +306,7 @@ class RegionIndexLoaderSpec
   }
 
   it("should be run by the indexer when the region index already exists") {
+    val registryInterface = new RegistryExternalInterface()
     val requests = new ConcurrentLinkedQueue[String]()
     val server = await(
       Http().newServerAt("localhost", 0).bindSync { request =>
@@ -287,6 +343,7 @@ class RegionIndexLoaderSpec
         )(indexerConfig, system, materializer)
         await(indexer.ready)
         eventually(await(indexer.missingRegionTypes()) shouldBe Seq())
+        indexer
       }
 
       startIndexer()
@@ -294,9 +351,36 @@ class RegionIndexLoaderSpec
       requests.asScala.toSet shouldBe Set("/A", "/B")
 
       val document = await(client.execute(get(indices.regions, "a/1")))
-      startIndexer()
+      val indexer = startIndexer()
       Thread.sleep(2000)
       await(client.execute(get(indices.regions, "a/1"))).result.version shouldBe document.result.version
+
+      val api = await(
+        Http()
+          .newServerAt("localhost", 0)
+          .bind(
+            new IndexerApi(
+              new RegistryCrawler(registryInterface, indexer),
+              indexer,
+              new AuthApiClient(),
+              registryInterface
+            ).routes
+          )
+      )
+      def status(): JsValue = {
+        val uri =
+          s"http://localhost:${api.localAddress.getPort}/v0/status/ready"
+        val response =
+          await(Http().singleRequest(HttpRequest(uri = uri)))
+        response.status shouldBe StatusCodes.OK
+        await(response.entity.toStrict(10.seconds)).data.utf8String.parseJson
+      }
+      status() shouldBe """{"ready": true, "missingRegionTypes": []}""".parseJson
+
+      // unknown is not the same as complete
+      await(client.execute(deleteIndex(indices.regions)))
+      status() shouldBe """{"ready": true, "missingRegionTypes": null}""".parseJson
+      await(api.unbind())
     }
     await(server.unbind())
   }
