@@ -1,0 +1,13 @@
+{{- /* Cross-chart region tiles validation; emits no manifest. */ -}}
+{{- $regionTilesEnabled := dig "regionTiles" "enabled" true .Values.global -}}
+{{- $tags := .Values.tags | default dict -}}
+{{- $all := get $tags "all" | default false -}}
+{{- $webServer := or $all (get $tags "web-server" | default false) -}}
+{{- $searchApi := or $all (get $tags "search-api" | default false) -}}
+{{- $searchApiValues := get .Values "search-api" | default dict -}}
+{{- $searchApiAppConfig := get $searchApiValues "appConfig" | default dict -}}
+{{- $hasMapping := hasKey $searchApiAppConfig "regionMapping" -}}
+{{- $hasTemplate := ne (get $searchApiAppConfig "regionTileUrlTemplate" | default "" | toString | trim) "" -}}
+{{- if and (not $regionTilesEnabled) $webServer $searchApi (not $hasMapping) (not $hasTemplate) -}}
+{{- fail "global.regionTiles.enabled=false: the region filter map has no tile server. Set search-api.appConfig.regionTileUrlTemplate (e.g. https://my-tiles.example.com/{layer}/{z}/{x}/{y}) or a complete search-api.appConfig.regionMapping, or keep global.regionTiles.enabled=true" -}}
+{{- end -}}

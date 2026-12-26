@@ -95,6 +95,15 @@ global:
     # unique. With bundled LiteLLM, each needs a `providerModel`, and every
     # route uses the one provider Secret (`llm-services.litellm.providerSecret`).
     additionalModels: []
+  regionTiles:
+    # -- (bool) Deploy the [region boundary tile service](https://github.com/magda-io/magda-region-tiles)
+    # (`region-tiles`) for the search region filter's map, and serve its tiles on the deployment's origin
+    # at `/api/v0/region-tiles/` through the gateway. The search API's region mapping then points at it.
+    # When set to `false`, supply `search-api.appConfig.regionTileUrlTemplate` (e.g. your own tile server)
+    # or a complete `search-api.appConfig.regionMapping`, unless the web client or search API isn't deployed.
+    # Partial installations (`tags.all: false`) that don't want the service must set this to `false`,
+    # as this condition takes precedence over tags.
+    enabled: true
   searchEngine:
     semanticIndexer:
       indexName: "semantic-index"
@@ -406,6 +415,10 @@ tags:
   # Part of default modules. Only need to set to `true` to manually turn on when `tags.all` is false.
   preview-map: false
 
+  # tags.region-tiles -- turn on / off [region-tiles](https://github.com/magda-io/magda-region-tiles).
+  # Note: `global.regionTiles.enabled` takes precedence over this tag.
+  region-tiles: false
+
   # tags.registry-api -- turn on / off [registry-api](../internal-charts/registry-api/README.md)
   # Part of default modules. Only need to set to `true` to manually turn on when `tags.all` is false.
   registry-api: false
@@ -490,10 +503,11 @@ gateway:
         # OpenStreetMap base map tiles (search panel region selection view &
         # metadata editor map display)
         - https://tile.openstreetmap.org
+        # Region filter map tiles come from the deployment's own origin
+        # (`/api/v0/region-tiles/`). Add your tile server here if you use an
+        # external one (`search-api.appConfig.regionTileUrlTemplate`).
         connectSrc:
         - "'self'"
-        # geospatial search panel selection view vector tiles buckets
-        - https://tiles.magda.io
   helmetPerPath:
     "/preview-map/*":
       contentSecurityPolicy:

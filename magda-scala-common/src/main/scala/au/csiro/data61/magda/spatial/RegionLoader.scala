@@ -1,6 +1,8 @@
 package au.csiro.data61.magda.spatial
 
 import java.io.File
+import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
 import akka.actor.ActorSystem
 import akka.http.scaladsl.Http
 import akka.http.scaladsl.client.RequestBuilding
@@ -79,11 +81,25 @@ class FileRegionLoader(regionSources: List[RegionSource])(
     requestLoop(uri, maxRedirects)
   }
 
+  /**
+    * The file name includes a hash of the source URL, so that a file cached from another URL
+    * (e.g. by an older version, with different boundaries & property names) is never used.
+    */
+  private def getCacheFile(regionSource: RegionSource): File = {
+    val urlHash = MessageDigest
+      .getInstance("SHA-256")
+      .digest(regionSource.url.toString.getBytes(StandardCharsets.UTF_8))
+      .take(8)
+      .map("%02x".format(_))
+      .mkString
+    new File(
+      s"${config.getString("regionLoading.cachePath")}/${regionSource.name}-${urlHash}.json"
+    )
+  }
+
   def loadABSRegions(regionSource: RegionSource): Future[File] = {
 
-    val file = new File(
-      s"${config.getString("regionLoading.cachePath")}/${regionSource.name}.json"
-    )
+    val file = getCacheFile(regionSource)
 
     if (file.exists()) {
       system.log.info(
@@ -107,8 +123,17 @@ class FileRegionLoader(regionSources: List[RegionSource])(
 
       sendRequestWithRedirects(regionSource.url.toString)
         .flatMap { response =>
-          val fileSink = FileIO.toPath(file.toPath())
-          response.entity.withoutSizeLimit().dataBytes.runWith(fileSink)
+          if (response.status == StatusCodes.OK) {
+            val fileSink = FileIO.toPath(file.toPath())
+            response.entity.withoutSizeLimit().dataBytes.runWith(fileSink)
+          } else {
+            response.discardEntityBytes()
+            Future.failed(
+              new RuntimeException(
+                s"Failed to download ${regionSource.url}: the server responded with ${response.status}"
+              )
+            )
+          }
         }
         .flatMap { ioResult =>
           if (ioResult.wasSuccessful) {

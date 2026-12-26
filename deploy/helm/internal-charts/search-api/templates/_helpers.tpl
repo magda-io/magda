@@ -21,6 +21,18 @@
 {{- $_ := set $cfgElasticsearchIdx "datasets" $cfgElasticsearchIdxDatasets }}
 {{- $_ := set $cfgElasticsearch "indices" $cfgElasticsearchIdx }}
 {{- $_ := set $appConfigDictInVal "elasticSearch" $cfgElasticsearch }}
+{{- /*
+  Region tiles: when MAGDA deploys its tile service (global.regionTiles.enabled), point the default
+  region mapping at it on the deployment's origin, under the path of global.externalUrl.
+  An explicit regionTileUrlTemplate or regionMapping is kept as it is.
+*/}}
+{{- if and (dig "regionTiles" "enabled" false .Values.global) (not (hasKey $appConfigDictInVal "regionTileUrlTemplate")) (not (hasKey $appConfigDictInVal "regionMapping")) }}
+{{- $basePath := "" }}
+{{- with .Values.global.externalUrl }}
+{{- $basePath = (urlParse .).path | trimSuffix "/" }}
+{{- end }}
+{{- $_ := set $appConfigDictInVal "regionTileUrlTemplate" (printf "%s/api/v0/region-tiles/{layer}/{z}/{x}/{y}" $basePath) }}
+{{- end }}
 {{- $akka := get $appConfigDictInVal "akka" | default dict }}
 {{- if not (hasKey $akka "loglevel") }}
 {{- $_ := set $akka "loglevel" (get .Values.global "logLevel" | default "INFO") }}

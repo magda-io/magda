@@ -12,7 +12,7 @@ import au.csiro.data61.magda.api.{model => apimodel}
 import au.csiro.data61.magda.client.AuthApiClient
 import au.csiro.data61.magda.directives.TenantDirectives.requiresTenantId
 import au.csiro.data61.magda.search.SearchQueryer
-import com.typesafe.config.{Config, ConfigRenderOptions}
+import com.typesafe.config.Config
 import au.csiro.data61.magda.search.Directives.{
   withDatasetAndDistributionReadAuthDecision,
   withDatasetReadAuthDecision
@@ -39,13 +39,9 @@ class SearchApi(
     with apimodel.Protocols {
   override def getLogger = logger
 
-  val regionMappingConfig = if (config.hasPath("regionMapping")) {
-    Some(
-      config.getObject("regionMapping").render(ConfigRenderOptions.concise())
-    )
-  } else {
-    None
-  }
+  // The `GET /v0/region-types` response, built once at startup, so an
+  // invalid `regionTileUrlTemplate` stops the service from starting.
+  val regionTypesJson: String = RegionMapping.regionTypesResponse(config)
 
   private val readyProbeJobDone = new AtomicBoolean(false)
 
@@ -437,7 +433,9 @@ class SearchApi(
           /**
             * @apiGroup Search
             * @api {get} /v0/search/region-types Get Region Types
-            * @apiDescription Returns a list of region types
+            * @apiDescription Returns a list of region types.
+            * A `server` URL template that starts with `/` is a path on the origin of this API.
+            * `attribution` is the HTML credit the region map shows for the boundaries.
             *
             * @apiSuccess {string} comments Notes for programmers.
             * @apiSuccess {RegionWMSMap[]} regionWmsMap A mapping of string to WMS layer metadata.
@@ -447,9 +445,10 @@ class SearchApi(
             *        "comments": "...",
             *        "regionWmsMap": {
             *            "STE": {
-            *                "layerName": "FID_STE_2011_AUST",
-            *                "server": "https://vector-tiles.terria.io/FID_STE_2011_AUST/{z}/{x}/{y}.pbf",
-            *                "regionProp": "STE_CODE11",
+            *                "layerName": "STE_2021",
+            *                "server": "/api/v0/region-tiles/STE_2021/{z}/{x}/{y}",
+            *                "regionProp": "STATE_CODE_2021",
+            *                "attribution": "Boundaries &copy; ...",
             *                ...
             *            },
             *            ...
@@ -458,19 +457,13 @@ class SearchApi(
             */
           path("region-types") {
             get {
-
-              if (regionMappingConfig.isEmpty) {
-                // Serve the default region mapping
-                getFromResource("regionMapping.json")
-              } else {
-                // Serve the region mapping from config
-                val entity = HttpEntity(
-                  ContentTypes.`application/json`,
-                  regionMappingConfig.get
+              complete(
+                HttpResponse(
+                  StatusCodes.OK,
+                  entity =
+                    HttpEntity(ContentTypes.`application/json`, regionTypesJson)
                 )
-                complete(HttpResponse(StatusCodes.OK, entity = entity))
-              }
-
+              )
             }
           } ~
           /**

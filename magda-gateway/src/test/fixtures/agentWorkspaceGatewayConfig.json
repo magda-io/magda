@@ -8,7 +8,7 @@
     "helmet": {
         "contentSecurityPolicy": {
             "directives": {
-                "connectSrc": ["'self'", "https://tiles.magda.io"],
+                "connectSrc": ["'self'"],
                 "defaultSrc": null,
                 "fontSrc": null,
                 "imgSrc": ["'self'", "data:", "https://tile.openstreetmap.org"],

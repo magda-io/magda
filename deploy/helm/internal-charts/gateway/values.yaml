@@ -91,6 +91,24 @@ routes: {}
 # @default -- {}
 additionalRoutes: {}
 
+regionTiles:
+  # -- (string) The region tile service the gateway routes `/api/v0/region-tiles/<source ID>/` to,
+  # when `global.regionTiles.enabled` is `true`.
+  target: http://region-tiles:3000
+  # -- (list) Source IDs of the region tile service. The gateway adds a read-only (`GET`/`HEAD`), unauthenticated route
+  # `region-tiles/<source ID>` for each of them (unless `routes` / `additionalRoutes` already has that route,
+  # or a broad `region-tiles` route, which then replaces them all).
+  # Add the IDs of custom tile archives here.
+  sources:
+    - STE_2021
+    - SA1_2021
+    - SA2_2021
+    - SA3_2021
+    - SA4_2021
+    - LGA_2023
+    - CED_2021
+    - POA_2021
+
 # -- Default routes list here are available under `/api/v0/` path.
 # See [Proxy Target Definition](#proxy-target-definition) section below for route format.
 # @default -- Default value see [defaultRoutes Default Value](#default-value-for-defaultroutes-field) section below

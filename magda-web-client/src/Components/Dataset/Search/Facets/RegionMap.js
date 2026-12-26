@@ -115,6 +115,8 @@ class RegionMap extends Component {
             };
             this.layer = new L.TileLayer.MVTSource({
                 url: regionData.server,
+                // credit of the boundaries' publisher, shown by Leaflet
+                attribution: regionData.attribution,
                 style: this.generateStyle(props.region.regionId),
                 hoverInteraction: props.interaction,
                 /*onEachFeature: onEachFeature, */
