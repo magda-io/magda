@@ -22,17 +22,14 @@ import AccessGroupFormPopUp, {
 import Whisper from "rsuite/Whisper";
 import Popover from "rsuite/Popover";
 import List from "rsuite/List";
-import {
-    fetchRecords,
-    AspectQuery,
-    AspectQueryOperators
-} from "api-clients/RegistryApis";
+import { fetchRecords } from "api-clients/RegistryApis";
 import { deleteAccessGroup, AccessGroup } from "api-clients/AuthApis";
 import uniq from "lodash/uniq";
 import ConfirmDialog from "./ConfirmDialog";
 import DateDisplayWithTooltip from "Components/DateDisplayWithTooltip";
 import VisibleForUser from "../VisibleForUser";
 import { User } from "reducers/userManagementReducer";
+import { accessGroupListAspectQueries } from "./accessGroupListQueries";
 import "./AccessGroupDataGrid.scss";
 import { ADMIN_USERS_ROLE_ID } from "@magda/typescript-common/dist/authorization-api/constants.js";
 import { getUrlWithPopUpQueryString } from "helpers/popupUtils";
@@ -79,30 +76,8 @@ const AccessGroupDataGrid: FunctionComponent<PropsType> = (
             dataReloadToken?: string
         ) => {
             try {
-                const aspectQueries: AspectQuery[] = [];
-                keyword = keyword.trim();
-                if (keyword) {
-                    aspectQueries.push(
-                        new AspectQuery(
-                            "access-group-details.title",
-                            AspectQueryOperators.patternMatch,
-                            `%${keyword}%`,
-                            false
-                        ),
-                        new AspectQuery(
-                            "access-group-details.description",
-                            AspectQueryOperators.patternMatch,
-                            `%${keyword}%`,
-                            false
-                        ),
-                        new AspectQuery(
-                            "access-group-details.keywords",
-                            AspectQueryOperators.arrayContains,
-                            `${keyword}`,
-                            false
-                        )
-                    );
-                }
+                // Leaves out Agent Skill share groups: Agent Services manages them.
+                const aspectQueries = accessGroupListAspectQueries(keyword);
 
                 const records = await fetchRecords({
                     aspects: ["access-group-details"],
@@ -210,37 +185,11 @@ const AccessGroupDataGrid: FunctionComponent<PropsType> = (
                     data={groups as any}
                     loading={isLoading}
                 >
-                    <Column width={350}>
-                        <HeaderCell> Name</HeaderCell>
-                        <Cell dataKey="name" />
+                    <Column width={450} resizable>
+                        <HeaderCell>Name</HeaderCell>
+                        <Cell dataKey="name" fullText />
                     </Column>
-                    <Column width={150} flexGrow={1}>
-                        <HeaderCell>Description</HeaderCell>
-                        <Cell>
-                            {(rowData: any) =>
-                                rowData?.description ? (
-                                    <Whisper
-                                        trigger="hover"
-                                        placement={"topStart"}
-                                        enterable={true}
-                                        controlId={`control-id-desc-${rowData.id}`}
-                                        speaker={
-                                            <Popover>
-                                                <pre>
-                                                    {rowData?.description}
-                                                </pre>
-                                            </Popover>
-                                        }
-                                    >
-                                        <div>{rowData?.description}</div>
-                                    </Whisper>
-                                ) : (
-                                    ""
-                                )
-                            }
-                        </Cell>
-                    </Column>
-                    <Column width={140}>
+                    <Column width={140} resizable>
                         <HeaderCell>Allowed Operations</HeaderCell>
                         <Cell align="center">
                             {(rowData: AccessGroup) => (

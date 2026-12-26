@@ -903,6 +903,7 @@ try {
                     MGD_BASE_URL: baseUrl,
                     XDG_CONFIG_HOME: path.join(root, "real-config"),
                     XDG_DATA_HOME: path.join(root, "real-data"),
+                    MGD_AGENT_SKILL_LOCK_DIR: path.join(root, "real-locks"),
                     MGD_AGENT_SKILL_DIR: path.join(root, "real-skills")
                 }
             });

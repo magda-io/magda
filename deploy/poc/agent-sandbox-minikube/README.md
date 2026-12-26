@@ -6,7 +6,7 @@ Write-up, results and findings: [`docs/investigations/v8-agent-sandbox-minikube.
 
 | Path | Purpose |
 |---|---|
-| `scripts/01-cluster-up.sh` | Minikube profile `magda-agent-poc` (docker driver, containerd), `gvisor` addon plus a pinned gVisor release (works around the broken addon download) |
+| `scripts/01-cluster-up.sh` | Minikube profile `magda-agent-poc` (docker driver, containerd), a pinned gVisor release, containerd's `runsc` runtime and the `gvisor` RuntimeClass, without the broken `gvisor` addon |
 | `scripts/02-install-agent-sandbox.sh` | Agent Sandbox v1.0.4, core + extensions |
 | `scripts/03-build-image.sh` | Build `magda-agent-poc:dev` (DSH + mgd from `packages/mgd`) and load it into Minikube |
 | `scripts/04-open-ui.sh <claim> [port]` | Create a runc access-relay Pod for a claim, print the DSH token URL and port-forward it to localhost |

@@ -1,6 +1,10 @@
 package au.csiro.data61.magda.spatial
 
 import java.io.File
+import java.nio.charset.StandardCharsets
+import java.nio.file.{Files, StandardCopyOption}
+import java.security.MessageDigest
+import java.util.UUID
 import akka.actor.ActorSystem
 import akka.http.scaladsl.Http
 import akka.http.scaladsl.client.RequestBuilding
@@ -12,6 +16,7 @@ import akka.stream.scaladsl.{Sink, Source}
 import spray.json.JsObject
 import spray.json._
 import scala.concurrent.Future
+import scala.concurrent.duration._
 import com.typesafe.config.Config
 import scala.util.{Failure, Success}
 import au.csiro.data61.magda.util.RichConfig._
@@ -79,11 +84,39 @@ class FileRegionLoader(regionSources: List[RegionSource])(
     requestLoop(uri, maxRedirects)
   }
 
+  /**
+    * The file name includes a hash of the source URL, so that a file cached from another URL
+    * (e.g. by an older version, with different boundaries & property names) is never used.
+    */
+  private def getCacheFile(regionSource: RegionSource): File = {
+    val urlHash = MessageDigest
+      .getInstance("SHA-256")
+      .digest(regionSource.url.toString.getBytes(StandardCharsets.UTF_8))
+      .take(8)
+      .map("%02x".format(_))
+      .mkString
+    new File(
+      s"${config.getString("regionLoading.cachePath")}/${regionSource.name}-${urlHash}.json"
+    )
+  }
+
+  /** Files that were written to recently may belong to another indexer that is still downloading */
+  private def deleteInterruptedDownloads(cacheFile: File): Unit = {
+    val oneHourAgo = System.currentTimeMillis - 1.hour.toMillis
+    Option(cacheFile.getParentFile.listFiles())
+      .getOrElse(Array.empty)
+      .filter(
+        file =>
+          file.getName.startsWith(cacheFile.getName) &&
+            file.getName.endsWith(".part") &&
+            file.lastModified < oneHourAgo
+      )
+      .foreach(_.delete())
+  }
+
   def loadABSRegions(regionSource: RegionSource): Future[File] = {
 
-    val file = new File(
-      s"${config.getString("regionLoading.cachePath")}/${regionSource.name}.json"
-    )
+    val file = getCacheFile(regionSource)
 
     if (file.exists()) {
       system.log.info(
@@ -101,24 +134,47 @@ class FileRegionLoader(regionSources: List[RegionSource])(
         file.getPath
       )
       file.getParentFile.mkdirs()
-      file.createNewFile()
+      deleteInterruptedDownloads(file)
+      // Download to another name first, so that an interrupted download isn't taken for a cached file.
+      // The name is unique, as another indexer may use the same folder.
+      val downloadFile = new File(s"${file.getPath}.${UUID.randomUUID()}.part")
 
       system.log.info("Indexing regions from {}", regionSource.url)
 
       sendRequestWithRedirects(regionSource.url.toString)
         .flatMap { response =>
-          val fileSink = FileIO.toPath(file.toPath())
-          response.entity.withoutSizeLimit().dataBytes.runWith(fileSink)
+          if (response.status == StatusCodes.OK) {
+            val fileSink = FileIO.toPath(downloadFile.toPath())
+            response.entity.withoutSizeLimit().dataBytes.runWith(fileSink)
+          } else {
+            response.discardEntityBytes()
+            Future.failed(
+              new RuntimeException(
+                s"Failed to download ${regionSource.url}: the server responded with ${response.status}"
+              )
+            )
+          }
         }
         .flatMap { ioResult =>
-          if (ioResult.wasSuccessful) {
-            Future.successful(file)
-          } else {
+          if (!ioResult.wasSuccessful) {
             Future.failed(
               new RuntimeException(
                 s"Failed to write file: ${ioResult.getError.getMessage}"
               )
             )
+          } else if (ioResult.count == 0) {
+            Future.failed(
+              new RuntimeException(
+                s"Failed to download ${regionSource.url}: the file is empty"
+              )
+            )
+          } else {
+            Files.move(
+              downloadFile.toPath,
+              file.toPath,
+              StandardCopyOption.ATOMIC_MOVE
+            )
+            Future.successful(file)
           }
         }
         .recover {
@@ -127,9 +183,9 @@ class FileRegionLoader(regionSources: List[RegionSource])(
               "Encountered error {} while downloading shapes for {}, deleting {}",
               e.getMessage,
               regionSource.name,
-              file.getPath
+              downloadFile.getPath
             )
-            file.delete()
+            downloadFile.delete()
             throw e
         }
     }
@@ -155,6 +211,8 @@ class FileRegionLoader(regionSources: List[RegionSource])(
                 system.log.error(
                   s"region file processing failed: ${ex.getMessage}"
                 )
+                // It can't be read, so download it again next time
+                file.delete()
                 throw ex
             }
       }

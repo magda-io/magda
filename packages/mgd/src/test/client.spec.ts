@@ -138,4 +138,91 @@ describe("MagdaClient", () => {
             await server.close();
         }
     });
+
+    it("applies timeoutMs to the whole request, retries included", async () => {
+        // never answers: each attempt can only time out
+        const server = await startMockServer([
+            { method: "GET", path: "/v0/hang", handler: () => undefined }
+        ]);
+        try {
+            const client = new MagdaClient({ baseUrl: server.url });
+            const started = Date.now();
+            const err = await client
+                .request("GET", "/v0/hang", {
+                    timeoutMs: 300,
+                    retryDelayMs: 1
+                })
+                .then(
+                    () => undefined,
+                    (e) => e
+                );
+            const elapsed = Date.now() - started;
+            expect(err).to.be.instanceOf(MgdApiError);
+            expect(err.code).to.equal("network-error");
+            // three attempts of 300 ms each would take at least 900 ms
+            expect(elapsed).to.be.below(600);
+        } finally {
+            await server.close();
+        }
+    });
+
+    it("still retries a quick failure within timeoutMs", async () => {
+        let calls = 0;
+        const server = await startMockServer([
+            {
+                method: "GET",
+                path: "/v0/flaky",
+                handler: (_req, res) => {
+                    calls++;
+                    res.writeHead(calls === 1 ? 503 : 200, {
+                        "content-type": "application/json"
+                    }).end("{}");
+                }
+            }
+        ]);
+        try {
+            const client = new MagdaClient({ baseUrl: server.url });
+            const res = await client.request("GET", "/v0/flaky", {
+                timeoutMs: 2000,
+                retryDelayMs: 1
+            });
+            expect(res.status).to.equal(200);
+            expect(calls).to.equal(2);
+        } finally {
+            await server.close();
+        }
+    });
+
+    it("gives up on a request that takes longer than timeoutMs", async () => {
+        const server = await startMockServer([
+            {
+                method: "GET",
+                path: "/v0/slow",
+                handler: (_req, res) => {
+                    setTimeout(
+                        () =>
+                            res
+                                .writeHead(200, {
+                                    "content-type": "application/json"
+                                })
+                                .end("{}"),
+                        400
+                    );
+                }
+            }
+        ]);
+        try {
+            const client = new MagdaClient({ baseUrl: server.url });
+            const err = await client
+                .request("GET", "/v0/slow", { timeoutMs: 50, retryDelayMs: 1 })
+                .then(
+                    () => undefined,
+                    (e) => e
+                );
+            expect(err).to.be.instanceOf(MgdApiError);
+            expect(err.code).to.equal("network-error");
+        } finally {
+            await server.close();
+        }
+    });
 });

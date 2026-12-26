@@ -12,7 +12,7 @@ import au.csiro.data61.magda.model.Registry.{
   MAGDA_TENANT_ID_HEADER
 }
 import au.csiro.data61.magda.search.elasticsearch._
-import au.csiro.data61.magda.spatial.{RegionLoader, RegionSource}
+import au.csiro.data61.magda.spatial.{RegionLoader, RegionSource, RegionSources}
 import au.csiro.data61.magda.test.MockServer
 import au.csiro.data61.magda.test.util.{
   Generators,
@@ -112,6 +112,23 @@ trait BaseApiSpec
     logger.info("Setting up regions")
     IndexDefinition
       .setupRegions(client, fakeRegionLoader, DefaultIndices)
+      .await(60 seconds)
+    // Otherwise, every indexer that a test starts would load the real region files into this index
+    client
+      .execute(
+        putMapping(DefaultIndices.getIndex(config, Indices.RegionsIndex)).meta(
+          Map(
+            RegionIndexLoader.LOADED_TYPES_META_FIELD ->
+              new RegionSources(config.getConfig("regionSources")).sources
+                .map(_.name -> 1)
+                .toMap
+          )
+        )
+      )
+      .map {
+        case f: RequestFailure => throw new Exception(f.error.reason)
+        case _                 =>
+      }
       .await(60 seconds)
     logger.info("Finished setting up regions")
 

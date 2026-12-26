@@ -241,7 +241,7 @@ test_access_group_on_a_deleted_org_unit_is_not_reachable_through_the_org_unit {
 	not data.object.accessGroup.allow with input as group_input("object/accessGroup/read", [group_org_unit_permission], managing_after, deleted_team_b)
 }
 
-# --- storage objects (`storage/object/*`), which also have a "no org unit" read rule
+# --- storage objects (`storage/object/*`)
 
 storage_org_unit_permission := permission("storage/object", ["storage/object/read", "storage/object/upload"], {"orgUnitOwnershipConstraint": true})
 
@@ -268,9 +268,9 @@ test_storage_object_on_a_deleted_org_unit_fails_closed {
 	not data.storage.object.allow with input as storage_input("storage/object/read", [storage_org_unit_permission], managing_after, storage_object_on(deleted_team_b))
 	not data.storage.object.allow with input as storage_input("storage/object/upload", [storage_org_unit_permission], managing_after, storage_object_on(deleted_team_b))
 
-	# objects with no org unit are readable through the permission; a dangling id isn't one
-	data.storage.object.allow with input as storage_input("storage/object/read", [storage_org_unit_permission], managing_after, storage_object_without_org_unit)
-	data.storage.object.allow with input as storage_input("storage/object/read", [storage_org_unit_permission], managing_after, storage_object_on(""))
+	# objects with no org unit aren't readable through the permission either
+	not data.storage.object.allow with input as storage_input("storage/object/read", [storage_org_unit_permission], managing_after, storage_object_without_org_unit)
+	not data.storage.object.allow with input as storage_input("storage/object/read", [storage_org_unit_permission], managing_after, storage_object_on(""))
 
 	# the owner still reaches it
 	data.storage.object.allow with input as storage_input("storage/object/read", [storage_owner_permission], managing_after, storage_object_owned_on_deleted)

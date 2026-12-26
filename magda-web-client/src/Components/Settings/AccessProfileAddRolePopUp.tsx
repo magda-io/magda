@@ -43,6 +43,12 @@ const AccessProfileAddRolePopUp: FunctionComponent<PropsType> = (props) => {
     const [keyword, setKeyword] = useState<string>("");
     const [selected, setSelected] = useState<AccessProfileRole>();
     const [addError, setAddError] = useState<string>("");
+    // rsuite's Table measures its width while the Modal's opening animation
+    // still scales it, so its columns come out too wide and add a horizontal
+    // scrollbar. When a click later redrew them, the scrollbar went and the
+    // Table reset its scroll position to the top. Draw the Table again once
+    // the Modal has opened, at its final size.
+    const [tableKey, setTableKey] = useState<number>(0);
 
     useEffect(() => {
         if (open) {
@@ -94,6 +100,7 @@ const AccessProfileAddRolePopUp: FunctionComponent<PropsType> = (props) => {
             backdrop="static"
             keyboard={!add.loading}
             aria-labelledby={titleId}
+            onEntered={() => setTableKey((key) => key + 1)}
             onClose={() => {
                 if (!add.loading) {
                     props.onClose();
@@ -153,6 +160,7 @@ const AccessProfileAddRolePopUp: FunctionComponent<PropsType> = (props) => {
                         className="access-profile-role-candidates"
                     >
                         <Table
+                            key={tableKey}
                             data={items}
                             loading={candidates.loading}
                             rowKey="id"

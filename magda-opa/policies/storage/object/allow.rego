@@ -4,7 +4,6 @@ import data.common.breakdownOperationUri
 import data.common.hasNoConstraintPermission
 import data.common.hasOrgUnitConstraintPermission
 import data.common.hasOwnerConstraintPermission
-import data.common.isEmpty
 
 default allow = false
 
@@ -64,31 +63,16 @@ allow {
 	input.storage.object.ownerId = input.user.id
 }
 
-# Rules for permissions with org unit constraint
+# Rules for permissions with org unit constraint: only objects whose own
+# `orgUnitId` is in the user's org unit sub tree. An object with no org unit
+# isn't covered: a linked object follows its record (see below), and a
+# standalone one is readable by admins and unconstrained grants only.
 allow {
 	constrainedStoragePermissionApplies
 	hasOrgUnitConstraintPermission(input.operationUri)
 
 	# storage object metadata orgUnitId should match current user's managingOrgUnitIds
 	input.user.managingOrgUnitIds[_] = input.storage.object.orgUnitId
-}
-
-# or when a user has org unit ownership constraint permission, he also can access (read only) all objects with NO org unit assigned
-allow {
-	[resourceType, operationType, resourceUriPrefix] := breakdownOperationUri(input.operationUri)
-	operationType == "read"
-	constrainedStoragePermissionApplies
-	hasOrgUnitConstraintPermission(input.operationUri)
-	not input.storage.object.orgUnitId
-}
-
-# or when a user has org unit ownership constraint permission, he also can access (read only) all objects with NO org unit assigned
-allow {
-	[resourceType, operationType, resourceUriPrefix] := breakdownOperationUri(input.operationUri)
-	operationType == "read"
-	constrainedStoragePermissionApplies
-	hasOrgUnitConstraintPermission(input.operationUri)
-	isEmpty(input.storage.object.orgUnitId)
 }
 
 # Ordinary linked objects retain the existing record-read authorization path.

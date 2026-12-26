@@ -37,6 +37,22 @@ export function signUploadToken(
 }
 
 /**
+ * How many seconds an upload token signed with `expiresIn` lasts, read the way
+ * jsonwebtoken reads it (a string without units is milliseconds), or null if
+ * jsonwebtoken rejects `expiresIn`.
+ */
+export function uploadTokenLifetimeSeconds(expiresIn: string): number | null {
+    try {
+        const { iat, exp } = jwt.decode(
+            jwt.sign({}, "lifetime", { expiresIn } as jwt.SignOptions)
+        ) as { iat: number; exp: number };
+        return exp - iat;
+    } catch {
+        return null;
+    }
+}
+
+/**
  * Verify + decode an `uploadId` token. Throws `ServerError(401)` if the token
  * is missing/invalid/expired or is not a multipart upload token.
  */

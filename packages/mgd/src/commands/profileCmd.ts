@@ -55,12 +55,17 @@ export function registerProfileCommands(program: Command): void {
         .option("--url <url>", "MAGDA site or API base URL")
         .option("--key-id <id>", "API key ID")
         .option("--key <key>", "API key")
+        .option(
+            "--bucket <bucket>",
+            "storage bucket for dataset files (default: the site's)"
+        )
         .action(async (name: string | undefined, opts) => {
             const target = requireName(name, "mgd profile create <name>");
             await createProfile(target, {
                 url: opts.url,
                 keyId: opts.keyId,
-                key: opts.key
+                key: opts.key,
+                bucket: opts.bucket
             });
         });
 
@@ -70,12 +75,17 @@ export function registerProfileCommands(program: Command): void {
         .option("--url <url>", "MAGDA site or API base URL")
         .option("--key-id <id>", "API key ID")
         .option("--key <key>", "API key")
+        .option(
+            "--bucket <bucket>",
+            'storage bucket for dataset files; "" to use the site\'s'
+        )
         .action(async (name: string | undefined, opts) => {
             const target = requireName(name, "mgd profile update <name>");
             await updateProfile(target, {
                 url: opts.url,
                 keyId: opts.keyId,
-                key: opts.key
+                key: opts.key,
+                bucket: opts.bucket
             });
         });
 

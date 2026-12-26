@@ -56,6 +56,8 @@ import AccessProfileRolesPanel, {
 import { addRoleConfirmText } from "./AccessProfileAddRolePopUp";
 // eslint-disable-next-line import/first
 import { LlmServicesApiError } from "api-clients/LlmServicesApis";
+// eslint-disable-next-line import/first
+import { modalTransition, tableMounts } from "./testUtils/rsuiteMocks";
 
 const profileId = "3b1eceed-603e-4173-91ff-a3475c75b25b";
 const analysts = {
@@ -278,6 +280,23 @@ describe("AccessProfileRolesPanel", () => {
         expect(mockAttach).toHaveBeenCalledWith(profileId, analysts.id);
         expect(dialog()).toBeNull();
         expect(container.textContent).toContain("Data Analysts");
+    });
+
+    // rsuite's Table measures its width while the Modal's opening animation
+    // still scales it, sizing its columns too wide. Clicking a row then redrew
+    // the columns, dropped the stray horizontal scrollbar and, with it, the
+    // Table's scroll position: the list jumped back to the top.
+    it("redraws the role list once the pop-up has finished opening", async () => {
+        mockRoles.mockResolvedValue([]);
+        mockCandidates.mockResolvedValue([analysts, stewards]);
+        await render();
+        await click(button("Add role"));
+        // the list arrived during the opening animation
+        expect(dialog()!.textContent).toContain(stewards.name);
+        const before = tableMounts.count;
+        await act(async () => modalTransition.finishOpening());
+        expect(tableMounts.count).toBe(before + 1);
+        expect(dialog()!.textContent).toContain(stewards.name);
     });
 
     it("keeps the pop-up open with the error when attaching fails", async () => {

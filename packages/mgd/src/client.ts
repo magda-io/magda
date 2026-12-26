@@ -8,11 +8,21 @@ import {
     Profile
 } from "./profile.js";
 import { VERSION } from "./version.js";
+import {
+    DATASETS_BUCKET_DEFAULT,
+    fetchSiteDatasetsBucket,
+    parseStorageConfig,
+    SITE_CONFIG_TIMEOUT_MS,
+    StorageConfig
+} from "./datasetsBucket.js";
+import { STORAGE_CONFIG } from "./endpoints.js";
 
 export interface ClientOptions {
     baseUrl: string;
     apiKeyId?: string;
     apiKey?: string;
+    /** Storage bucket for dataset files; asked of the site when unset. */
+    bucket?: string;
 }
 
 export interface RequestOptions {
@@ -23,6 +33,8 @@ export interface RequestOptions {
     body?: BodyInit;
     retry?: boolean;
     retryDelayMs?: number;
+    /** Give up after this long, retries included (default: no limit). */
+    timeoutMs?: number;
 }
 
 const MUTATING = new Set(["POST", "PUT", "PATCH", "DELETE"]);
@@ -83,7 +95,79 @@ function codeForStatus(status: number): string {
 export class MagdaClient {
     readonly invocationId = randomUUID();
 
+    private siteBucket?: Promise<string>;
+    private siteStorageConfig?: Promise<StorageConfig | undefined>;
+
     constructor(readonly opts: ClientOptions) {}
+
+    /**
+     * The storage bucket for dataset files: `explicit` (a `--bucket` flag),
+     * else the profile's or `MGD_BUCKET`, else the site's
+     * `defaultDatasetBucket` (asked once per client), else magda's default.
+     */
+    async datasetsBucket(explicit?: string): Promise<string> {
+        if (explicit) return explicit;
+        if (this.opts.bucket) return this.opts.bucket;
+        if (!this.siteBucket) this.siteBucket = this.findSiteBucket();
+        return this.siteBucket;
+    }
+
+    private async findSiteBucket(): Promise<string> {
+        const config = await this.storageConfig();
+        if (config)
+            return config.defaultDatasetBucket ?? DATASETS_BUCKET_DEFAULT;
+        // A storage API without the config endpoint: ask the web server.
+        return (
+            (await fetchSiteDatasetsBucket(this.opts.baseUrl)) ??
+            DATASETS_BUCKET_DEFAULT
+        );
+    }
+
+    /**
+     * The storage API's configuration (asked once per client), or undefined
+     * when the storage API is too old to have `GET /v0/storage/config` (404).
+     * Anything else that isn't a valid configuration is an error: guessing
+     * the bucket would only turn it into a confusing storage error later.
+     */
+    storageConfig(): Promise<StorageConfig | undefined> {
+        if (!this.siteStorageConfig) {
+            this.siteStorageConfig = this.fetchStorageConfig();
+        }
+        return this.siteStorageConfig;
+    }
+
+    private async fetchStorageConfig(): Promise<StorageConfig | undefined> {
+        const hint =
+            "mgd asks the storage API which bucket holds dataset files. " +
+            "Pass --bucket or set MGD_BUCKET to name it yourself.";
+        let body: unknown;
+        try {
+            body = await this.json<unknown>("GET", STORAGE_CONFIG, {
+                timeoutMs: SITE_CONFIG_TIMEOUT_MS
+            });
+        } catch (e) {
+            if (e instanceof MgdApiError && e.status === 404) return undefined;
+            if (e instanceof MgdApiError)
+                throw new MgdApiError(
+                    `Could not read the site's storage configuration: ${e.message}`,
+                    e.status,
+                    e.code,
+                    hint
+                );
+            // a response that isn't JSON is reported as invalid below
+            if (!(e instanceof SyntaxError)) throw e;
+        }
+        const config = parseStorageConfig(body);
+        if (!config?.defaultDatasetBucket) {
+            throw new MgdApiError(
+                `The site's storage configuration (GET ${STORAGE_CONFIG}) is invalid: it doesn't name the bucket for dataset files.`,
+                200,
+                "invalid-storage-config",
+                hint
+            );
+        }
+        return config;
+    }
 
     buildUrl(path: string, query?: RequestOptions["query"]): string {
         const url = new URL(this.opts.baseUrl.replace(/\/+$/, "") + path);
@@ -119,14 +203,25 @@ export class MagdaClient {
         const maxAttempts = shouldRetry && !MUTATING.has(method) ? 3 : 1;
         const baseDelay = opts.retryDelayMs ?? 300;
 
+        const deadline = opts.timeoutMs ? Date.now() + opts.timeoutMs : 0;
         let lastError: unknown;
         for (let attempt = 0; attempt < maxAttempts; attempt++) {
-            if (attempt > 0) await sleep(baseDelay * 2 ** (attempt - 1));
+            if (attempt > 0) {
+                const delay = baseDelay * 2 ** (attempt - 1);
+                // no retry that couldn't start before the deadline
+                if (deadline && Date.now() + delay >= deadline) break;
+                await sleep(delay);
+            }
             try {
                 const res = await fetch(url, {
                     method,
                     headers,
-                    body: opts.body
+                    body: opts.body,
+                    signal: deadline
+                        ? AbortSignal.timeout(
+                              Math.max(1, deadline - Date.now())
+                          )
+                        : undefined
                 });
                 if (res.status >= 500 && attempt < maxAttempts - 1) {
                     lastError = await toApiError(res);
@@ -236,7 +331,8 @@ export function clientFor(profile: Profile): MagdaClient {
     return new MagdaClient({
         baseUrl: profile.baseUrl,
         apiKeyId: profile.apiKeyId,
-        apiKey: profile.apiKey
+        apiKey: profile.apiKey,
+        bucket: profile.bucket
     });
 }
 

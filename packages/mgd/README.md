@@ -36,11 +36,11 @@ will guide you through installing both the `mgd` CLI and its MAGDA skill.
 ```text
 Help me install and configure the MAGDA mgd CLI for use with Claude Code.
 
-1. Detect my operating system and resolve a Node.js 22+ runtime. First try
+1. Detect my operating system and resolve a Node.js 22.13+ runtime. First try
    `node --version` and `npm --version`. If they report missing or too old —
    common in a non-interactive agent shell that has not loaded my login/shell
    startup files — check for an already-installed version manager (fnm, nvm,
-   volta, asdf, or mise) and any Node.js 22+ it manages before proposing any
+   volta, asdf, or mise) and any Node.js 22.13+ it manages before proposing any
    system change. If a suitable managed runtime exists, make it available to this
    session's commands only (resolve its `node`/`npm` bin path, or use the
    manager's own `exec`/`run` form); do not modify my shell configuration. Settle
@@ -79,11 +79,11 @@ Help me install and configure the MAGDA mgd CLI for use with Claude Code.
 ```text
 Help me install and configure the MAGDA mgd CLI for use with Codex.
 
-1. Detect my operating system and resolve a Node.js 22+ runtime. First try
+1. Detect my operating system and resolve a Node.js 22.13+ runtime. First try
    `node --version` and `npm --version`. If they report missing or too old —
    common in a non-interactive agent shell that has not loaded my login/shell
    startup files — check for an already-installed version manager (fnm, nvm,
-   volta, asdf, or mise) and any Node.js 22+ it manages before proposing any
+   volta, asdf, or mise) and any Node.js 22.13+ it manages before proposing any
    system change. If a suitable managed runtime exists, make it available to this
    session's commands only (resolve its `node`/`npm` bin path, or use the
    manager's own `exec`/`run` form); do not modify my shell configuration. Settle
@@ -123,11 +123,11 @@ Help me install and configure the MAGDA mgd CLI for use with Codex.
 ```text
 Help me install and configure the MAGDA mgd CLI for use with opencode.
 
-1. Detect my operating system and resolve a Node.js 22+ runtime. First try
+1. Detect my operating system and resolve a Node.js 22.13+ runtime. First try
    `node --version` and `npm --version`. If they report missing or too old —
    common in a non-interactive agent shell that has not loaded my login/shell
    startup files — check for an already-installed version manager (fnm, nvm,
-   volta, asdf, or mise) and any Node.js 22+ it manages before proposing any
+   volta, asdf, or mise) and any Node.js 22.13+ it manages before proposing any
    system change. If a suitable managed runtime exists, make it available to this
    session's commands only (resolve its `node`/`npm` bin path, or use the
    manager's own `exec`/`run` form); do not modify my shell configuration. Settle
@@ -165,9 +165,10 @@ removal, see [Installing the skill](#installing-the-skill).
 
 ### Install manually
 
-`mgd` requires **Node.js ≥ 22** and nothing else: Agent Skill synchronization
-uses only portable Node.js filesystem APIs (no Python, native addon or extra
-runtime). Install it globally so the `mgd` command is on your `PATH`:
+`mgd` requires **Node.js ≥ 22.13** and nothing else: Agent Skill synchronization
+uses only portable Node.js filesystem APIs, plus the built-in `node:sqlite`
+module for its lock (no Python, native addon or extra runtime). Install it
+globally so the `mgd` command is on your `PATH`:
 
 ```sh
 npm install -g @magda/mgd
@@ -357,7 +358,14 @@ but nothing is reconciled or removed until you run `mgd agent-skill sync`.
 `profile create/update/remove` run under the same operation lock as sync and
 publish, so they never interleave; a concurrent operation fails fast with a
 retryable "already running" error, and the lock is released automatically if
-a process exits or crashes. `profile create/update/remove` change configuration
+a process exits or crashes. The lock is an OS file lock on files in
+`~/.local/state/mgd/locks/`, one for the data folder and one per skill root.
+That `~` is the home folder in your account record: the lock ignores `HOME` and
+the XDG variables, so every `mgd` you run shares it even when tools set those
+differently. To move the lock folder, set `MGD_AGENT_SKILL_LOCK_DIR` to an
+absolute path, and use the same value in every process that shares a data folder
+or skill root; processes with different values do not lock each other out.
+`profile create/update/remove` change configuration
 only and never delete installed skills. One-off `MGD_PROFILE` or credential/base-URL overrides may
 refresh an isolated cache but never change the machine-wide installations.
 
@@ -433,6 +441,7 @@ subcommand **except `list`** takes a required positional `<name>`.
 ```sh
 mgd profile create prod --url https://prod.example.com   # create a new profile
 mgd profile update prod --key-id <id> --key <key>        # patch only the given fields
+mgd profile update prod --bucket my-bucket               # store a storage bucket ("" clears it)
 mgd profile list                                         # list profiles
 mgd profile use prod                                     # switch the active profile
 mgd profile remove prod                                  # delete a profile
@@ -440,8 +449,10 @@ mgd auth status                                          # who am I, where
 ```
 
 - **`profile update <name>`** changes **only** the fields you pass
-  (`--url` / `--key-id` / `--key`); it does **not** prompt, errors if you pass no
-  field, and errors if the profile doesn't exist. Handy for rotating a key.
+  (`--url` / `--key-id` / `--key` / `--bucket`); it does **not** prompt, errors if
+  you pass no field, and errors if the profile doesn't exist. Handy for rotating a
+  key. Moving a profile to another site with `--url` drops its stored bucket
+  unless you pass `--bucket` too.
 - **`profile remove <name>`** deletes the profile; if it was the active one, the
   active profile resets to `default`.
 - **`mgd auth login`** is a **deprecated** alias of `profile create` (it keeps
@@ -470,13 +481,15 @@ Environment variables override the stored profile and are ideal for CI or
 ephemeral containers. When all three of `MGD_BASE_URL`, `MGD_API_KEY_ID` and
 `MGD_API_KEY` are set, **no config file is read or written**:
 
-| Variable         | Purpose                                     |
-| ---------------- | ------------------------------------------- |
-| `MGD_BASE_URL`   | Site or API base URL                        |
-| `MGD_API_KEY_ID` | API key ID                                  |
-| `MGD_API_KEY`    | API key value                               |
-| `MGD_PROFILE`    | Select a stored profile by name             |
-| `NO_COLOR`       | Disable ANSI colour (also via `--no-color`) |
+| Variable                   | Purpose                                                                                                                                                              |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `MGD_BASE_URL`             | Site or API base URL                                                                                                                                                 |
+| `MGD_API_KEY_ID`           | API key ID                                                                                                                                                           |
+| `MGD_API_KEY`              | API key value                                                                                                                                                        |
+| `MGD_PROFILE`              | Select a stored profile by name                                                                                                                                      |
+| `MGD_BUCKET`               | Storage bucket for dataset files                                                                                                                                     |
+| `MGD_AGENT_SKILL_LOCK_DIR` | Agent Skill lock folder, an absolute path (default `~/.local/state/mgd/locks` in the account's home); use the same value in every process that shares a skill folder |
+| `NO_COLOR`                 | Disable ANSI colour (also via `--no-color`)                                                                                                                          |
 
 ```sh
 export MGD_BASE_URL="https://dev.magda.io/api"
@@ -484,6 +497,48 @@ export MGD_API_KEY_ID="…"
 export MGD_API_KEY="…"
 mgd auth status
 ```
+
+### Storage bucket
+
+Dataset files live in the site's storage bucket, which varies between sites
+(`magda-datasets` is only magda's default). Records refer to a file as
+`magda://storage-api/<datasetId>/<distId>/<file>`, without the bucket, so
+`dataset add-file`, `dist download`, `dist replace-file` and `dist remove` need
+to know it. They pick it in this order:
+
+1. **`--bucket <bucket>`**;
+2. **`MGD_BUCKET`** (environment);
+3. the profile's **`bucket`** (`mgd profile create|update --bucket`);
+4. the site's own `defaultDatasetBucket`, which mgd asks the storage API for
+   (`GET /v0/storage/config`, once per command, never saved). Only a storage
+   API too old to have that endpoint (it answers 404) makes mgd ask
+   `<site>/server-config.js` instead;
+5. `magda-datasets`, when an older site doesn't say either: it has no
+   `server-config.js` (404), or one that doesn't name the bucket.
+
+If the storage API can't be reached within 10 seconds (retries included),
+answers with an error, or answers with a configuration that doesn't name the
+bucket, mgd reports that rather than guessing. So does an older site whose
+`server-config.js` can't be read or isn't a magda site configuration. Pass
+`--bucket` or set `MGD_BUCKET` to skip the lookup.
+`dist remove` finds the bucket before it changes anything, so such an error
+leaves the distribution in place (`--keep-files` removes it without touching
+its stored files). A profile's stored bucket is used only for the profile's own
+site: not when `MGD_BASE_URL` points mgd at another site.
+
+**Bucket overrides are for supplying or correcting the site's dataset bucket,
+not for storing individual distributions elsewhere.** The web client, and mgd
+without the same override, look for a distribution's file in the site's
+bucket, so a file stored in another bucket can't be downloaded from the web
+UI. `dataset add-file` and `dist replace-file` warn when the bucket they're
+about to use isn't the one the site reports. To store a file in another bucket
+on purpose, use `mgd file upload`; `file upload` and `file download` always
+take the bucket explicitly.
+
+When the storage API refuses a request to a bucket the site doesn't use (for
+example `400 … Valid and authorized credentials required` for a bucket that
+doesn't exist), the error's hint names the bucket the site keeps dataset files
+in.
 
 ## Output modes, scripting and exit codes
 
@@ -558,7 +613,7 @@ Distribution records carry metadata under aspects such as
 ```sh
 mgd dist download magda-dist-<uuid> -o data.csv         # to a file
 mgd dist download magda-dist-<uuid> -o - | head         # stream to stdout
-mgd file download magda-datasets/<datasetId>/<distId>/<fileName> -o data.csv   # by bucket/key
+mgd file download <bucket>/<datasetId>/<distId>/<fileName> -o data.csv   # by bucket/key
 ```
 
 `mgd dist download` resolves the distribution's `downloadURL`: MAGDA-hosted
@@ -705,11 +760,38 @@ attach custom aspect data at create/update time.
 ## Uploading files directly to storage
 
 ```sh
-mgd file upload ./big.tif --bucket magda-datasets --key path/to/big.tif --record-id magda-ds-<uuid>
+mgd file upload ./big.tif --bucket <bucket> --key path/to/big.tif --record-id magda-ds-<uuid>
 ```
 
-Files **at or above 16 MB** automatically use resumable **multipart** upload (one
-bounded part at a time, constant memory); smaller files use a single request.
+Large files automatically use **multipart** upload (one bounded part at a time,
+constant memory); smaller files use a single request. mgd reads the site's
+limits from the storage API (`GET /v0/storage/config`) before it starts:
+
+- files from the site's recommended part size (16 MB by default), or too large
+  for its single-request `uploadLimit`, go in parts;
+- parts are the site's recommended size, kept between its minimum (5 MB) and
+  maximum part size, or bigger when the file would otherwise need more parts
+  than the site allows (`maxParts`, 10,000). A site whose storage API doesn't
+  report `maxParts` is older and can't complete an upload of more than about
+  1,600 parts, so mgd keeps to 1,500 there. The response that starts the
+  upload decides: if it doesn't report `maxParts`, the upload keeps to 1,500
+  parts. Full 10,000-part support needs every storage API replica upgraded;
+  while replicas are part way through an upgrade, a large upload can still be
+  refused when it completes. A file too large even at the site's maximum part
+  size is refused before anything is uploaded, naming the setting to raise
+  (`storage-api.maxPartSize`);
+- `--part-size <size>` (bytes, or e.g. `32mb`) is checked against the same
+  limits before the upload starts. When the site's limits can't be read, only
+  the fixed ones (10,000 parts, 5 MB minimum) are checked then, and the
+  response that starts the upload decides the rest;
+- a part that fails with a network error or a server error, or whose answer is
+  cut off or has no etag, is sent again (up to 3 attempts) before the upload is
+  given up and its parts discarded. Starting and completing the upload aren't
+  retried;
+- `--single-shot`, and the single request mgd falls back to when the storage
+  API doesn't take uploads in parts, are refused before uploading when the
+  file is larger than the site's `uploadLimit`.
+
 Multipart needs a deployment that exposes the multipart storage endpoints
 (`/v0/storage/multipart/{initiate,part,complete,abort}`); older deployments fall
 back to single-shot upload automatically (`--single-shot` forces it). Pass
@@ -840,7 +922,7 @@ yarn test        # unit tests (Mocha + tsx)
 yarn typecheck   # type-check without emitting
 ```
 
-Node.js ≥ 22 is required (set in `engines` in `package.json`).
+Node.js ≥ 22.13 is required (set in `engines` in `package.json`).
 
 ## License
 

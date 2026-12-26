@@ -46,6 +46,9 @@ trait SearchIndexer {
   def trim(before: OffsetDateTime): Future[Unit]
   def isEmpty(index: Indices.Index): Future[Boolean]
   var isReady: Boolean
+
+  /** The region types that the region index doesn't have (completely) yet */
+  def missingRegionTypes(): Future[Seq[String]]
   def refreshIndex(index: Indices.Index): Future[Unit]
 }
 

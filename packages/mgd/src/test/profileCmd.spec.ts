@@ -42,7 +42,8 @@ describe("profile create/update/remove", () => {
             "MGD_BASE_URL",
             "MGD_API_KEY_ID",
             "MGD_API_KEY",
-            "MGD_PROFILE"
+            "MGD_PROFILE",
+            "MGD_BUCKET"
         ]) {
             origEnv[k] = process.env[k];
             delete process.env[k];
@@ -79,6 +80,30 @@ describe("profile create/update/remove", () => {
                 expect(cfg.profiles.prod.apiKeyId).to.equal("kid");
                 expect(cfg.profiles.prod.apiKey).to.equal("kv");
                 expect(cfg.activeProfile).to.equal("prod");
+            } finally {
+                await server.close();
+            }
+        });
+
+        it("stores --bucket with the profile", async () => {
+            const server = await startMockServer([WHOAMI_ROUTE]);
+            try {
+                const err = await run(registerProfileCommands, [
+                    "profile",
+                    "create",
+                    "prod",
+                    "--url",
+                    server.url,
+                    "--key-id",
+                    "",
+                    "--bucket",
+                    "site-bucket"
+                ]);
+                expect(err).to.equal(undefined);
+                expect((await loadConfig()).profiles.prod).to.deep.equal({
+                    baseUrl: server.url,
+                    bucket: "site-bucket"
+                });
             } finally {
                 await server.close();
             }
@@ -169,6 +194,107 @@ describe("profile create/update/remove", () => {
                 // because credentials can resolve to another account.
                 expect(cfg.activeProfile).to.equal("prod");
                 expect(cfg.profiles.prod.agentSkillSource).to.equal(undefined);
+            } finally {
+                await server.close();
+            }
+        });
+
+        it("sets and clears the storage bucket", async () => {
+            const server = await startMockServer([WHOAMI_ROUTE]);
+            try {
+                await saveConfig({
+                    activeProfile: "prod",
+                    profiles: { prod: { baseUrl: server.url } }
+                });
+                let err = await run(registerProfileCommands, [
+                    "profile",
+                    "update",
+                    "prod",
+                    "--bucket",
+                    "site-bucket"
+                ]);
+                expect(err).to.equal(undefined);
+                expect((await loadConfig()).profiles.prod.bucket).to.equal(
+                    "site-bucket"
+                );
+                err = await run(registerProfileCommands, [
+                    "profile",
+                    "update",
+                    "prod",
+                    "--bucket",
+                    ""
+                ]);
+                expect(err).to.equal(undefined);
+                expect((await loadConfig()).profiles.prod).to.not.have.property(
+                    "bucket"
+                );
+            } finally {
+                await server.close();
+            }
+        });
+
+        it("keeps the cached Agent Skill source when only the bucket changes", async () => {
+            const server = await startMockServer([WHOAMI_ROUTE]);
+            try {
+                const agentSkillSource = { verifiedAt: "x" } as any;
+                await saveConfig({
+                    activeProfile: "prod",
+                    profiles: {
+                        prod: { baseUrl: server.url, agentSkillSource }
+                    }
+                });
+                const err = await run(registerProfileCommands, [
+                    "profile",
+                    "update",
+                    "prod",
+                    "--bucket",
+                    "site-bucket"
+                ]);
+                expect(err).to.equal(undefined);
+                expect(
+                    (await loadConfig()).profiles.prod.agentSkillSource
+                ).to.deep.equal(agentSkillSource);
+            } finally {
+                await server.close();
+            }
+        });
+
+        it("drops the old site's bucket when --url names another site", async () => {
+            const server = await startMockServer([WHOAMI_ROUTE]);
+            try {
+                await saveConfig({
+                    activeProfile: "prod",
+                    profiles: {
+                        prod: {
+                            baseUrl: "http://old.example",
+                            bucket: "old-bucket"
+                        }
+                    }
+                });
+                let err = await run(registerProfileCommands, [
+                    "profile",
+                    "update",
+                    "prod",
+                    "--url",
+                    server.url
+                ]);
+                expect(err).to.equal(undefined);
+                expect((await loadConfig()).profiles.prod).to.deep.equal({
+                    baseUrl: server.url
+                });
+                err = await run(registerProfileCommands, [
+                    "profile",
+                    "update",
+                    "prod",
+                    "--url",
+                    server.url,
+                    "--bucket",
+                    "new-bucket"
+                ]);
+                expect(err).to.equal(undefined);
+                expect((await loadConfig()).profiles.prod.bucket).to.equal(
+                    "new-bucket"
+                );
             } finally {
                 await server.close();
             }

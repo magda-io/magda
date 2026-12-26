@@ -3,6 +3,7 @@ import express from "express";
 import { createHttpTerminator } from "http-terminator";
 import yargs from "yargs";
 import createApiRouter from "./createApiRouter.js";
+import { bucketArgOptions } from "./bucketArgOptions.js";
 import MagdaMinioClient from "./MagdaMinioClient.js";
 import AuthDecisionQueryClient from "magda-typescript-common/src/opa/AuthDecisionQueryClient.js";
 import AuthorizedRegistryClient, {
@@ -104,11 +105,7 @@ const argv = addJwtSecretFromEnvVar(
             type: "number",
             default: 7
         })
-        .option("defaultBuckets", {
-            describe: "Buckets to create on startup.",
-            type: "array",
-            default: ["magda-datasets"]
-        })
+        .options(bucketArgOptions)
         .option("skipAuth", {
             describe:
                 "When set to true, API will not query policy engine for auth decision but assume it's always permitted. It's for debugging only.",
@@ -162,6 +159,7 @@ app.use(
         jwtSecret: argv.jwtSecret as string,
         autoCreateBuckets: argv.autoCreateBuckets,
         defaultBuckets: argv.defaultBuckets,
+        defaultDatasetBucket: argv.defaultDatasetBucket,
         recommendedPartSize: argv.recommendedPartSize,
         maxPartSize: argv.maxPartSize,
         multipartUploadExpiry: argv.multipartUploadExpiry,

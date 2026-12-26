@@ -20,6 +20,26 @@ data:
   {{- $runtimeRoutes = mergeOverwrite (deepCopy $runtimeRoutes) (dict
         "llm" (dict "to" "http://llm-services/v0" "auth" true)) }}
   {{- end }}
+  {{- if dig "regionTiles" "enabled" false .Values.global }}
+  {{- /*
+    Region tiles: one read-only route per source (`region-tiles/<source ID>` => `<target>/<source ID>/`),
+    so only tile paths of known sources reach the tile server, not its operational endpoints.
+    The trailing slash matters: a request for just `region-tiles/<source ID>` becomes `/<source ID>/`,
+    which the server answers with 404. Without it, the server would return its TileJSON, whose tile
+    URLs point at the cluster-internal service.
+    An operator-supplied broad `region-tiles` route replaces all of them; an operator-supplied
+    per-source route is kept as it is.
+  */}}
+  {{- if not (hasKey $runtimeRoutes "region-tiles") }}
+  {{- $regionTilesTarget := .Values.regionTiles.target | trimSuffix "/" }}
+  {{- range .Values.regionTiles.sources }}
+  {{- $key := printf "region-tiles/%s" . }}
+  {{- if not (hasKey $runtimeRoutes $key) }}
+  {{- $_ := set $runtimeRoutes $key (dict "to" (printf "%s/%s/" $regionTilesTarget .) "methods" (list "get") "auth" false "statusCheck" false) }}
+  {{- end }}
+  {{- end }}
+  {{- end }}
+  {{- end }}
   routes.json: {{ $runtimeRoutes | mustToRawJson | quote }}
   webRoutes.json: {{ .Values.webRoutes | default dict | mustToRawJson | quote }}
   helmet.json: {{ .Values.helmet | default dict | mustToRawJson | quote }}

@@ -928,6 +928,11 @@ assert.match(
     /XDG_DATA_HOME=\/data\//,
     "mgd Agent Skill installation index and verified caches must persist on the Workspace volume"
 );
+assert.match(
+    dockerfile,
+    /MGD_AGENT_SKILL_LOCK_DIR=\/data\//,
+    "mgd Agent Skill operation locks must stay writable if the image filesystem is read-only"
+);
 assert.doesNotMatch(
     await readFile(
         new URL("../packages/mgd/src/agentSkillReconcile.ts", import.meta.url),

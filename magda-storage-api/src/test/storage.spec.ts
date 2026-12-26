@@ -110,6 +110,7 @@ describe("Storage API tests", () => {
                 uploadLimit,
                 autoCreateBuckets: false,
                 defaultBuckets: [],
+                defaultDatasetBucket: "magda-datasets",
                 recommendedPartSize: "16mb",
                 maxPartSize: "64mb",
                 multipartUploadExpiry: "24h",

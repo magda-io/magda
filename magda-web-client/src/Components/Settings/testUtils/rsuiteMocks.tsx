@@ -72,18 +72,26 @@ export const Pagination = ({ total, activePage, onChangePage }: any) => (
 
 const RowContext = React.createContext<any>({});
 
+/** How many times a `Table` has been mounted, e.g. to see it redrawn. */
+export const tableMounts = { count: 0 };
+
 export const Table = Object.assign(
-    ({ data, children }: any) => (
-        <table>
-            <tbody>
-                {(data || []).map((row: any) => (
-                    <RowContext.Provider key={row.id} value={row}>
-                        <tr>{children}</tr>
-                    </RowContext.Provider>
-                ))}
-            </tbody>
-        </table>
-    ),
+    ({ data, children }: any) => {
+        React.useEffect(() => {
+            tableMounts.count++;
+        }, []);
+        return (
+            <table>
+                <tbody>
+                    {(data || []).map((row: any) => (
+                        <RowContext.Provider key={row.id} value={row}>
+                            <tr>{children}</tr>
+                        </RowContext.Provider>
+                    ))}
+                </tbody>
+            </table>
+        );
+    },
     {
         Column: ({ children }: any) => <>{children}</>,
         HeaderCell: () => null,
@@ -124,13 +132,23 @@ export const Nav = Object.assign(
     }
 );
 
+/**
+ * rsuite calls a Modal's `onEntered` once its opening animation has finished;
+ * a test calls `modalTransition.finishOpening()` for that moment.
+ */
+export const modalTransition = {
+    finishOpening: (): void => undefined
+};
+
 export const Modal = Object.assign(
-    ({ open, children, ...rest }: any) =>
-        open ? (
+    ({ open, children, onEntered, ...rest }: any) => {
+        modalTransition.finishOpening = () => onEntered?.();
+        return open ? (
             <div role="dialog" aria-labelledby={rest["aria-labelledby"]}>
                 {children}
             </div>
-        ) : null,
+        ) : null;
+    },
     {
         Header: ({ children }: any) => <div>{children}</div>,
         Title: ({ children, id }: any) => <h4 id={id}>{children}</h4>,

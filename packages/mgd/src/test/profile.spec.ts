@@ -83,6 +83,50 @@ describe("profile store", () => {
         });
     });
 
+    it("takes the storage bucket from the profile, or MGD_BUCKET over it", () => {
+        const cfg: ConfigFile = {
+            activeProfile: "p1",
+            profiles: { p1: { baseUrl: "https://a/api", bucket: "b1" } }
+        };
+        expect(resolveProfile(cfg, env).profile?.bucket).to.equal("b1");
+        expect(
+            resolveProfile(cfg, { ...env, MGD_BUCKET: "b2" }).profile?.bucket
+        ).to.equal("b2");
+        // with only MGD_BASE_URL and MGD_BUCKET, and no stored profile
+        expect(
+            resolveProfile(
+                { profiles: {} },
+                { ...env, MGD_BASE_URL: "https://c/api", MGD_BUCKET: "b3" }
+            ).profile
+        ).to.deep.equal({ baseUrl: "https://c/api", bucket: "b3" });
+    });
+
+    it("doesn't apply a stored profile's bucket to another site given by MGD_BASE_URL", () => {
+        const cfg: ConfigFile = {
+            activeProfile: "p1",
+            profiles: { p1: { baseUrl: "https://a/api", bucket: "b1" } }
+        };
+        const { profile } = resolveProfile(cfg, {
+            ...env,
+            MGD_BASE_URL: "https://b/api"
+        });
+        expect(profile?.bucket).to.equal(undefined);
+    });
+
+    it("keeps a stored profile's bucket when MGD_BASE_URL names the same site", () => {
+        const cfg: ConfigFile = {
+            activeProfile: "p1",
+            profiles: { p1: { baseUrl: "https://a/api", bucket: "b1" } }
+        };
+        for (const url of ["https://a/api", "https://a/api/", "https://a"]) {
+            const { profile } = resolveProfile(cfg, {
+                ...env,
+                MGD_BASE_URL: url
+            });
+            expect(profile?.bucket, url).to.equal("b1");
+        }
+    });
+
     it("marks one-off profile and URL overrides as ineligible for global activation", () => {
         const cfg: ConfigFile = {
             activeProfile: "p1",

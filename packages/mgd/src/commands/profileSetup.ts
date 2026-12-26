@@ -42,6 +42,8 @@ export interface CredentialOptions {
     url?: string;
     keyId?: string;
     key?: string;
+    /** Storage bucket for dataset files; unset means the site's default. */
+    bucket?: string;
 }
 
 /** Verify a profile's credentials against the API and return the whoami user. */
@@ -86,7 +88,8 @@ export async function createProfile(
 
     const profile: Profile = {
         baseUrl,
-        ...(apiKeyId ? { apiKeyId, apiKey } : {})
+        ...(apiKeyId ? { apiKeyId, apiKey } : {}),
+        ...(opts.bucket ? { bucket: opts.bucket } : {})
     };
     const user = await verifyCredentials(profile);
 
@@ -112,9 +115,9 @@ export async function createProfile(
 }
 
 /**
- * Update an existing profile, patching ONLY the supplied url/key-id/key fields
- * (no prompting). Verifies the resulting credentials before saving. Errors if
- * the profile does not exist or if no field was supplied.
+ * Update an existing profile, patching ONLY the supplied url/key-id/key/bucket
+ * fields (no prompting). Verifies the resulting credentials before saving.
+ * Errors if the profile does not exist or if no field was supplied.
  */
 export async function updateProfile(
     name: string,
@@ -123,10 +126,11 @@ export async function updateProfile(
     if (
         opts.url === undefined &&
         opts.keyId === undefined &&
-        opts.key === undefined
+        opts.key === undefined &&
+        opts.bucket === undefined
     ) {
         throw new UsageError(
-            "Nothing to update. Supply at least one of --url, --key-id, --key."
+            "Nothing to update. Supply at least one of --url, --key-id, --key, --bucket."
         );
     }
 
@@ -142,7 +146,12 @@ export async function updateProfile(
     const next: Profile = { ...existing };
     if (opts.url !== undefined) {
         next.baseUrl = await normalizeBaseUrl(opts.url, probeApi);
+        // A stored bucket belongs to the old site.
+        if (next.baseUrl !== existing.baseUrl) delete next.bucket;
     }
+    if (opts.bucket !== undefined) next.bucket = opts.bucket;
+    // An empty bucket means the site's default.
+    if (!next.bucket) delete next.bucket;
     if (opts.keyId !== undefined) next.apiKeyId = opts.keyId;
     if (opts.key !== undefined) next.apiKey = opts.key;
     // An empty key id means anonymous access — drop both credential fields.
@@ -154,8 +163,13 @@ export async function updateProfile(
     const user = await verifyCredentials(next);
     // The URL or credentials may now belong to another tenant/account. Drop
     // the cached verified Agent Skill source until the next online sync; this
-    // never deletes installed skills.
-    delete next.agentSkillSource;
+    // never deletes installed skills. A bucket change alone leaves it.
+    if (
+        opts.url !== undefined ||
+        opts.keyId !== undefined ||
+        opts.key !== undefined
+    )
+        delete next.agentSkillSource;
 
     await withAgentSkillOperationLock(async () => {
         const latest = await loadConfig();

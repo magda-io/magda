@@ -47,6 +47,9 @@ dependencies:
 - name: magda-preview-map
   repository: oci://ghcr.io/magda-io/charts
   version: 2.1.1
+- name: magda-region-tiles
+  repository: oci://ghcr.io/magda-io/charts
+  version: 1.0.0
 - name: registry-api
   repository: file://../internal-charts/registry-api
   version: 7.1.0
@@ -98,5 +101,5 @@ dependencies:
 - name: rds-dev-proxy
   repository: file://../internal-charts/rds-dev-proxy
   version: 7.1.0
-digest: sha256:3e70c496175f2de204b63b3cf8343abe0862d90f67a1d0066abee71d0452f383
-generated: "2026-11-23T19:41:35.600279+11:00"
+digest: sha256:f9040a2a447dd5ad8b41c03694c8e42c8f6a7ea32eb41d2e0533cf1cbbc08d8f
+generated: "2026-12-26T11:40:00.655473+11:00"

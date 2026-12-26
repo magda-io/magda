@@ -517,10 +517,13 @@ expect_failure 'global.defaultAdminUserId is required' \
         --set global.agentWorkspace.enabled=true \
         --set global.llmServices.enabled=true \
         --set-string global.defaultAdminUserId=
+# storage-api rejects a blank bucket too, and Helm reports whichever check
+# renders first, so turn off its bucket creation to reach this one.
 expect_failure 'global.defaultDatasetBucket must be non-empty' \
     helm template magda "$chart" --namespace test \
         --set global.agentWorkspace.enabled=true \
         --set global.llmServices.enabled=true \
+        --set storage-api.autoCreateBuckets=false \
         --set-string global.defaultDatasetBucket=
 
 # Each invalid model entry fails the render, naming the field (#3965).
