@@ -1,8 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="720" viewBox="0 0 1200 720" role="img" aria-labelledby="title description">
-<title id="title">Current architecture — external boundary tile hosting</title><desc id="description">The browser receives region metadata via the gateway and search API, then retrieves vector tiles directly from public GCS. The region index is independently built from magda-regions NDJSON.</desc>
+<title id="title">Before v8.0.0: external boundary tile hosting</title><desc id="description">Before v8.0.0 the browser received region metadata via the gateway and search API, then retrieved vector tiles directly from the public GCS bucket. The indexer separately loaded magda-regions NDJSON into OpenSearch.</desc>
 <defs><marker id="arrow" viewBox="0 0 9 9" refX="8" refY="4.5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L9 4.5 L0 9 z" fill="#60788f"/></marker><marker id="green" viewBox="0 0 9 9" refX="8" refY="4.5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L9 4.5 L0 9 z" fill="#24835c"/></marker><marker id="orange" viewBox="0 0 9 9" refX="8" refY="4.5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L9 4.5 L0 9 z" fill="#c57224"/></marker></defs>
 <rect x="0" y="0" width="1200" height="720" rx="14" fill="#f8fafc"/>
-<text x="34" y="35" font-family="Arial, Helvetica, sans-serif" font-size="24" fill="#192d43" font-weight="bold" text-anchor="start">Current architecture — external boundary tile hosting</text>
+<text x="34" y="35" font-family="Arial, Helvetica, sans-serif" font-size="24" fill="#192d43" font-weight="bold" text-anchor="start">Before v8.0.0: external boundary tile hosting</text>
 <path d="M34 52 H1166" stroke="#d0dae4" stroke-width="1.5"/>
 <rect x="380" y="75" width="440" height="92" rx="12" fill="#ffffff" stroke="#407ab2" stroke-width="1.6"/>
 <text x="600.0" y="104" font-family="Arial, Helvetica, sans-serif" font-size="20" fill="#192d43" font-weight="bold" text-anchor="middle">MAGDA web client</text>
@@ -44,5 +44,5 @@
 <text x="1040" y="190" font-family="Arial, Helvetica, sans-serif" font-size="15" fill="#c57224" font-weight="normal" text-anchor="middle">2  Fetch MVT tiles</text>
 <path d="M1040 405 V367" fill="none" stroke="#c57224" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#orange)" stroke-dasharray="6 5"/>
 <text x="1054" y="392" font-family="Arial, Helvetica, sans-serif" font-size="15" fill="#c57224" font-weight="normal" text-anchor="start">Publishes</text>
-<text x="34" y="700" font-family="Arial, Helvetica, sans-serif" font-size="15" fill="#506579" font-weight="normal" text-anchor="start">Only the MAGDA-hosted vector boundary overlay is in scope; the existing region index and raster/preview basemaps remain separate.</text>
+<text x="34" y="700" font-family="Arial, Helvetica, sans-serif" font-size="15" fill="#506579" font-weight="normal" text-anchor="start">The public bucket was a shared runtime dependency for boundary overlays; region indexing and raster / preview maps were separate.</text>
 </svg>
