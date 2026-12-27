@@ -11,11 +11,8 @@ import reportError from "../../helpers/reportError";
 import Whisper from "rsuite/Whisper";
 import Popover from "rsuite/Popover";
 import List from "rsuite/List";
-import {
-    fetchRecords,
-    AspectQuery,
-    AspectQueryOperators
-} from "api-clients/RegistryApis";
+import { fetchRecords } from "api-clients/RegistryApis";
+import { accessGroupListAspectQueries } from "./accessGroupListQueries";
 import { AccessGroup } from "api-clients/AuthApis";
 import uniq from "lodash/uniq";
 import DateDisplayWithTooltip from "Components/DateDisplayWithTooltip";
@@ -43,30 +40,8 @@ const AccessGroupSelectionDataGrid: FunctionComponent<PropsType> = (
     const { result, loading: isLoading } = useAsync(
         async (keyword: string, pageToken?: string) => {
             try {
-                const aspectQueries: AspectQuery[] = [];
-                keyword = keyword.trim();
-                if (keyword) {
-                    aspectQueries.push(
-                        new AspectQuery(
-                            "access-group-details.title",
-                            AspectQueryOperators.patternMatch,
-                            `%${keyword}%`,
-                            false
-                        ),
-                        new AspectQuery(
-                            "access-group-details.description",
-                            AspectQueryOperators.patternMatch,
-                            `%${keyword}%`,
-                            false
-                        ),
-                        new AspectQuery(
-                            "access-group-details.keywords",
-                            AspectQueryOperators.arrayContains,
-                            `${keyword}`,
-                            false
-                        )
-                    );
-                }
+                // Leaves out Agent Skill share groups: Agent Services manages them.
+                const aspectQueries = accessGroupListAspectQueries(keyword);
 
                 const records = await fetchRecords({
                     aspects: ["access-group-details"],

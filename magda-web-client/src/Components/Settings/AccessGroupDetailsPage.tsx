@@ -35,6 +35,7 @@ import UserNameLabel from "Components/UserNameLabel";
 import DateDisplayWithTooltip from "Components/DateDisplayWithTooltip";
 import AccessGroupDatasetsPanel from "./AccessGroupDatasetsPanel";
 import AccessGroupUsersPanel from "./AccessGroupUsersPanel";
+import { isAgentSkillShareGroup } from "./agentSkillShareGroups";
 import "./AccessGroupDetailsPage.scss";
 import { getUrlWithPopUpQueryString } from "helpers/popupUtils";
 
@@ -82,6 +83,9 @@ const AccessGroupDetailsPage: FunctionComponent<PropsType> = (props) => {
             try {
                 const data = await getAccessGroupById(accessGroupId as string);
                 setAccessGroup(data);
+                if (isAgentSkillShareGroup(data)) {
+                    return;
+                }
                 setBreadcrumbs(
                     createBreadcrumbsData({
                         title: `Access Group: ${data.name}`
@@ -112,6 +116,24 @@ const AccessGroupDetailsPage: FunctionComponent<PropsType> = (props) => {
         },
         [accessGroupId, dataReloadToken]
     );
+
+    // Agent Skill share groups are managed by Agent Services, so this page
+    // shows none of their details, members or datasets.
+    if (isAgentSkillShareGroup(accessGroup)) {
+        return (
+            <div className="flex-main-container setting-page-main-container access-group-details-page">
+                <SideNavigation />
+                <div className="main-content-container">
+                    <Breadcrumb items={breadcrumbs} />
+                    <Message showIcon type="info" header="Agent Skill share">
+                        This Access Group shares an Agent Skill and is managed
+                        by Agent Services. Manage who can use the skill from the
+                        skill's sharing settings.
+                    </Message>
+                </div>
+            </div>
+        );
+    }
 
     return (
         <div className="flex-main-container setting-page-main-container access-group-details-page">
@@ -294,7 +316,7 @@ const AccessGroupDetailsPage: FunctionComponent<PropsType> = (props) => {
                                         <tr>
                                             <td valign="top">Description:</td>
                                             <td colSpan={3}>
-                                                <pre>
+                                                <pre className="description-text">
                                                     {accessGroup?.description
                                                         ? accessGroup?.description
                                                         : "N/A"}

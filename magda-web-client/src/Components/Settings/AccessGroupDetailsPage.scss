@@ -29,5 +29,12 @@
                 font-weight: 500;
             }
         }
+        // Keep the line breaks typed into a description, but wrap long
+        // lines and words so they stay inside the panel.
+        pre.description-text {
+            white-space: pre-wrap;
+            overflow-wrap: anywhere;
+            margin: 0;
+        }
     }
 }

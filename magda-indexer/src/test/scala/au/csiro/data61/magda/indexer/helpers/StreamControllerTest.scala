@@ -100,6 +100,9 @@ class StreamControllerTest extends FlatSpec with Matchers {
 
     var isReady: Boolean = false
 
+    override def missingRegionTypes(): Future[Seq[String]] =
+      Future.successful(Nil)
+
     override def index(
         source: Source[DataSet, NotUsed]
     ): Future[SearchIndexer.IndexResult] =

@@ -97,6 +97,7 @@ magda/magda-core/llm-services
 magda/magda-core/llm-services-db
 magda/magda-core/llm-services/litellm
 magda/magda-core/opensearch
+magda/magda-core/region-tiles
 magda/magda-core/registry-api
 magda/magda-core/registry-db
 magda/magda-core/search-api

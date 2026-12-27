@@ -103,6 +103,14 @@ dependencies:
     tags:
       - all
       - preview-map
+  - name: magda-region-tiles
+    version: "1.0.0"
+    alias: region-tiles
+    repository: oci://ghcr.io/magda-io/charts
+    condition: global.regionTiles.enabled
+    tags:
+      - all
+      - region-tiles
   - name: registry-api
     version: 7.1.0
     repository: file://../internal-charts/registry-api

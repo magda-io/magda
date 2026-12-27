@@ -1239,6 +1239,42 @@ describe("Access Group API Router", function () {
                 expect(res.status).to.equal(400);
             });
 
+            it("keeps a skill group's typed read operation as it is (not lowercased) when the group is updated", async () => {
+                currentGroupDetails.aspects[
+                    "access-group-details"
+                ].resourceUri = "object/agentSkill/user";
+                currentGroupDetails.aspects[
+                    "access-group-details"
+                ].operationUris = ["object/agentSkill/user/read"];
+                const writes: string[] = [];
+                for (let i = 0; i < 3; i++) {
+                    registryScope.put(/.*/).reply(200, (_uri, body) => {
+                        writes.push(JSON.stringify(body));
+                        return {};
+                    });
+                    registryScope.patch(/.*/).reply(200, (_uri, body) => {
+                        writes.push(JSON.stringify(body));
+                        return {};
+                    });
+                }
+                const res = await request(app)
+                    .put(`/v0/auth/accessGroups/${currentGroupDetails.id}`)
+                    .send({
+                        name: "Agent Skill share",
+                        description: "Edited",
+                        operationUris: ["object/agentSkill/user/read"]
+                    });
+                expect(res.status).to.equal(200);
+                const operationWrites = writes.filter((body) =>
+                    body.includes("operationUris")
+                );
+                expect(operationWrites).to.not.be.empty;
+                operationWrites.forEach((body) => {
+                    expect(body).to.include("object/agentSkill/user/read");
+                    expect(body).to.not.include("object/agentskill/");
+                });
+            });
+
             it("rejects adding a dataset to a skill group", async () => {
                 currentGroupDetails.aspects[
                     "access-group-details"
