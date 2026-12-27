@@ -72,7 +72,7 @@ When introducing new or changed boundaries, coordinate:
 - the new archive/source ID, data release, tile service image/chart and MAGDA chart dependency;
 - the matching NDJSON release and indexer source configuration;
 - the search API's region mapping (including region IDs and MVT properties) and gateway source list;
-- the region index version, so changed geometries are loaded into a new index instead of being skipped by existing completion markers.
+- the region index version in both [common.conf](../../../magda-scala-common/src/main/resources/common.conf) (`elasticSearch.indices.regions.version`) and [IndexDefinition.scala](../../../magda-scala-common/src/main/scala/au/csiro/data61/magda/search/elasticsearch/IndexDefinition.scala) (`IndexDefinition.regions`, `version`); increment both to the same new version so changed geometries are loaded into a new index instead of being skipped by existing completion markers.
 
 See the [tile data and service release runbook](https://github.com/magda-io/magda-region-tiles/blob/main/docs/runbooks/release.md) for the build, validation and release procedure.
 

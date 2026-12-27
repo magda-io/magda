@@ -35,7 +35,7 @@ Open dataset search, expand the Region filter and open the boundary map. Open de
 | Switch between States/Territories, SA1, SA2, SA3, SA4, LGA, Electoral Divisions and Postal Areas; pan and zoom over populated areas. | All eight layers draw, including `CED_2021` under the Electoral Divisions (`ELB`) region type. |
 | Click a region on each layer. Clear the filter between selections. | Correct region name/selection, boundary highlight and dataset search constrained by that region. |
 | Select the representative region containing one known dataset from the fixture, then the non-adjacent region containing the other. | Each selection includes its own dataset and excludes the other. |
-| Inspect the network and console. Optionally block `tiles.magda.io` in developer tools and repeat. | Boundary requests use the deployment API origin and `/api/v0/region-tiles/<layer>/<z>/<x>/<y>`; no requests to `tiles.magda.io`, no tile-related CSP errors. Empty ocean tiles need not have a body. |
+| Inspect the network, console and page's Content Security Policy (CSP). Optionally block `tiles.magda.io` in developer tools and repeat. | Boundary requests use the deployment API origin and `/api/v0/region-tiles/<layer>/<z>/<x>/<y>`; no requests to `tiles.magda.io`, no tile-related CSP errors, and the policy no longer lists `tiles.magda.io`. Empty ocean tiles need not have a body. |
 | Inspect the map attribution. | “Boundaries © ABS” is visible alongside the basemap credit and links to the data licence details. |
 | Request `/api/v0/region-tiles/catalog`, `/api/v0/region-tiles/health` and `/api/v0/region-tiles/_/metrics` through the default gateway. | Martin's operational endpoints are not exposed; no catalogue, health or metrics payload from Martin. |
 
@@ -66,9 +66,11 @@ Implementation validation on **dev.magda.io, 27 December 2026**:
 
 - All eight map layers drew and clicking a region selected it and filtered datasets.
 - No requests to `tiles.magda.io` were observed; the ABS boundary credit was visible.
+- All eight layers passed the browser check without tile-related CSP errors, and the CSP no longer lists `tiles.magda.io`.
+- Martin's catalogue, health and metrics endpoints were not reachable through the default gateway routes.
 - The complete index held 68,052 regions (10 region types); restarting the indexer did not reload the completed index.
 
-These are the recorded observations from that validation run, not a record that every assertion in the procedure above was individually verified. In particular, there was no separate recorded CSP console check, two-dataset fixture assertion or operational-endpoint check for that deployment.
+These are the recorded observations from the implementation and follow-up validation, not a record that every assertion in the procedure above was individually verified. In particular, the two-dataset fixture assertion was not separately recorded for that deployment.
 
 ### Automated and other implementation evidence
 
@@ -77,7 +79,6 @@ These are the recorded observations from that validation run, not a record that 
 
 ### Not yet qualified on a real deployment
 
-- Explicit CSP-console verification for the recorded dev deployment run.
 - Interrupting the region indexer during an active load and recovering after restarting it (covered by automated tests).
 - A real deployment under a non-root sub-path with the final data/configuration (Helm render coverage; earlier proxy simulation is not equivalent to this deployment test).
 
