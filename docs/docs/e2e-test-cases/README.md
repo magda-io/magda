@@ -32,6 +32,7 @@ scripted, assertion/checksum-based driver), and how to clean up.
 - [Migrate the in-cluster PostgreSQL to a managed/cloud database (Pathway B)](./postgres-in-cluster-to-managed-db-migration.md)
 - [Fresh install on PostgreSQL 17 — client authentication (SCRAM)](./postgres-fresh-install-auth.md)
 - [DB migrator surfaces the PG15+ `public`-schema privilege failure (and classifies a missing database locale-independently)](./migrator-public-schema-privilege-error.md)
+- [Region boundary tiles and index recovery](./region-boundaries.md)
 
 ## Adding a new case
 

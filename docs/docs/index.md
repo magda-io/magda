@@ -12,6 +12,7 @@
 - [Access groups guide](./access-groups.md)
 - [Access groups architecture and authorisation](./architecture/access-groups.md)
 - [LLM Services architecture](./architecture/llm-services.md)
+- [Region boundary architecture](./architecture/region-boundaries.md)
 - [LLM profiles and soft limits: unreleased v8 release notes](./llm-services-release-notes.md)
 - [Agent Workspace deployment and operations](./agent-workspace-deployment.md)
   - [Install](./agent-workspace-deployment/install.md)
@@ -61,6 +62,8 @@
 - [Ports used when running locally](./local-ports.md)
 - [Windows Setup Instructions](./windows-instructions.md)
 - [Regions Config](./region-files.md)
+- [v8 region boundary tiles migration](./migration/8.0.0-region-tiles.md)
+- [Region boundary E2E test](./e2e-test-cases/region-boundaries.md)
 - [Map Preview & Full Map: Content Security Policy](./preview-map-content-security-policy.md)
 
 More documentation, please check [here](https://github.com/magda-io/magda/tree/master/docs/docs)

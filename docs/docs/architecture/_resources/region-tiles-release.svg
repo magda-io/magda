@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="760" viewBox="0 0 1200 760" role="img" aria-labelledby="title description">
+<title id="title">Region boundary data — build and release</title><desc id="description">Checksum-pinned ABS boundary downloads feed the Build tile data workflow or scripts/build_data.sh, which generates PMTiles and NDJSON. Validated archives are published as a data-v release and verified during image build; the resulting images and OCI chart are published to GHCR. The parallel region files are released in magda-regions for the MAGDA indexer.</desc>
+<defs><marker id="arrow" viewBox="0 0 9 9" refX="8" refY="4.5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L9 4.5 L0 9 z" fill="#60788f"/></marker><marker id="green" viewBox="0 0 9 9" refX="8" refY="4.5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L9 4.5 L0 9 z" fill="#24835c"/></marker></defs>
+<rect x="0" y="0" width="1200" height="760" rx="14" fill="#f8fafc"/>
+<text x="34" y="35" font-family="Arial, Helvetica, sans-serif" font-size="24" fill="#192d43" font-weight="bold" text-anchor="start">Region boundary data — build and release</text>
+<path d="M34 52 H1166" stroke="#d0dae4" stroke-width="1.5"/>
+<rect x="32" y="82" width="1136" height="341" rx="15" fill="#eaf2fb" stroke="#407ab2" stroke-width="1.6" stroke-dasharray="6 5"/>
+<text x="50" y="109" font-family="Arial, Helvetica, sans-serif" font-size="15" fill="#407ab2" font-weight="bold" text-anchor="start">Build time: boundary generation and validation</text>
+<rect x="56" y="141" width="230" height="106" rx="12" fill="#ffffff" stroke="#407ab2" stroke-width="1.6"/>
+<text x="171.0" y="178.0" font-family="Arial, Helvetica, sans-serif" font-size="20" fill="#192d43" font-weight="bold" text-anchor="middle">ABS boundary data</text>
+<text x="171.0" y="203.0" font-family="Arial, Helvetica, sans-serif" font-size="15" fill="#506579" font-weight="normal" text-anchor="middle">ASGS GeoPackage downloads</text>
+<text x="171.0" y="225.0" font-family="Arial, Helvetica, sans-serif" font-size="15" fill="#506579" font-weight="normal" text-anchor="middle">Pinned URLs and SHA-256</text>
+<rect x="324" y="141" width="268" height="106" rx="12" fill="#ffffff" stroke="#407ab2" stroke-width="1.6"/>
+<text x="458.0" y="178.0" font-family="Arial, Helvetica, sans-serif" font-size="20" fill="#192d43" font-weight="bold" text-anchor="middle">Build tile data</text>
+<text x="458.0" y="203.0" font-family="Arial, Helvetica, sans-serif" font-size="15" fill="#506579" font-weight="normal" text-anchor="middle">scripts/build_data.sh</text>
+<text x="458.0" y="225.0" font-family="Arial, Helvetica, sans-serif" font-size="15" fill="#506579" font-weight="normal" text-anchor="middle">GDAL + tippecanoe</text>
+<rect x="630" y="141" width="238" height="106" rx="12" fill="#e5f5ee" stroke="#24835c" stroke-width="1.6"/>
+<text x="749.0" y="178.0" font-family="Arial, Helvetica, sans-serif" font-size="20" fill="#24835c" font-weight="bold" text-anchor="middle">PMTiles archives</text>
+<text x="749.0" y="203.0" font-family="Arial, Helvetica, sans-serif" font-size="15" fill="#506579" font-weight="normal" text-anchor="middle">Eight read-only archives</text>
+<text x="749.0" y="225.0" font-family="Arial, Helvetica, sans-serif" font-size="15" fill="#506579" font-weight="normal" text-anchor="middle">Manifest + checksums</text>
+<rect x="906" y="141" width="238" height="106" rx="12" fill="#ffffff" stroke="#24835c" stroke-width="1.6"/>
+<text x="1025.0" y="178.0" font-family="Arial, Helvetica, sans-serif" font-size="20" fill="#24835c" font-weight="bold" text-anchor="middle">Validate</text>
+<text x="1025.0" y="203.0" font-family="Arial, Helvetica, sans-serif" font-size="15" fill="#506579" font-weight="normal" text-anchor="middle">Read back every tile</text>
+<text x="1025.0" y="225.0" font-family="Arial, Helvetica, sans-serif" font-size="15" fill="#506579" font-weight="normal" text-anchor="middle">Integrity + content parity</text>
+<path d="M286 194 H324" fill="none" stroke="#60788f" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M592 194 H630" fill="none" stroke="#24835c" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#green)"/>
+<path d="M868 194 H906" fill="none" stroke="#24835c" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#green)"/>
+<rect x="324" y="305" width="268" height="86" rx="12" fill="#ffffff" stroke="#407ab2" stroke-width="1.6"/>
+<text x="458.0" y="343.0" font-family="Arial, Helvetica, sans-serif" font-size="20" fill="#192d43" font-weight="bold" text-anchor="middle">Region files</text>
+<text x="458.0" y="368.0" font-family="Arial, Helvetica, sans-serif" font-size="15" fill="#506579" font-weight="normal" text-anchor="middle">NDJSON generated alongside tiles</text>
+<rect x="630" y="305" width="238" height="86" rx="12" fill="#ffffff" stroke="#adc0d0" stroke-width="1.6"/>
+<text x="749.0" y="343.0" font-family="Arial, Helvetica, sans-serif" font-size="20" fill="#192d43" font-weight="bold" text-anchor="middle">magda-regions</text>
+<text x="749.0" y="368.0" font-family="Arial, Helvetica, sans-serif" font-size="15" fill="#506579" font-weight="normal" text-anchor="middle">Publish matching NDJSON</text>
+<path d="M458 247 V305" fill="none" stroke="#60788f" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M592 348 H630" fill="none" stroke="#60788f" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#arrow)"/>
+
+<rect x="32" y="478" width="1136" height="220" rx="15" fill="#e5f5ee" stroke="#24835c" stroke-width="1.6"/>
+<text x="50" y="505" font-family="Arial, Helvetica, sans-serif" font-size="15" fill="#24835c" font-weight="bold" text-anchor="start">Publish &amp; deploy</text>
+<rect x="906" y="544" width="238" height="104" rx="12" fill="#ffffff" stroke="#24835c" stroke-width="1.6"/>
+<text x="1025.0" y="580.0" font-family="Arial, Helvetica, sans-serif" font-size="20" fill="#24835c" font-weight="bold" text-anchor="middle">data-v* release</text>
+<text x="1025.0" y="605.0" font-family="Arial, Helvetica, sans-serif" font-size="15" fill="#506579" font-weight="normal" text-anchor="middle">Review and publish</text>
+<text x="1025.0" y="627.0" font-family="Arial, Helvetica, sans-serif" font-size="15" fill="#506579" font-weight="normal" text-anchor="middle">Archives + manifest + hashes</text>
+<path d="M1025 247 V544" fill="none" stroke="#24835c" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#green)"/>
+<text x="1041" y="442" font-family="Arial, Helvetica, sans-serif" font-size="15" fill="#24835c" font-weight="normal" text-anchor="start">Validated data</text>
+<rect x="630" y="544" width="238" height="104" rx="12" fill="#ffffff" stroke="#24835c" stroke-width="1.6"/>
+<text x="749.0" y="580.0" font-family="Arial, Helvetica, sans-serif" font-size="20" fill="#24835c" font-weight="bold" text-anchor="middle">Image build</text>
+<text x="749.0" y="605.0" font-family="Arial, Helvetica, sans-serif" font-size="15" fill="#506579" font-weight="normal" text-anchor="middle">Fetch pinned data release</text>
+<text x="749.0" y="627.0" font-family="Arial, Helvetica, sans-serif" font-size="15" fill="#506579" font-weight="normal" text-anchor="middle">Verify SHA-256</text>
+<rect x="354" y="544" width="238" height="104" rx="12" fill="#ffffff" stroke="#24835c" stroke-width="1.6"/>
+<text x="473.0" y="580.0" font-family="Arial, Helvetica, sans-serif" font-size="20" fill="#24835c" font-weight="bold" text-anchor="middle">GHCR</text>
+<text x="473.0" y="605.0" font-family="Arial, Helvetica, sans-serif" font-size="15" fill="#506579" font-weight="normal" text-anchor="middle">Martin image + OCI chart</text>
+<text x="473.0" y="627.0" font-family="Arial, Helvetica, sans-serif" font-size="15" fill="#506579" font-weight="normal" text-anchor="middle">Versioned service release</text>
+<rect x="56" y="544" width="260" height="104" rx="12" fill="#ffffff" stroke="#407ab2" stroke-width="1.6"/>
+<text x="186.0" y="580.0" font-family="Arial, Helvetica, sans-serif" font-size="20" fill="#192d43" font-weight="bold" text-anchor="middle">MAGDA deployment</text>
+<text x="186.0" y="605.0" font-family="Arial, Helvetica, sans-serif" font-size="15" fill="#506579" font-weight="normal" text-anchor="middle">Serve bundled tiles locally</text>
+<text x="186.0" y="627.0" font-family="Arial, Helvetica, sans-serif" font-size="15" fill="#506579" font-weight="normal" text-anchor="middle">Indexer loads region files</text>
+<path d="M906 596 H868" fill="none" stroke="#24835c" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#green)"/>
+<path d="M630 596 H592" fill="none" stroke="#24835c" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#green)"/>
+<path d="M354 596 H316" fill="none" stroke="#24835c" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#green)"/>
+<path d="M749 391 V450 H186 V544" fill="none" stroke="#60788f" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<text x="466" y="439" font-family="Arial, Helvetica, sans-serif" font-size="15" fill="#506579" font-weight="normal" text-anchor="middle">Indexer downloads NDJSON when needed</text>
+<text x="34" y="739" font-family="Arial, Helvetica, sans-serif" font-size="15" fill="#506579" font-weight="normal" text-anchor="start">A boundary change coordinates the tile data, region files, mapping, gateway sources and region index version.</text>
+</svg>

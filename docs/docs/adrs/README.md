@@ -40,3 +40,5 @@ wondering "why was it done this way?".
 - [0018 — Chat to Magda prepares the Workspace on a deliberate open and never keeps it alive](./0018-chat-to-magda-prepare-on-open-not-keepalive.md)
 - [0019 — Chat to Magda page context is an untrusted snapshot message, sent when the page changes](./0019-chat-to-magda-page-context-snapshot.md)
 - [0020 — Integrate DSH through fork extension points and install its releases unmodified](./0020-integrate-dsh-through-fork-extension-points.md)
+- [0021 — Serve region tiles from each deployment using Martin and bundled PMTiles](./0021-deployment-local-region-tiles.md)
+- [0022 — Use ABS Commonwealth electoral divisions for the ELB region type](./0022-abs-electoral-divisions.md)
