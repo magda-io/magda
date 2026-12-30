@@ -3,33 +3,7 @@ import { Message } from "rsuite";
 import { config } from "config";
 import { useAsync } from "react-async-hook";
 import stripJsonComments from "strip-json-comments";
-
-function generate_init_data(geoJson: any): any {
-    const catlogData = {
-        initSources: [
-            {
-                homeCamera: {
-                    north: -8,
-                    east: 158,
-                    south: -45,
-                    west: 109
-                },
-                baseMapName: "Positron (Light)",
-                catalog: [
-                    {
-                        type: "geojson",
-                        id: "my-data-id",
-                        name: "my query data points",
-                        isEnabled: true,
-                        zoomOnEnable: true,
-                        data: geoJson
-                    }
-                ]
-            }
-        ]
-    };
-    return catlogData;
-}
+import { createGeoJsonStartData } from "helpers/geoJsonStartData";
 
 interface GeoJsonViewerProps {
     geoJson: any;
@@ -96,7 +70,7 @@ const GeoJsonViewer: FunctionComponent<GeoJsonViewerProps> = ({
             } else {
                 data = geoJson;
             }
-            const catalogData = generate_init_data(data);
+            const catalogData = createGeoJsonStartData(data);
             iframeWindow.postMessage(catalogData, "*");
         },
         [isReady, geoJson, isJsonString]
