@@ -32,10 +32,12 @@ spec:
     spec:
 {{ include "magda.imagePullSecrets" . | indent 6 }}
       serviceAccountName: {{ .Values.serviceAccount.name }}
+      {{- include "magda.terminationGracePeriodSeconds" (dict "root" . "indent" 6) }}
       containers:
         - name: agent-manager
           image: {{ include "agent-services.managerImage" . | quote }}
           imagePullPolicy: {{ include "agent-services.managerImagePullPolicy" . | quote }}
+          {{- include "magda.preStopLifecycle" (dict "root" . "indent" 10) }}
           ports:
             - {name: http, containerPort: 8080}
           env:

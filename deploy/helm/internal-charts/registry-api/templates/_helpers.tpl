@@ -24,6 +24,7 @@ spec:
       priorityClassName: magda-8
 {{- end }}
       {{- include "magda.imagePullSecrets" .root | indent 6 }}
+      {{- include "magda.terminationGracePeriodSeconds" (dict "root" .root "indent" 6) }}
       containers:
       - name: {{ .name }}
         env:
@@ -36,6 +37,7 @@ spec:
         {{- include "magda.db-client-sslmode-env" .root | indent 8 }}
         image: {{ include "magda.image" .root | quote }}
         imagePullPolicy: {{ include "magda.imagePullPolicy" .root | quote }}
+        {{- include "magda.preStopLifecycle" (dict "root" .root "indent" 8) }}
         ports:
         - containerPort: 6101
         command:

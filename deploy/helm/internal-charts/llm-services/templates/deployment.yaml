@@ -26,10 +26,12 @@ spec:
     spec:
 {{ include "magda.imagePullSecrets" . | indent 6 }}
       automountServiceAccountToken: false
+      {{- include "magda.terminationGracePeriodSeconds" (dict "root" . "indent" 6) }}
       containers:
         - name: llm-services
           image: {{ include "magda.image" . | quote }}
           imagePullPolicy: {{ include "magda.imagePullPolicy" . | quote }}
+          {{- include "magda.preStopLifecycle" (dict "root" . "indent" 10) }}
           ports:
             - {name: http, containerPort: 8080}
           env:

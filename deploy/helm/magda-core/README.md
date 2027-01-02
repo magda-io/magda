@@ -124,6 +124,9 @@ doc for how the CA is delivered to each workload.
 | global.exposeNodePorts | bool | `false` |  |
 | global.externalUrl | string | `"http://localhost:6100"` |  |
 | global.gapiIds | list | `[]` |  |
+| global.gracefulShutdown.enabled | bool | `true` | Whether the HTTP service Deployments (gateway, authorization-api incl. its opa sidecar, registry-api, search-api, storage-api, content-api, llm-services, agent-manager etc.) get a `preStop` delay and an explicit `terminationGracePeriodSeconds`. The delay keeps a terminating Pod serving until Kubernetes has removed it from the Service endpoints, so requests don't fail during a scale-down or rollout. Set to `false` to render neither and keep the Kubernetes defaults. A chart can override any of these keys with its own `gracefulShutdown` value (e.g. `authorization-api.gracefulShutdown.preStopSleepSeconds`). |
+| global.gracefulShutdown.preStopSleepSeconds | int | `10` | How long (in seconds) the `preStop` hook sleeps before the container receives `SIGTERM`. |
+| global.gracefulShutdown.terminationGracePeriodSeconds | int | `30` | The Pod's `terminationGracePeriodSeconds`. It includes the `preStop` delay, so it must be greater than `preStopSleepSeconds` and leave time for the service to close its connections (5 seconds by default). |
 | global.image.pullPolicy | string | `"IfNotPresent"` |  |
 | global.image.repository | string | `"ghcr.io/magda-io"` |  |
 | global.llmServices.additionalModels | list | `[]` | More models LLM Services serves, each an entry with the same fields as `defaultModel`. The served models (the allowlist, and bundled LiteLLM's routes) are `defaultModel` followed by these; aliases must be unique. With bundled LiteLLM, each needs a `providerModel`, and every route uses the one provider Secret (`llm-services.litellm.providerSecret`). |
