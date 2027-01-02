@@ -21,10 +21,12 @@ spec:
       priorityClassName: magda-8
 {{- end }}
       {{- include "magda.imagePullSecrets" . | indent 6 }}
+      {{- include "magda.terminationGracePeriodSeconds" (dict "root" . "indent" 6) }}
       containers:
       - name: search-api
         image: {{ include "magda.image" . | quote }}
         imagePullPolicy: {{ include "magda.imagePullPolicy" . | quote }}
+        {{- include "magda.preStopLifecycle" (dict "root" . "indent" 8) }}
         ports:
         - containerPort: 6102
         command:
